@@ -803,13 +803,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
   <!-- 作業データの取り出し -->
   <div class="card hidden" id="pd-card">
-    <div class="card-title amber">📊 作業データの取り出し（現場・作業員ごと）</div>
-    <p class="tk-p">期間と条件を選ぶと、作業員ごと・現場ごとに、日数・時間・サイズ別の本数・延長を出します。お客様や現場を選ばずに作業員だけ選ぶと、その人がその期間に入ったすべての現場が対象になります。</p>
+    <div class="card-title amber">📊 作業データの取り出し（コア・現場／作業員ごと）</div>
+    <p class="tk-p">コア日報の数量が対象です。期間と条件を選ぶと、作業員ごと・現場ごとに、日数・時間・サイズ別の本数・延長を出します。お客様や現場を選ばずに作業員だけ選ぶと、その人がその期間に入ったすべての現場が対象になります。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
       <label style="font-size:12px;">いつから<br><input type="date" id="pd-from"></label>
       <label style="font-size:12px;">いつまで<br><input type="date" id="pd-to"></label>
-      <label style="font-size:12px;">日報の種類<br>
-        <select id="pd-type"><option value="core" selected>コア</option><option value="">すべて（コア・アンカー・常用）</option><option value="anchor">アンカー</option><option value="joyou">常用</option></select></label>
+      <input type="hidden" id="pd-type" value="core"><!-- 今はコアだけ。形が固まったら常用にも広げる -->
       <label style="font-size:12px;">お客様<br><select id="pd-client" onchange="pdSync()" style="max-width:220px;"></select></label>
       <label style="font-size:12px;">現場<br><select id="pd-site" style="max-width:240px;"></select></label>
       <label style="font-size:12px;">作業員<br><select id="pd-worker" style="max-width:160px;"></select></label>
@@ -866,7 +865,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.14.0";
+const APP_VERSION   = "1.14.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7616,7 +7615,8 @@ function pdClientOf(r){
 function pdRecs(){
   let recs = [];
   try{ recs = getEffectiveRecords(); }catch(e){ recs = []; }
-  return recs.filter(r => r && r.date);
+  const t = pdVal("pd-type");
+  return recs.filter(r => r && r.date && (!t || detectType(r) === t));
 }
 function pdVal(id){ const e = document.getElementById(id); return e ? e.value : ""; }
 function pdFill(id, list, first){
@@ -7759,7 +7759,7 @@ function pdRun(){
   let h = `<div class="hint" style="margin-top:8px;">${esc(c.from.replace(/-/g, "/"))}〜${esc(c.to.replace(/-/g, "/"))}　日報の出面 ${d.att.length}件</div>`;
   h += pdTable("👷 作業員ごと", "作業員", pdGroup(d, x => x.worker), items, false);
   h += pdTable("🏗 現場ごと", "お客様 ／ 現場", pdGroup(d, x => x.client + " ／ " + x.site), items, true);
-  h += `<div class="hint">※ 延長は「穿孔長 × 本数」の合計です（デッキは長さの記録がないので延長に入りません。アンカーも同じです）。<br>
+  h += `<div class="hint">※ 延長は「穿孔長 × 本数」の合計です（デッキは長さの記録がないので延長に入りません）。<br>
     ※ 時間は日報に書かれたその現場での時間です。穿孔だけの時間ではありません。<br>
     ※ 現場ごとの「日数」はその現場に入った日の数、「延べ人数」は人×日の数です。<br>
     ※ 1日ごと・階や部位ごとの細かい内訳は、Excelの「明細」シートに出ます。</div>`;
