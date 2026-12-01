@@ -239,7 +239,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .cf-btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .cf-btnrow button { width: auto; margin: 0; padding: 10px 16px; font-size: 13px; }
 /* 納品書・請求書まわりの小さいボタンは横に並べる（.btn の既定は幅いっぱいのため） */
-#nb-list .btn, #nb-check .btn, #pd-card .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
+#nb-list .btn, #nb-check .btn, #pd-card .btn, #pd-card details .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
 #cf-sheet { background: #fff; color: #222; border: 1px solid var(--border); border-radius: 8px; padding: 24px 20px; font-size: 13px; line-height: 1.7; }
 #cf-sheet .sh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 3px solid var(--orange); padding-bottom: 10px; }
 #cf-sheet .sh-title { font-size: 22px; font-weight: 800; letter-spacing: .28em; }
@@ -804,6 +804,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <!-- 作業データの取り出し -->
   <div class="card hidden" id="pd-card">
     <div class="card-title amber">📊 作業データの取り出し（コア・現場／作業員ごと）</div>
+    <p class="tk-p" style="margin-bottom:6px;">現場や個人の生産性を見るための集計です。必要なときだけ開いて使います。</p>
+    <details id="pd-det">
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--primary);margin-bottom:8px;">条件を選んで集計する（押すと開きます）</summary>
     <p class="tk-p">コア日報の数量が対象です。期間と条件を選ぶと、作業員ごと・現場ごとに、日数・時間・サイズ別の本数・延長を出します。お客様や現場を選ばずに作業員だけ選ぶと、その人がその期間に入ったすべての現場が対象になります。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
       <label style="font-size:12px;">いつから<br><input type="date" id="pd-from"></label>
@@ -818,6 +821,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" onclick="pdExcel()">📥 Excelで出す</button>
     </div>
     <div id="pd-body"></div>
+    </details>
   </div>
 
   <div id="reset-area" class="hidden" style="margin-top:8px;">
@@ -865,7 +869,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.14.1";
+const APP_VERSION   = "1.15.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -2299,7 +2303,6 @@ function renderCoreTable(records, site, month, range, statsGrid, tableArea) {
   cols.forEach(dt=>{const t=rowKeys.reduce((s,k)=>s+(gridByDate[k][dt.key]||0),0);grand+=t;html+=`<td>${t||""}</td>`;});
   html+=`<td class="total-col">${grand}</td></tr></table></div>`;
   html+=`<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
-  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML=html;
 }
@@ -2390,7 +2393,6 @@ function renderAnchorTable(records, site, month, range, statsGrid, tableArea) {
   html += `<td class="total-col">${grand}</td></tr></table></div>`;
   html += `<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
   html += raPanelHtml(records);
-  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML = html;
 }
@@ -2501,7 +2503,6 @@ function renderJoyouTable(records, site, month, range, statsGrid, tableArea) {
   });
   html+=`</table></div>`;
   html+=`<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
-  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML=html;
 }
