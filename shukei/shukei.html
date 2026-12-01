@@ -239,7 +239,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .cf-btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .cf-btnrow button { width: auto; margin: 0; padding: 10px 16px; font-size: 13px; }
 /* 納品書・請求書まわりの小さいボタンは横に並べる（.btn の既定は幅いっぱいのため） */
-#nb-list .btn, #nb-check .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
+#nb-list .btn, #nb-check .btn, #pd-card .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
 #cf-sheet { background: #fff; color: #222; border: 1px solid var(--border); border-radius: 8px; padding: 24px 20px; font-size: 13px; line-height: 1.7; }
 #cf-sheet .sh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 3px solid var(--orange); padding-bottom: 10px; }
 #cf-sheet .sh-title { font-size: 22px; font-weight: 800; letter-spacing: .28em; }
@@ -801,6 +801,26 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     <div id="nb-check-body"></div>
   </div>
 
+  <!-- 作業データの取り出し -->
+  <div class="card hidden" id="pd-card">
+    <div class="card-title amber">📊 作業データの取り出し（現場・作業員ごと）</div>
+    <p class="tk-p">期間と条件を選ぶと、作業員ごと・現場ごとに、日数・時間・サイズ別の本数・延長を出します。お客様や現場を選ばずに作業員だけ選ぶと、その人がその期間に入ったすべての現場が対象になります。</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+      <label style="font-size:12px;">いつから<br><input type="date" id="pd-from"></label>
+      <label style="font-size:12px;">いつまで<br><input type="date" id="pd-to"></label>
+      <label style="font-size:12px;">日報の種類<br>
+        <select id="pd-type"><option value="core" selected>コア</option><option value="">すべて（コア・アンカー・常用）</option><option value="anchor">アンカー</option><option value="joyou">常用</option></select></label>
+      <label style="font-size:12px;">お客様<br><select id="pd-client" onchange="pdSync()" style="max-width:220px;"></select></label>
+      <label style="font-size:12px;">現場<br><select id="pd-site" style="max-width:240px;"></select></label>
+      <label style="font-size:12px;">作業員<br><select id="pd-worker" style="max-width:160px;"></select></label>
+    </div>
+    <div>
+      <button class="btn btn-primary" onclick="pdRun()">この条件で見る</button>
+      <button class="btn btn-outline" onclick="pdExcel()">📥 Excelで出す</button>
+    </div>
+    <div id="pd-body"></div>
+  </div>
+
   <div id="reset-area" class="hidden" style="margin-top:8px;">
     <button class="btn btn-outline" onclick="resetAll()">🗑️ このPCに保存した日報をすべて削除</button>
   </div>
@@ -846,7 +866,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.13.0";
+const APP_VERSION   = "1.14.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1684,7 +1704,7 @@ function aggregateCores(record) {
   const map = new Map();
   (record.workers || []).forEach(w => {
     (w.cores || []).forEach(c => {
-      const key = [c.diamNum,c.lenMm,c.mat,c.tenjo,c.kosha,c.vac,c.part].join("|");
+      const key = [c.diamNum,c.lenMm,c.mat,c.tenjo,c.kosha,coreNoYojo(c),c.part].join("|");
       if (map.has(key)) map.get(key).qty += c.qty;
       else map.set(key, {...c});
     });
@@ -1698,7 +1718,7 @@ function getL(c) {
 
 /* コア明細を「階・部位ごと」にまとめるキー（素材・径・長さ・適用も込み） */
 function coreGroupKey(c) {
-  return [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, getL(c), getOptionLabel(c)].join("|");
+  return [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, getL(c), getOptionLabelFull(c)].join("|");
 }
 
 /* 同じ明細（階・部位・素材・径・長さ・適用が同じもの）を合算する */
@@ -1725,12 +1745,60 @@ function aggregateCoresByWorker(record) {
 }
 
 // 天井裏/高車/真空パッドのラベル生成
+/* 集計表の行を分けるのは、単価が変わる「天井裏」「高車」「養生なし」だけ
+   （コア日報 v1.14.0 の確認書と同じ分け方）。真空パッドは台数で別の行にする。 */
 function getOptionLabel(c) {
   const opts = [];
   if (c.tenjo) opts.push("天井裏");
   if (c.kosha) opts.push("高車");
-  if (c.vac)   opts.push("真空パッド");
+  if (coreNoYojo(c)) opts.push("養生なし");
   return opts.join("・");
+}
+/* 養生なし：コア日報アプリが「養生なし」をはっきり送ってきたときだけ拾う
+   （古い日報は養生の印がなくても「なし」とは限らないので数えない） */
+function coreNoYojo(c) {
+  return !!(c && (c.yojoNashi || c.noYojo || c.yojoNone || c.yojo === "なし" || c.yojo === "無" || c.yojo === "none"));
+}
+/* 詳細表示用：適用をすべて出す */
+function getOptionLabelFull(c) {
+  const opts = [];
+  if (c.tenjo) opts.push("天井裏");
+  if (c.kosha) opts.push("高車");
+  if (c.vac)   opts.push("真空パッド");
+  if (coreNoYojo(c)) opts.push("養生なし");
+  return opts.join("・");
+}
+/* 真空パッドの台数
+   ・コア日報 v1.14.0 以降：日報全体の vacuum:{on,count}（台数が空なら 1台）
+   ・それより前の日報：明細に「真空パッド」の印がある日報を 1台 と数える */
+function vacCountOf(r) {
+  const num = v => { const n = Number(v); return (isFinite(n) && n > 0) ? n : 0; };
+  if (r && r.vacuum && typeof r.vacuum === "object") return r.vacuum.on === true ? (num(r.vacuum.count) || 1) : 0;
+  const pick = o => !o ? 0 : (num(o.vacCount) || num(o.vacDai) || num(o.vacQty) || num(o.vacuumCount) ||
+    (o.vac && typeof o.vac === "object" ? (num(o.vac.count) || num(o.vac.qty) || num(o.vac.dai)) : (typeof o.vac === "number" ? num(o.vac) : 0)));
+  let n = pick(r) || pick(r.equip) || pick(r.options);
+  if (n) return n;
+  let any = false;
+  (r.workers || []).forEach(w => {
+    n += pick(w);
+    (w.cores || []).forEach(c => { if (c.vac) any = true; });
+  });
+  return n || (any ? 1 : 0);
+}
+const EQUIP_DEFS = [
+  { key:"vac",    label:"真空パッド", unit:"台", get:r => vacCountOf(r) },
+];
+function aggregateEquip(records) {
+  return EQUIP_DEFS.map(def => {
+    const byDate = {}; let total = 0;
+    records.forEach(r => {
+      const q = def.get(r);
+      if (!q) return;
+      byDate[r.date] = (byDate[r.date]||0) + q;
+      total += q;
+    });
+    return { ...def, byDate, total };
+  }).filter(x => x.total > 0);
 }
 
 // 行キー生成（デッキは天井裏等を無視、それ以外は付加情報込み）
@@ -2089,7 +2157,7 @@ function buildWorkerHTML(records, range){
 
   let h = `<div style="margin-top:18px;">
     <div style="font-weight:800;font-size:14px;margin-bottom:6px;">👷 作業員ごとの内訳</div>
-    <div class="table-wrap"><table><tr>
+    <div class="table-wrap"><table class="monthly-tbl"><tr>
       <th style="min-width:90px;">作業員</th><th>出た日数</th><th>時間</th>`;
   if(anyOt) h += `<th>残業</th>`;
   if(isJoyou) h += `<th>人工</th>`;
@@ -2170,7 +2238,7 @@ function renderCoreTable(records, site, month, range, statsGrid, tableArea) {
 
   const totalHoles=rowKeys.reduce((s,k)=>s+Object.values(grid[k]).reduce((ss,v)=>ss+v,0),0);
   const totalWorkers=new Set(records.flatMap(r=>(r.workers||[]).map(w=>w.name))).size;
-  const svRows=aggregateSurvey(records);
+  const svRows=[...aggregateSurvey(records), ...aggregateEquip(records)];
   statsGrid.classList.remove("hidden");
   statsGrid.innerHTML=`
     <div class="stat-card"><div class="stat-num">${records.length}</div><div class="stat-label">作業日数</div></div>
@@ -2538,7 +2606,7 @@ function buildDiaryHTML(records, range) {
       const coreTotal = coreList.reduce((s,c)=>s+(c.qty||0),0);
       const coreStr = coreList.map(c=>{
         const L = getL(c);
-        const op = getOptionLabel(c);
+        const op = getOptionLabelFull(c);
         const mat = (c.mat && c.mat !== "RC") ? esc(c.mat) + " " : "";
         return `${mat}${esc(c.floor||"—")} ${esc(c.part||"—")} φ${c.diamNum||0} ${L==="デッキ"?"デッキ":"L="+L}${op?" "+esc(op):""}×${c.qty||0}本`;
       }).join('／');
@@ -2805,7 +2873,7 @@ async function downloadNohinsho() {
   });
 
   // ===== 調査品目（レントゲン・鉄筋探査） =====
-  const svNohin=aggregateSurvey(records);
+  const svNohin=[...aggregateSurvey(records), ...aggregateEquip(records)];
   svNohin.forEach(sv=>{
     ws.getRow(r).height=16;
     sc(r,1,sv.label,{f:fP(9),a:lft,b:bBox});
@@ -3050,7 +3118,7 @@ async function downloadExcelCore() {
   const dayBgH =dt=>(isHol(dt.key)||dt.wd===0)?SUN_BG:dt.wd===6?SAT_BG:HEADER;
   const dayBgD =(dt,rb)=>(isHol(dt.key)||dt.wd===0)?SUN_BG:dt.wd===6?SAT_BG:rb;
 
-  const svRowsEx=aggregateSurvey(records);
+  const svRowsEx=[...aggregateSurvey(records), ...aggregateEquip(records)];
   // 列番号をExcelの列名に直す（式を書くため）
   const colA1 = n => { let t=""; while(n>0){ const m=(n-1)%26; t=String.fromCharCode(65+m)+t; n=Math.floor((n-1)/26);} return t; };
   const wb=new ExcelJS.Workbook();
@@ -3511,11 +3579,11 @@ function cfBuildSheet(g){
     g.recs.forEach(r=>{
       aggregateCores(r).forEach(c=>{
         const L = getL(c);
-        const k = [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, L, getOptionLabel(c)].join("|");
+        const k = [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, L, getOptionLabelFull(c)].join("|");
         const cur = map.get(k) || {
           mat: c.mat || "", floor: c.floor || "", part: c.part || "",
           diam: c.diamNum || 0, len: (L === "デッキ" ? "デッキ" : String(L)),
-          apply: getOptionLabel(c) || "—", qty: 0
+          apply: getOptionLabelFull(c) || "—", qty: 0
         };
         cur.qty += (c.qty || 0);
         map.set(k, cur);
@@ -3531,7 +3599,7 @@ function cfBuildSheet(g){
     ));
   }
 
-  const survey = aggregateSurvey(g.recs).map(s => ({ name: s.label, qty: s.total, unit: s.unit }));
+  const survey = [...aggregateSurvey(g.recs), ...aggregateEquip(g.recs)].map(s => ({ name: s.label, qty: s.total, unit: s.unit }));
 
   const workers = [];
   g.recs.forEach(r=>{
@@ -4064,7 +4132,8 @@ function cfSynthRecord(g, doc){
       return {
         floor: c.floor || "", part: c.part || "", mat: c.mat || "",
         diam: dn, diamNum: dn, lenMm: lenNum, qty: cfInt(c.qty),
-        tenjo: ap.includes("天井裏"), kosha: ap.includes("高車"), vac: ap.includes("真空パッド")
+        tenjo: ap.includes("天井裏"), kosha: ap.includes("高車"), vac: ap.includes("真空パッド"),
+        yojoNone: ap.includes("養生なし")
       };
     }).filter(c => c.qty !== 0);
     const allW = [];
@@ -4083,6 +4152,10 @@ function cfSynthRecord(g, doc){
       if(def.key === "t600"){ sv.t600 = q > 0; sv.t600Count = q; sv.tansa = sv.tansa || q > 0; }
     });
     r.survey = sv;
+    // 真空パッドの台数：確認書に行があればその数、なければ元の日報の合計
+    const vacRow = (sh.survey||[]).find(x => x.name === "真空パッド");
+    const vacN = vacRow ? cfInt(vacRow.qty) : g.recs.reduce((t, x) => t + vacCountOf(x), 0);
+    r.vacuum = { on: vacN > 0, count: vacN > 0 ? vacN : null };
     r.tools = [];
   }else{
     const cfParseT = t => {
@@ -4366,7 +4439,7 @@ function dvDetailHtml(r){
         h += `<tr><td>${esc(c.mat || "—")}</td><td>${esc(c.floor || "—")}</td>` +
              `<td>${esc(c.part || "—")}</td><td>φ${c.diamNum || 0}</td>` +
              `<td>${L === "デッキ" ? "デッキ" : "L=" + L}</td>` +
-             `<td>${esc(getOptionLabel(c) || "—")}</td>` +
+             `<td>${esc(getOptionLabelFull(c) || "—")}</td>` +
              `<td class="n">${c.qty || 0}本</td></tr>`;
       });
       h += `</table></div></div>`;
@@ -5529,7 +5602,7 @@ function edAdd(listPath, kind){
     worker: () => edDraft.app === "core-nippo" || detectType(edDraft) === "core"
       ? { name: "", outsource: false, company: "", person: "", start: 8, end: 17, hours: 8, cores: [] }
       : { name: "", outsource: false, company: "", person: "", start: 8, end: 17, hours: 8, overtime: [] },
-    core: () => ({ floor: "", diam: null, diamNum: 0, lenMm: null, qty: 1, mat: "RC", part: "", tenjo: false, kosha: false, vac: false, yojo: false, memo: "" }),
+    core: () => ({ floor: "", diam: null, diamNum: 0, lenMm: null, qty: 1, mat: "RC", part: "", tenjo: false, kosha: false, yojoNone: false, vac: false, yojo: false, memo: "" }),
     tool: () => ({ name: "", qty: 1 }),
     hw: () => ({ from: "", to: "", trip: "往復", pay: "ETC" })
   }[kind]();
@@ -5573,7 +5646,7 @@ function edFormHtml(type, d){
       + (core ? "" : edIn("残業(h)", `${P}.__ot`, "num", { mini: true }))
       + `</div>`;
     if(core){
-      h += `<div class="ed-scroll"><table class="ed-t"><thead><tr><th>階</th><th>径φ</th><th>長さ㎜</th><th>本数</th><th>素材</th><th>部位</th><th>天井裏</th><th>高車</th><th>真空</th><th>養生</th><th>メモ</th><th></th></tr></thead><tbody>`;
+      h += `<div class="ed-scroll"><table class="ed-t"><thead><tr><th>階</th><th>径φ</th><th>長さ㎜</th><th>本数</th><th>素材</th><th>部位</th><th>天井裏</th><th>高車</th><th>養生なし</th><th>メモ</th><th></th></tr></thead><tbody>`;
       (w.cores || []).forEach((c, j) => {
         const C = `${P}.cores.${j}`;
         const cell = (inner) => `<td>${inner}</td>`;
@@ -5586,7 +5659,7 @@ function edFormHtml(type, d){
           + cell(raw("", `${C}.mat`, "sel", { vals: ED_MATERIALS.map(x => [x, x]).concat(ED_MATERIALS.includes(c.mat) ? [] : [[c.mat ?? "", c.mat ?? ""]]) }))
           + cell(raw("", `${C}.part`, "sel", { vals: [["", ""], ["壁", "壁"], ["床", "床"]] }))
           + cell(raw("", `${C}.tenjo`, "check")) + cell(raw("", `${C}.kosha`, "check"))
-          + cell(raw("", `${C}.vac`, "check")) + cell(raw("", `${C}.yojo`, "check"))
+          + cell(raw("", `${C}.yojoNone`, "check"))
           + cell(raw("", `${C}.memo`, "text"))
           + `<td><button class="ed-x" onclick="edDel('${C.replace(/\.\d+$/, "")}',${j})">×</button></td></tr>`;
       });
@@ -5603,6 +5676,9 @@ function edFormHtml(type, d){
       + edIn("□300", "survey.t300", "check") + edIn("□300 箇所", "survey.t300Count", "int", { mini: true })
       + edIn("□600", "survey.t600", "check") + edIn("□600 箇所", "survey.t600Count", "int", { mini: true })
       + edIn("調査メモ", "survey.note", "text", { wide: true })
+      + `</div></div>`;
+    h += `<div class="ed-sec"><div class="ed-sec-t">真空パッド（日報全体）</div><div class="ed-row">`
+      + edIn("使用あり", "vacuum.on", "check") + edIn("台数", "vacuum.count", "int", { mini: true })
       + `</div></div>`;
   }else{
     h += `<div class="ed-sec"><div class="ed-sec-t">使用工具</div>`;
@@ -5636,7 +5712,7 @@ const ED_KEYS = {
   otherNote: "その他・備考", workDesc: "作業内容", useHighway: "高速道路の使用", hatsuri: "ハツリ作業",
   name: "氏名", company: "外注会社", person: "外注担当", outsource: "外注", start: "開始", end: "終了", hours: "実働",
   floor: "階", diam: "穿孔径", lenMm: "穿孔長", qty: "数量", mat: "素材", part: "部位",
-  tenjo: "天井裏", kosha: "高車", vac: "真空パッド", yojo: "養生", memo: "メモ",
+  tenjo: "天井裏", kosha: "高車", vac: "真空パッド", yojo: "養生", yojoNone: "養生なし", vacuum: "真空パッド", count: "台数", memo: "メモ",
   from: "入口IC", to: "出口IC", trip: "区分", pay: "支払",
   survey: "調査", xray: "レントゲン", xrayCount: "レントゲン枚数", tansa: "鉄筋探査",
   t300: "□300", t300Count: "□300箇所", t600: "□600", t600Count: "□600箇所", note: "メモ"
@@ -5653,6 +5729,7 @@ function edLabel(path){
       i++;
     }else if(k === "survey"){ /* 「調査」は項目名で分かるので省く */ }
     else if(ks[i - 1] === "hatsuri"){ out.push({ on: "有無", note: "内容", hours: "所要時間" }[k] || ED_KEYS[k] || k); }
+    else if(ks[i - 1] === "vacuum"){ out.push({ on: "使用", count: "台数" }[k] || ED_KEYS[k] || k); }
     else if(!(k === "hours" && ks[i - 2] === "overtime")) out.push(ED_KEYS[k] || k);
   }
   return out.join(" ");
@@ -5711,7 +5788,7 @@ function edDiff(a, b, path, out){
 function rpAggCores(rec){
   const map = new Map();
   (rec.workers || []).forEach(w => (w.cores || []).forEach(c => {
-    const k = [c.diam, c.lenMm ?? "-", c.mat, c.tenjo ? 1 : 0, c.kosha ? 1 : 0, c.vac ? 1 : 0, c.yojo ? 1 : 0].join("|");
+    const k = [c.diam, c.lenMm ?? "-", c.mat, c.tenjo ? 1 : 0, c.kosha ? 1 : 0, c.yojoNone ? 1 : 0, c.vac ? 1 : 0, c.yojo ? 1 : 0].join("|");
     const cur = map.get(k) || Object.assign({}, c, { total: 0 });
     cur.total += (c.qty || 0);
     map.set(k, cur);
@@ -5757,6 +5834,7 @@ function rpBody(type, p){
     + `<tr><th>現場名</th><td>${esc(p.site || "")}</td></tr>`
     + `<tr><th>作業確認書</th><td>${p.needConfirm === true ? "<b>お客様へ渡す（発行あり）</b>" : p.needConfirm === false ? "不要（社内処理）" : "未記入"}</td></tr>`
     + (core ? `<tr><th>廃棄処分</th><td>${yn(p.waste)}</td></tr>` : `<tr><th>作業内容</th><td class="rp-pre">${esc(p.workDesc || "")}</td></tr>`)
+    + ((core && p.vacuum) ? `<tr><th>真空パッド</th><td>${p.vacuum.on === true ? "使用あり（" + (p.vacuum.count ? esc(p.vacuum.count) + " 台" : "台数未入力") + "）" : "使用なし"}</td></tr>` : "")
     + `<tr><th>${core ? "その他" : "備考"}</th><td class="rp-pre">${p.otherNote ? esc(p.otherNote) : '<span class="rp-muted">（なし）</span>'}</td></tr>`
     + `</table>`;
   h += rpWorkers(p, !core);
@@ -5769,7 +5847,7 @@ function rpBody(type, p){
       let cur = null;
       agg.forEach(a => {
         if(a.mat !== cur){ cur = a.mat; h += `<tr class="mat"><td colspan="4">【${esc(cur)}】</td></tr>`; }
-        const ap = [a.tenjo ? "天井裏" : "", a.kosha ? "高車" : "", a.vac ? "真空パッド" : "", a.yojo ? "養生" : ""].filter(Boolean).join("・") || "—";
+        const ap = [a.tenjo ? "天井裏" : "", a.kosha ? "高車" : "", a.yojoNone ? "養生なし" : "", a.vac ? "真空パッド" : "", a.yojo ? "養生" : ""].filter(Boolean).join("・") || "—";
         h += `<tr><td class="rp-nw">φ${esc(a.diam)}</td><td class="rp-nw">${a.lenMm ? "L=" + esc(a.lenMm) + "㎜" : "—"}</td><td>${esc(ap)}</td><td class="rp-r"><b>${esc(a.total)}</b> 本</td></tr>`;
       });
       h += `</tbody></table>`;
@@ -6926,7 +7004,7 @@ function nbCoreName(phi, L){
 }
 function nbCoreLines(records){
   const totals = {}, order = [];
-  const opt = { 天井裏: 0, 高車: 0, 真空パッド: 0 };
+  const opt = { 天井裏: 0, 高車: 0, 養生なし: 0 };
   records.forEach(r => aggregateCores(r).forEach(c => {
     const phi = `φ${c.diamNum || 0}`;
     const L = getL(c);
@@ -6935,7 +7013,7 @@ function nbCoreLines(records){
     totals[key].qty += (c.qty || 0);
     if(c.tenjo) opt.天井裏 += (c.qty || 0);
     if(c.kosha) opt.高車   += (c.qty || 0);
-    if(c.vac)   opt.真空パッド += (c.qty || 0);
+    if(coreNoYojo(c)) opt.養生なし += (c.qty || 0);
   }));
   order.sort((a, b) => {
     const A = totals[a], B = totals[b];
@@ -6946,7 +7024,9 @@ function nbCoreLines(records){
     return Number(A.L) - Number(B.L);
   });
   const lines = order.map(k => ({ name: nbCoreName(totals[k].phi, totals[k].L), qty: totals[k].qty }));
-  Object.keys(opt).forEach(k => { if(opt[k] > 0) lines.push({ name: k + "加算", qty: opt[k] }); });
+  Object.keys(opt).forEach(k => { if(opt[k] > 0) lines.push({ name: k === "養生なし" ? k : k + "加算", qty: opt[k] }); });
+  // 真空パッドは本数ではなく台数で出す
+  try{ aggregateEquip(records).forEach(s => lines.push({ name: s.key === "vac" ? "真空パッド加算" : s.label, qty: s.total })); }catch(e){}
   try{ aggregateSurvey(records).forEach(s => lines.push({ name: s.label, qty: s.total })); }catch(e){}
   try{
     const h = aggregateHatsuri(records);
@@ -7520,5 +7600,309 @@ if(document.readyState === "loading") document.addEventListener("DOMContentLoade
 else nbInit();
 
 </script>
+<script>
+/* ===== 作業データの取り出し（現場・作業員ごと） v1.14.0 =====
+   サイズ（径×穿孔長）ごとの本数と延長、時間・日数を、条件を選んで取り出す。
+   歩掛（1本あたりの手間）の計算はここではしない。元になる数字だけを出す。 */
+const PD_TYPE = { core: "コア", anchor: "アンカー", joyou: "常用" };
+let pdLast = null;
+
+function pdClientOf(r){
+  const cl = getClientName(r) || "";
+  let m = null;
+  try{ if(typeof nbFindClient === "function" && cl) m = nbFindClient(cl); }catch(e){}
+  return m ? m["得意先名"] : (cl || "（お客様名なし）");
+}
+function pdRecs(){
+  let recs = [];
+  try{ recs = getEffectiveRecords(); }catch(e){ recs = []; }
+  return recs.filter(r => r && r.date);
+}
+function pdVal(id){ const e = document.getElementById(id); return e ? e.value : ""; }
+function pdFill(id, list, first){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const cur = el.value;
+  el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+  el.value = list.indexOf(cur) >= 0 ? cur : "";
+}
+/* 画面の選択肢を今ある日報から作り直す */
+function pdSync(){
+  const card = document.getElementById("pd-card");
+  if(!card) return;
+  const recs = pdRecs();
+  if(!recs.length){ card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const f = document.getElementById("pd-from"), t = document.getElementById("pd-to");
+  if(f && t && (!f.value || !t.value)){
+    const ds = recs.map(r => r.date).sort();
+    if(!f.value) f.value = ds[0];
+    if(!t.value) t.value = ds[ds.length - 1];
+  }
+  const ja = (a, b) => a.localeCompare(b, "ja");
+  pdFill("pd-client", [...new Set(recs.map(pdClientOf))].sort(ja), "すべてのお客様");
+  const cl = pdVal("pd-client");
+  pdFill("pd-site", [...new Set(recs.filter(r => !cl || pdClientOf(r) === cl).map(r => r.site || "（現場名なし）"))].sort(ja), "すべての現場");
+  const names = new Set();
+  recs.forEach(r => (r.workers || []).forEach(w => names.add(wkLabelOf(w))));
+  pdFill("pd-worker", [...names].sort(ja), "すべての作業員");
+}
+function pdCond(){
+  let from = pdVal("pd-from"), to = pdVal("pd-to");
+  if(from && to && from > to){ const x = from; from = to; to = x; }
+  return { from, to, type: pdVal("pd-type"), client: pdVal("pd-client"), site: pdVal("pd-site"), worker: pdVal("pd-worker") };
+}
+/* 条件に合う日報から、出面（誰がいつどこに何時間）と明細（何をどれだけ）を作る */
+function pdData(c){
+  const att = [], det = [];
+  pdRecs().forEach(r => {
+    const type = detectType(r);
+    if(c.from && r.date < c.from) return;
+    if(c.to && r.date > c.to) return;
+    if(c.type && type !== c.type) return;
+    const client = pdClientOf(r), site = r.site || "（現場名なし）";
+    if(c.client && client !== c.client) return;
+    if(c.site && site !== c.site) return;
+    (r.workers || []).forEach(w => {
+      const worker = wkLabelOf(w);
+      if(c.worker && worker !== c.worker) return;
+      const base = { date: r.date, type: PD_TYPE[type] || type, client, site, worker };
+      att.push({ ...base,
+        hours: Number(w.hours || 0),
+        ot: (w.overtime || []).reduce((s, x) => s + Number(x.hours || 0), 0) });
+      mergeCoreRows(w.cores).forEach(k => {
+        const qty = Number(k.qty || 0);
+        if(!qty) return;
+        const L = getL(k);
+        const len = (L === "デッキ") ? null : Number(k.lenMm || 0);
+        det.push({ ...base,
+          item: `φ${k.diamNum || 0} ${L === "デッキ" ? "デッキ" : "L=" + L}`,
+          phi: Number(k.diamNum || 0), len, mat: k.mat || "RC",
+          floor: k.floor || "", part: k.part || "",
+          opt: getOptionLabelFull(k), qty,
+          ext: len ? Math.round(len * qty) / 1000 : 0 });
+      });
+      (w.anchors || []).forEach(a => {
+        const qty = Number(a.qty || 0);
+        if(!qty) return;
+        det.push({ ...base, item: wkAnchorLabel(a), phi: null, len: null, mat: "", floor: "", part: "", opt: "", qty, ext: 0 });
+      });
+    });
+  });
+  const ord = (a, b) => (a.date + a.client + a.site + a.worker).localeCompare(b.date + b.client + b.site + b.worker, "ja");
+  att.sort(ord); det.sort(ord);
+  return { cond: c, att, det };
+}
+function pdItemSort(a, b){
+  const pa = /^φ(\d+)/.exec(a), pb = /^φ(\d+)/.exec(b);
+  if(pa && pb){
+    if(+pa[1] !== +pb[1]) return +pa[1] - +pb[1];
+    const la = /L=(\d+)/.exec(a), lb = /L=(\d+)/.exec(b);
+    return (la ? +la[1] : 99999) - (lb ? +lb[1] : 99999);
+  }
+  if(pa) return -1;
+  if(pb) return 1;
+  return a.localeCompare(b, "ja");
+}
+/* keyFn ごとに、日数・延べ人数・時間・本数・延長・サイズ別本数をまとめる */
+function pdGroup(d, keyFn){
+  const map = new Map();
+  const get = k => {
+    if(!map.has(k)) map.set(k, { key: k, days: new Set(), men: 0, hours: 0, ot: 0, qty: 0, ext: 0, items: new Map() });
+    return map.get(k);
+  };
+  d.att.forEach(a => { const o = get(keyFn(a)); o.days.add(a.date); o.men += 1; o.hours += a.hours; o.ot += a.ot; });
+  d.det.forEach(x => {
+    const o = get(keyFn(x));
+    o.qty += x.qty; o.ext += x.ext;
+    o.items.set(x.item, (o.items.get(x.item) || 0) + x.qty);
+  });
+  return [...map.values()].sort((a, b) => a.key.localeCompare(b.key, "ja"));
+}
+function pdItems(d){ return [...new Set(d.det.map(x => x.item))].sort(pdItemSort); }
+const pdN = (v, dg) => v ? (dg ? (Math.round(v * Math.pow(10, dg)) / Math.pow(10, dg)).toFixed(dg) : String(v)) : "";
+
+function pdTable(title, head, groups, items, showMen){
+  const tot = { days: new Set(), men: 0, hours: 0, ot: 0, qty: 0, ext: 0, items: new Map() };
+  let h = `<div style="font-weight:800;font-size:14px;margin:16px 0 6px;">${title}</div>
+    <div class="table-wrap"><table class="monthly-tbl"><tr><th style="min-width:120px;text-align:left;">${head}</th><th>日数</th>`
+    + (showMen ? `<th>延べ人数</th>` : "") + `<th>時間</th><th>残業</th><th class="total-col">本数</th><th class="total-col">延長(m)</th>`;
+  items.forEach(i => { h += `<th style="font-size:10px;white-space:nowrap;">${esc(i)}</th>`; });
+  h += `</tr>`;
+  const row = (name, o, cls) => {
+    let s = `<tr${cls ? ` class="${cls}"` : ""}><td ${cls ? "" : 'class="row-hd"'} style="text-align:left;white-space:nowrap;">${esc(name)}</td>`
+      + `<td style="text-align:center;">${o.days.size || ""}</td>`
+      + (showMen ? `<td style="text-align:center;">${o.men || ""}</td>` : "")
+      + `<td style="text-align:center;">${pdN(o.hours, 1)}</td><td style="text-align:center;">${pdN(o.ot, 1)}</td>`
+      + `<td class="total-col">${o.qty || ""}</td><td class="total-col">${pdN(o.ext, 2)}</td>`;
+    items.forEach(i => { s += `<td style="text-align:center;">${o.items.get(i) || ""}</td>`; });
+    return s + `</tr>`;
+  };
+  groups.forEach(o => {
+    o.days.forEach(x => tot.days.add(x));
+    tot.men += o.men; tot.hours += o.hours; tot.ot += o.ot; tot.qty += o.qty; tot.ext += o.ext;
+    o.items.forEach((v, k) => tot.items.set(k, (tot.items.get(k) || 0) + v));
+    h += row(o.key, o, "");
+  });
+  if(groups.length > 1) h += row("合計", tot, "total-row");
+  return h + `</table></div>`;
+}
+function pdRun(){
+  pdSync();
+  const body = document.getElementById("pd-body");
+  if(!body) return;
+  const c = pdCond();
+  if(!c.from || !c.to){ body.innerHTML = `<div class="hint">期間（いつから・いつまで）を入れてください。</div>`; return; }
+  const d = pdLast = pdData(c);
+  if(!d.att.length){ body.innerHTML = `<div class="hint">この条件に合う日報がありません。</div>`; return; }
+  const items = pdItems(d);
+  let h = `<div class="hint" style="margin-top:8px;">${esc(c.from.replace(/-/g, "/"))}〜${esc(c.to.replace(/-/g, "/"))}　日報の出面 ${d.att.length}件</div>`;
+  h += pdTable("👷 作業員ごと", "作業員", pdGroup(d, x => x.worker), items, false);
+  h += pdTable("🏗 現場ごと", "お客様 ／ 現場", pdGroup(d, x => x.client + " ／ " + x.site), items, true);
+  h += `<div class="hint">※ 延長は「穿孔長 × 本数」の合計です（デッキは長さの記録がないので延長に入りません。アンカーも同じです）。<br>
+    ※ 時間は日報に書かれたその現場での時間です。穿孔だけの時間ではありません。<br>
+    ※ 現場ごとの「日数」はその現場に入った日の数、「延べ人数」は人×日の数です。<br>
+    ※ 1日ごと・階や部位ごとの細かい内訳は、Excelの「明細」シートに出ます。</div>`;
+  body.innerHTML = h;
+}
+async function pdExcel(){
+  const c = pdCond();
+  if(!c.from || !c.to){ alert("期間を入れてください。"); return; }
+  const d = pdData(c);
+  if(!d.att.length){ alert("この条件に合う日報がありません。"); return; }
+  const items = pdItems(d);
+  const wb = new ExcelJS.Workbook();
+  const FONT = "Yu Gothic";
+  const thin = { style: "thin", color: { argb: "FF999999" } };
+  const bord = { top: thin, left: thin, bottom: thin, right: thin };
+  const headFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } };
+  const colA1 = n => { let t = ""; while(n > 0){ const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); } return t; };
+  const styleHead = (ws, r, n) => { for(let i = 1; i <= n; i++){ const x = ws.getCell(r, i); x.font = { name: FONT, size: 10, bold: true }; x.fill = headFill; x.border = bord; x.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; } };
+  const styleRow = (ws, r, n, bold) => { for(let i = 1; i <= n; i++){ const x = ws.getCell(r, i); x.font = { name: FONT, size: 10, bold: !!bold }; x.border = bord; } };
+
+  // 手で行を足しても合計に入るよう、式の範囲に余裕を持たせる
+  const SLACK = 300;
+  const AE = d.att.length + 1 + SLACK, DE = d.det.length + 1 + SLACK;
+  const A = col => `'出面'!$${col}$2:$${col}$${AE}`;
+  const D = col => `'明細'!$${col}$2:$${col}$${DE}`;
+
+  wb.addWorksheet("作業員ごと"); wb.addWorksheet("現場ごと");
+
+  /* --- 出面：1行＝1人が1日1現場に出た記録 --- */
+  const wa = wb.addWorksheet("出面");
+  ["日付", "種類", "お客様", "現場", "お客様／現場", "作業員", "時間", "残業"].forEach((t, i) => { wa.getCell(1, i + 1).value = t; });
+  styleHead(wa, 1, 8);
+  d.att.forEach((a, i) => {
+    const r = i + 2;
+    wa.getCell(r, 1).value = a.date; wa.getCell(r, 2).value = a.type; wa.getCell(r, 3).value = a.client; wa.getCell(r, 4).value = a.site;
+    wa.getCell(r, 5).value = { formula: `C${r}&" ／ "&D${r}`, result: a.client + " ／ " + a.site };
+    wa.getCell(r, 6).value = a.worker; wa.getCell(r, 7).value = a.hours || null; wa.getCell(r, 8).value = a.ot || null;
+    styleRow(wa, r, 8);
+  });
+  [12, 9, 26, 30, 44, 14, 8, 8].forEach((w, i) => { wa.getColumn(i + 1).width = w; });
+  wa.views = [{ state: "frozen", ySplit: 1 }];
+  wa.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 8 } };
+
+  /* --- 明細：1行＝その日その人がやった1サイズ --- */
+  const wd = wb.addWorksheet("明細");
+  ["日付", "種類", "お客様", "現場", "お客様／現場", "作業員", "サイズ", "径(φ)", "穿孔長(mm)", "素材", "階", "部位", "適用", "本数", "延長(m)"].forEach((t, i) => { wd.getCell(1, i + 1).value = t; });
+  styleHead(wd, 1, 15);
+  d.det.forEach((x, i) => {
+    const r = i + 2;
+    [x.date, x.type, x.client, x.site].forEach((v, j) => { wd.getCell(r, j + 1).value = v; });
+    wd.getCell(r, 5).value = { formula: `C${r}&" ／ "&D${r}`, result: x.client + " ／ " + x.site };
+    wd.getCell(r, 6).value = x.worker; wd.getCell(r, 7).value = x.item;
+    wd.getCell(r, 8).value = x.phi; wd.getCell(r, 9).value = x.len;
+    wd.getCell(r, 10).value = x.mat; wd.getCell(r, 11).value = x.floor; wd.getCell(r, 12).value = x.part; wd.getCell(r, 13).value = x.opt;
+    wd.getCell(r, 14).value = x.qty;
+    wd.getCell(r, 15).value = { formula: `IF(ISNUMBER(I${r}),I${r}*N${r}/1000,0)`, result: x.ext };
+    wd.getCell(r, 15).numFmt = "0.00";
+    styleRow(wd, r, 15);
+  });
+  [12, 9, 26, 30, 44, 14, 16, 8, 11, 8, 8, 12, 16, 8, 10].forEach((w, i) => { wd.getColumn(i + 1).width = w; });
+  wd.views = [{ state: "frozen", ySplit: 1 }];
+  wd.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 15 } };
+
+  /* --- まとめ（作業員ごと／現場ごと）：出面と明細から式で集める --- */
+  const condText = `期間：${c.from.replace(/-/g, "/")}〜${c.to.replace(/-/g, "/")}　／　種類：${c.type ? PD_TYPE[c.type] : "すべて"}　／　お客様：${c.client || "すべて"}　／　現場：${c.site || "すべて"}　／　作業員：${c.worker || "すべて"}`;
+  const summary = (name, head, groups, aCol, dCol, showMen) => {
+    const ws = wb.getWorksheet(name);
+    ws.getCell(1, 1).value = `作業データ（${name}）`; ws.getCell(1, 1).font = { name: FONT, size: 14, bold: true };
+    ws.getCell(2, 1).value = condText; ws.getCell(2, 1).font = { name: FONT, size: 9 };
+    const heads = [head, "日数"].concat(showMen ? ["延べ人数"] : [], ["時間", "残業", "本数", "延長(m)"], items);
+    const HR = 4;
+    heads.forEach((t, i) => { ws.getCell(HR, i + 1).value = t; });
+    styleHead(ws, HR, heads.length);
+    const first = HR + 1, last = HR + groups.length;
+    const itemCol0 = heads.length - items.length + 1;
+    groups.forEach((o, gi) => {
+      const r = first + gi; let col = 1;
+      ws.getCell(r, col++).value = o.key;
+      // 日数＝その人（その現場）の日付の種類の数
+      ws.getCell(r, col++).value = { formula: `SUMPRODUCT((${A(aCol)}=$A${r})/(COUNTIFS(${A(aCol)},${A(aCol)},${A("A")},${A("A")})+(${A(aCol)}="")))`, result: o.days.size };
+      if(showMen) ws.getCell(r, col++).value = { formula: `COUNTIF(${A(aCol)},$A${r})`, result: o.men };
+      ws.getCell(r, col).value = { formula: `SUMIFS(${A("G")},${A(aCol)},$A${r})`, result: o.hours }; ws.getCell(r, col++).numFmt = "0.0";
+      ws.getCell(r, col).value = { formula: `SUMIFS(${A("H")},${A(aCol)},$A${r})`, result: o.ot }; ws.getCell(r, col++).numFmt = "0.0;-0.0;";
+      ws.getCell(r, col++).value = { formula: `SUMIFS(${D("N")},${D(dCol)},$A${r})`, result: o.qty };
+      ws.getCell(r, col).value = { formula: `SUMIFS(${D("O")},${D(dCol)},$A${r})`, result: Math.round(o.ext * 1000) / 1000 }; ws.getCell(r, col++).numFmt = "0.00";
+      items.forEach((it, k) => {
+        const cc = itemCol0 + k;
+        ws.getCell(r, cc).value = { formula: `SUMIFS(${D("N")},${D(dCol)},$A${r},${D("G")},${colA1(cc)}$${HR})`, result: o.items.get(it) || 0 };
+        ws.getCell(r, cc).numFmt = "0;-0;";
+      });
+      styleRow(ws, r, heads.length);
+    });
+    const tr = last + 1;
+    ws.getCell(tr, 1).value = "合計";
+    const dayCol = 2;
+    for(let cc = 2; cc <= heads.length; cc++){
+      const L = colA1(cc);
+      if(cc === dayCol){
+        // 日数の合計は足し算ではなく、全体での日付の種類の数
+        const all = new Set(d.att.map(a => a.date)).size;
+        ws.getCell(tr, cc).value = { formula: `SUMPRODUCT((${A("A")}<>"")/(COUNTIF(${A("A")},${A("A")})+(${A("A")}="")))`, result: all };
+      }else{
+        let res = 0;
+        for(let r = first; r <= last; r++){ const v = ws.getCell(r, cc).value; res += (v && typeof v.result === "number") ? v.result : 0; }
+        ws.getCell(tr, cc).value = { formula: `SUM(${L}${first}:${L}${last})`, result: Math.round(res * 1000) / 1000 };
+        ws.getCell(tr, cc).numFmt = ws.getCell(first, cc).numFmt || "General";
+      }
+    }
+    styleRow(ws, tr, heads.length, true);
+    ws.getColumn(1).width = (name === "現場ごと") ? 46 : 16;
+    for(let cc = 2; cc <= heads.length; cc++) ws.getColumn(cc).width = cc >= itemCol0 ? 11 : 9;
+    ws.getRow(HR).height = 30;
+    ws.views = [{ state: "frozen", xSplit: 1, ySplit: HR }];
+    const nr = tr + 2;
+    ["※ このシートの数字は「出面」「明細」シートから式で集めています。そちらを直したり行を足したりすると、ここも変わります。",
+     "※ 延長は「穿孔長×本数」の合計（m）。デッキとアンカーは長さの記録がないので延長に入りません。",
+     "※ 時間は日報に書かれたその現場での時間です。穿孔だけの時間ではありません。"].forEach((t, i) => {
+      ws.getCell(nr + i, 1).value = t; ws.getCell(nr + i, 1).font = { name: FONT, size: 9, color: { argb: "FF555555" } };
+    });
+    return ws;
+  };
+  summary("作業員ごと", "作業員", pdGroup(d, x => x.worker), "F", "F", false);
+  summary("現場ごと", "お客様 ／ 現場", pdGroup(d, x => x.client + " ／ " + x.site), "E", "E", true);
+
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = `作業データ_${c.from.replace(/-/g, "")}-${c.to.replace(/-/g, "")}${c.worker ? "_" + c.worker : ""}${c.site ? "_" + c.site : (c.client ? "_" + c.client : "")}.xlsx`.replace(/[\\/:*?"<>|\s]/g, "");
+  a.click();
+  window.__pdLastBuf = buf;
+}
+/* 請求もれチェックが描き直されるタイミングで、こちらの選択肢も合わせる */
+(function(){
+  if(typeof nbRenderCheck !== "function") return;
+  const orig = nbRenderCheck;
+  nbRenderCheck = function(){
+    const r = orig.apply(this, arguments);
+    try{ pdSync(); }catch(e){ console.error(e); }
+    return r;
+  };
+  try{ pdSync(); }catch(e){}
+})();
+</script>
+
 </body>
 </html>
