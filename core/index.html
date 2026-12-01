@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>コア・探査日報 → 作業確認 → サイン → 保存</title>
+<title>コア・探査日報 → 数量の確認 → 作業確認 → サイン → 保存</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#009933">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -372,6 +372,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         <div class="hint">※ハツリがあった場合は、内容と所要時間を入力してください。</div>
       </div>
 
+      <!-- 真空パッド（その日の台数） -->
+      <div class="section">
+        <h2>真空パッド</h2>
+        <div class="pillrow" id="vacUseRow">
+          <div class="pill orange" id="vacNo"  onclick="setVac(false)">使用なし</div>
+          <div class="pill orange" id="vacYes" onclick="setVac(true)">使用あり</div>
+        </div>
+        <div id="vacArea" class="hidden">
+          <label style="margin-top:12px;">台数</label>
+          <select id="vacCount" onchange="this.classList.remove('err')">
+            <option value="">選択してください</option>
+            <option value="1">1 台</option>
+            <option value="2">2 台</option>
+            <option value="3">3 台</option>
+            <option value="4">4 台</option>
+            <option value="5">5 台</option>
+            <option value="6">6 台</option>
+            <option value="7">7 台</option>
+            <option value="8">8 台</option>
+            <option value="9">9 台</option>
+            <option value="10">10 台</option>
+          </select>
+        </div>
+        <div class="hint">※その日に使用した真空パッドの台数を入力してください（明細ごとの入力は不要です）。</div>
+      </div>
+
       <div class="section">
         <h2>高速道路</h2>
         <div class="pillrow" id="hwUseRow">
@@ -401,31 +427,22 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       </details>
     </div>
 
-    <!-- ================= 確認ページ ================= -->
-    <div id="page-confirm" class="hidden">
-      <div id="statusBanner" class="banner ng">未保存</div>
+    <!-- ================= 数量確認ページ（詳細） ================= -->
+    <div id="page-detail" class="hidden">
 
-      <div class="card" style="padding:10px;">
-        <div style="font-weight:700;margin-bottom:8px;">本日の作業内容の確認をお願いいたします。</div>
-        <div id="previewWrap" style="position:relative;background:#eee;border-radius:6px;overflow:hidden;">
-          <canvas id="previewCanvas" style="display:block;width:100%;height:auto;"></canvas>
-          <div id="previewBusy" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.75);font-weight:700;color:#555;">日報を作成しています…</div>
-        </div>
-        <div class="hint noshot">※この画像がそのまま会社へ送られます。ピンチで拡大できます。署名は下の枠に書くと、画像の署名欄に入ります。</div>
+      <div class="card" style="padding:12px;border-left:6px solid var(--green)">
+        <div style="font-weight:800;font-size:17px;">サインの前に、数量を確認してください</div>
+        <div class="hint" style="margin-top:6px;">※ここは入力の確認用の画面です。間違いがあれば「戻って直す」で入力画面に戻れます。問題なければ下の「数量を確認した → 確認書へ」を押すと、今までどおりの確認書（作業階なし）が出ます。</div>
       </div>
 
-      <div id="confirmText" class="hidden">
+      <div id="confirmText">
       <div class="card">
         <div class="item">作業日：<span id="c-date"></span></div>
         <div class="item">お客様名：<span id="c-client"></span> 様</div>
         <div class="item">現場名：<span id="c-site"></span></div>
-        <div class="item needItem" id="c-needBox">作業確認書：<span id="c-need"></span></div>
         <div class="item">廃棄処分：<span id="c-waste"></span></div>
+        <div class="item">真空パッド：<span id="c-vacuum"></span></div>
         <div class="item">その他：<span id="c-other" class="muted"></span></div>
-      </div>
-
-      <div class="card">
-        <div class="note">本日の作業内容の確認をお願いいたします。</div>
       </div>
 
       <div class="card">
@@ -434,9 +451,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       </div>
 
       <div class="card">
+        <h2 style="margin:0 0 10px;font-size:16px;border-left:5px solid var(--green);padding-left:8px">数量の確認（作業階ごと）</h2>
+        <div class="hint" style="margin-top:0">※作業階・部位ごとの本数です。お客様へお見せする確認書には作業階は載りません。</div>
+
+        <div id="c-floorNone" class="muted" style="margin-top:10px;">（コア入力なし）</div>
+
+        <div id="c-floorTableWrap" class="hidden" style="margin-top:10px;overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th class="nowrap">部位</th>
+                <th class="nowrap">穿孔径</th>
+                <th class="nowrap">穿孔長</th>
+                <th class="nowrap">適用</th>
+                <th class="nowrap">本数</th>
+              </tr>
+            </thead>
+            <tbody id="c-floorTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <h2 style="margin:0 0 10px;font-size:16px;border-left:5px solid var(--orange);padding-left:8px">コア明細（同一条件で合算）</h2>
         <div class="hint" style="margin-top:0">
-          合算の一致条件：穿孔径・穿孔長（デッキは除く）・素材・天井裏・高車・真空パッド・養生
+          合算の一致条件：穿孔径・穿孔長（デッキは除く）・素材・天井裏・高車・養生なし
         </div>
 
         <div id="c-coreNone" class="muted" style="margin-top:10px;">（コア入力なし）</div>
@@ -483,6 +522,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       </div><!-- /confirmText -->
 
+      <div class="footer">
+        <button class="btn btn-green" type="button" onclick="goSignStep()" style="width:100%;">数量を確認した → 確認書へ</button>
+        <button class="btn btn-gray" type="button" onclick="backToEdit()" style="width:100%;margin-top:10px;">戻って直す</button>
+      </div>
+    </div>
+
+    <!-- ================= 確認ページ ================= -->
+    <div id="page-confirm" class="hidden">
+      <div id="statusBanner" class="banner ng">未保存</div>
+
+      <div class="card" style="padding:10px;">
+        <div style="font-weight:700;margin-bottom:8px;">本日の作業内容の確認をお願いいたします。</div>
+        <div id="previewWrap" style="position:relative;background:#eee;border-radius:6px;overflow:hidden;">
+          <canvas id="previewCanvas" style="display:block;width:100%;height:auto;"></canvas>
+          <div id="previewBusy" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.75);font-weight:700;color:#555;">日報を作成しています…</div>
+        </div>
+        <div class="hint noshot">※この画像がそのまま会社へ送られます。ピンチで拡大できます。署名は下の枠に書くと、画像の署名欄に入ります。</div>
+      </div>
+
+
       <div class="card">
         <label style="margin-top:0;">作業確認書（お客様にお聞きください）</label>
         <div class="pillrow" id="needRow">
@@ -507,7 +566,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       </div>
 
       <div class="footer">
-        <button class="btn btn-gray" type="button" onclick="backToEdit()">戻る</button>
+        <button class="btn btn-gray" type="button" onclick="backToDetail()">戻る（数量の確認へ）</button>
       </div>
     </div>
 
@@ -544,8 +603,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "core";
-const APP_VERSION   = "1.12.0";
-const APP_BUILD     = "2026-11-20";
+const APP_VERSION   = "1.14.0";
+const APP_BUILD     = "2026-12-01";
 
 (function(){
   const tv = document.getElementById("titleVer");
@@ -900,8 +959,7 @@ function addCoreRow(btn){
         <div class="pillrow" style="margin-top:0">
           <div class="pill c-tenjo" onclick="togglePill(this)">天井裏</div>
           <div class="pill c-kosha" onclick="togglePill(this)">高車</div>
-          <div class="pill c-vac" onclick="togglePill(this)">真空パッド</div>
-          <div class="pill c-yojo" onclick="togglePill(this)">養生</div>
+          <div class="pill c-noyojo" onclick="togglePill(this)">養生なし</div>
         </div>
       </div>
 
@@ -1016,11 +1074,10 @@ function collectData(){
       const partEl = r.querySelector(".c-part.active");
       const part = partEl ? partEl.dataset.value : "";
 
-      // apply flags
+      // apply flags（真空パッドは日報全体の台数で管理するため明細にはない）
       const tenjo = r.querySelector(".c-tenjo").classList.contains("active");
       const kosha = r.querySelector(".c-kosha").classList.contains("active");
-      const vac   = r.querySelector(".c-vac").classList.contains("active");
-      const yojo  = r.querySelector(".c-yojo").classList.contains("active");
+      const yojoNone = r.querySelector(".c-noyojo").classList.contains("active");
 
       const memo = (r.querySelector(".c-memo").value || "").trim();
 
@@ -1033,7 +1090,10 @@ function collectData(){
           qty,          // integer
           mat,
           part,
-          tenjo, kosha, vac, yojo,
+          tenjo, kosha,
+          yojoNone,            // 養生なし（通常は養生するので、しなかった時だけ true）
+          vac: false,          // 旧データと形を合わせるため残す（台数は日報全体の vacuum）
+          yojo: false,         // 同上
           memo
         });
       }
@@ -1079,6 +1139,7 @@ function collectData(){
     otherNote,
     survey,
     hatsuri: collectHatsuri(),
+    vacuum: collectVac(),
     useHighway,
     highway: collectHighway(),
     workers
@@ -1086,8 +1147,116 @@ function collectData(){
 }
 
 /* =============================
+  適用の表示（単価が変わるものだけ：天井裏・高車・養生なし）
+============================= */
+function applyText(c){
+  const parts = [];
+  if(c.tenjo) parts.push("天井裏");
+  if(c.kosha) parts.push("高車");
+  if(c.yojoNone) parts.push("養生なし");
+  return parts.length ? parts.join("・") : "—";
+}
+
+/* =============================
+  作業階ごとの内訳（数量の確認用）
+  同じ 階・部位・穿孔径・穿孔長・素材 は合算する
+============================= */
+function aggregateByFloor(data){
+  const floors = new Map();
+  data.workers.forEach(w=>{
+    (w.cores || []).forEach(c=>{
+      const f = c.floor || "（作業階 未選択）";
+      if(!floors.has(f)) floors.set(f, new Map());
+      const m = floors.get(f);
+      const key = [c.part || "-", c.diam, c.lenMm ?? "-", c.mat,
+                   c.tenjo ? "T1":"T0", c.kosha ? "K1":"K0", c.yojoNone ? "Y1":"Y0"].join("|");
+      const cur = m.get(key) || { part:c.part, diam:c.diam, lenMm:c.lenMm, mat:c.mat,
+                                  tenjo:c.tenjo, kosha:c.kosha, yojoNone:c.yojoNone, total:0 };
+      cur.total += c.qty;
+      m.set(key, cur);
+    });
+  });
+
+  const floorOrder = new Map(FLOORS.map((x,i)=>[x,i]));
+  const matOrder   = new Map(MATERIALS.map((m,i)=>[m,i]));
+
+  return Array.from(floors.entries())
+    .sort((a,b)=>{
+      const ai = floorOrder.has(a[0]) ? floorOrder.get(a[0]) : 999;
+      const bi = floorOrder.has(b[0]) ? floorOrder.get(b[0]) : 999;
+      if(ai !== bi) return ai - bi;
+      return String(a[0]).localeCompare(String(b[0]), "ja");
+    })
+    .map(([floor, m])=>{
+      const rows = Array.from(m.values()).sort((a,b)=>{
+        if(a.part !== b.part) return String(a.part).localeCompare(String(b.part), "ja");
+        const am = matOrder.has(a.mat) ? matOrder.get(a.mat) : 999;
+        const bm = matOrder.has(b.mat) ? matOrder.get(b.mat) : 999;
+        if(am !== bm) return am - bm;
+        if(a.diam !== b.diam) return a.diam - b.diam;
+        if((a.lenMm||0) !== (b.lenMm||0)) return (a.lenMm||0) - (b.lenMm||0);
+        const at = (a.tenjo?1:0)-(b.tenjo?1:0); if(at!==0) return at;
+        const ak = (a.kosha?1:0)-(b.kosha?1:0); if(ak!==0) return ak;
+        return (a.yojoNone?1:0)-(b.yojoNone?1:0);
+      });
+      const sum = rows.reduce((t,r)=>t + r.total, 0);
+      return { floor, rows, sum };
+    });
+}
+
+function renderFloorTable(data){
+  const none = document.getElementById("c-floorNone");
+  const wrap = document.getElementById("c-floorTableWrap");
+  const tbody = document.getElementById("c-floorTbody");
+  if(!tbody) return;
+  tbody.innerHTML = "";
+
+  const groups = aggregateByFloor(data);
+  if(groups.length === 0){
+    none.classList.remove("hidden");
+    wrap.classList.add("hidden");
+    return;
+  }
+  none.classList.add("hidden");
+  wrap.classList.remove("hidden");
+
+  let grand = 0;
+
+  groups.forEach(g=>{
+    grand += g.sum;
+
+    const trF = document.createElement("tr");
+    trF.className = "matRow";
+    trF.innerHTML = `<td colspan="5">【${escapeHtml(String(g.floor))}】</td>`;
+    tbody.appendChild(trF);
+
+    g.rows.forEach(r=>{
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="nowrap">${escapeHtml(r.part || "—")}</td>
+        <td class="nowrap">φ${escapeHtml(String(r.diam))}${r.mat ? "<br><span style=\"font-size:12px;color:#666\">" + escapeHtml(String(r.mat)) + "</span>" : ""}</td>
+        <td class="nowrap">${r.lenMm ? "L=" + escapeHtml(String(r.lenMm)) + "㎜" : "—"}</td>
+        <td>${escapeHtml(applyText(r))}</td>
+        <td class="nowrap"><b>${escapeHtml(String(r.total))}</b> 本</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    const trS = document.createElement("tr");
+    trS.innerHTML = `<td colspan="4" style="text-align:right;color:#555">${escapeHtml(String(g.floor))} 小計</td>`
+      + `<td class="nowrap"><b>${escapeHtml(String(g.sum))}</b> 本</td>`;
+    tbody.appendChild(trS);
+  });
+
+  const trG = document.createElement("tr");
+  trG.innerHTML = `<td colspan="4" style="text-align:right;font-weight:800">合計</td>`
+    + `<td class="nowrap" style="font-weight:800">${escapeHtml(String(grand))} 本</td>`;
+  tbody.appendChild(trG);
+}
+
+/* =============================
   合算キー（必須一致）
-  diam, lenMm, mat, tenjo, kosha, vac, yojo
+  diam, lenMm, mat, tenjo, kosha, yojoNone
 ============================= */
 function aggregateCores(data){
   const map = new Map();
@@ -1099,8 +1268,7 @@ function aggregateCores(data){
         c.mat,
         c.tenjo ? "T1":"T0",
         c.kosha ? "K1":"K0",
-        c.vac   ? "V1":"V0",
-        c.yojo  ? "Y1":"Y0"
+        c.yojoNone ? "Y1":"Y0"
       ].join("|");
 
       const cur = map.get(key) || { ...c, total:0 };
@@ -1109,7 +1277,7 @@ function aggregateCores(data){
     });
   });
 
-  // 並び：素材ごと → 穿孔径小→大 → 長さ小→大 → 適用（天井裏→高車→真空）
+  // 並び：素材ごと → 穿孔径小→大 → 長さ小→大 → 適用（天井裏→高車→養生なし）
   const matOrder = new Map(MATERIALS.map((m,i)=>[m,i]));
   const arr = Array.from(map.values()).sort((a,b)=>{
     const am = matOrder.has(a.mat) ? matOrder.get(a.mat) : 999;
@@ -1121,8 +1289,7 @@ function aggregateCores(data){
 
     const at = (a.tenjo?1:0)-(b.tenjo?1:0); if(at!==0) return at;
     const ak = (a.kosha?1:0)-(b.kosha?1:0); if(ak!==0) return ak;
-    const av = (a.vac?1:0)-(b.vac?1:0);     if(av!==0) return av;
-    const ay = (a.yojo?1:0)-(b.yojo?1:0);   if(ay!==0) return ay;
+    const ay = (a.yojoNone?1:0)-(b.yojoNone?1:0); if(ay!==0) return ay;
     return 0;
   });
 
@@ -1207,6 +1374,33 @@ function collectHighway(){
   });
   return list;
 }
+/* =============================
+  真空パッド（その日に使った台数。明細ごとではなく日報全体で1項目）
+============================= */
+let vacOn = null; // null/true/false
+function setVac(v){
+  vacOn = v;
+  document.getElementById("vacNo").classList.toggle("active", v===false);
+  document.getElementById("vacYes").classList.toggle("active", v===true);
+  document.getElementById("vacUseRow").classList.remove("err");
+  document.getElementById("vacArea").classList.toggle("hidden", v!==true);
+  if(v!==true){
+    const c = document.getElementById("vacCount");
+    c.value = ""; c.classList.remove("err");
+  }
+}
+function resetVac(){ setVac(false); }
+function collectVac(){
+  if(vacOn !== true) return { on:false, count:null };
+  const n = parseInt(document.getElementById("vacCount").value, 10);
+  return { on:true, count: (!Number.isNaN(n) && n > 0) ? n : null };
+}
+/* 表示用の文字列（確認画面・日報画像の共通処理） */
+function vacText(v){
+  if(!v || v.on !== true) return "使用なし";
+  return v.count ? `使用あり（${v.count} 台）` : "使用あり（台数未入力）";
+}
+
 function resetHighway(){
   useHighway = null;
   document.getElementById("hwNo").classList.remove("active");
@@ -1296,6 +1490,12 @@ function goConfirm(){
     if(!(parseFloat(hrsEl.value) > 0)) mark(hrsEl);
   }
 
+  // 真空パッド：使用ありなら台数が必須
+  if(vacOn === true){
+    const vcEl = document.getElementById("vacCount");
+    if(!(parseInt(vcEl.value, 10) > 0)) mark(vcEl);
+  }
+
   // 高速道路：使用有無は必須、使用ありなら区間必須
   if(useHighway === null) mark(document.getElementById("hwUseRow"));
   if(useHighway === true){
@@ -1321,20 +1521,16 @@ function goConfirm(){
 
   const data = collectData();
 
-  document.getElementById("headerTitle").innerText = "作業確認";
+  document.getElementById("headerTitle").innerText = "数量の確認";
 
   document.getElementById("c-date").innerText = fmtDateJP(data.date);
   document.getElementById("c-client").innerText = data.client || "";
   document.getElementById("c-site").innerText = data.site || "";
-  const needEl = document.getElementById("c-need");
-  needEl.textContent = data.needConfirm === true ? "お客様へ渡す（発行あり）" : "不要（社内処理）";
-  needEl.style.color = data.needConfirm === true ? "#a64a00" : "";
-  needEl.style.fontWeight = data.needConfirm === true ? "900" : "";
-  document.getElementById("c-needBox").classList.toggle("off", data.needConfirm !== true);
 
   document.getElementById("c-waste").innerText =
     data.waste === true ? "有" : (data.waste === false ? "無" : "未選択");
   document.getElementById("c-other").innerText = data.otherNote ? data.otherNote : "（なし）";
+  document.getElementById("c-vacuum").innerText = vacText(data.vacuum);
 
   // 作業員別（時間＋実働）
   const list = document.getElementById("c-workersList");
@@ -1351,6 +1547,9 @@ function goConfirm(){
     list.innerHTML = lines;
     list.classList.remove("muted");
   }
+
+  // 作業階ごとの内訳（確認用：確認書には載らない）
+  renderFloorTable(data);
 
   // コア合算（素材ごと、径小→大、φ表示、Lは㎜）
   const agg = aggregateCores(data);
@@ -1378,13 +1577,8 @@ function goConfirm(){
         tbody.appendChild(trMat);
       }
 
-      // 適用表示
-      const apply = [
-        a.tenjo ? "天井裏" : "",
-        a.kosha ? "高車" : "",
-        a.vac   ? "真空パッド" : "",
-        a.yojo  ? "養生" : ""
-      ].filter(Boolean).join("・") || "—";
+      // 適用表示（天井裏・高車・養生なし）
+      const apply = applyText(a);
 
       const tr = document.createElement("tr");
       tr.innerHTML = `
@@ -1455,19 +1649,52 @@ function goConfirm(){
     });
   }
 
+  // 数量の確認（詳細）→ 確認できたら確認書＋署名へ
+  window.__TOKUWA_CORE_CHECKED__ = data;
+
+  document.getElementById("page-input").classList.add("hidden");
+  document.getElementById("page-confirm").classList.add("hidden");
+  document.getElementById("page-detail").classList.remove("hidden");
+  window.scrollTo(0,0);
+}
+
+/* 数量の確認 → 今までどおりの確認書（作業階なし）＋署名へ */
+function goSignStep(){
+  // 提出済みのときは作り直さず、画面だけ戻す（二重提出の防止）
+  if(isSaved){
+    document.getElementById("headerTitle").innerText = "作業確認";
+    document.getElementById("page-detail").classList.add("hidden");
+    document.getElementById("page-confirm").classList.remove("hidden");
+    window.scrollTo(0,0);
+    return;
+  }
+
+  const data = window.__TOKUWA_CORE_CHECKED__ || collectData();
+
   setSavedState(false);
   window.__TOKUWA_CORE_DRAFT__ = data;
   data.recordId = newRecordId();          // 送る画像のQRと同じ番号にする
   data.needConfirm = needConfirm;
   previewStart(data);
 
+  document.getElementById("headerTitle").innerText = "作業確認";
+  document.getElementById("page-detail").classList.add("hidden");
   document.getElementById("page-input").classList.add("hidden");
   document.getElementById("page-confirm").classList.remove("hidden");
   window.scrollTo(0,0);
 }
 
+/* 確認書・署名の画面から、数量の確認へ戻る */
+function backToDetail(){
+  document.getElementById("headerTitle").innerText = "数量の確認";
+  document.getElementById("page-confirm").classList.add("hidden");
+  document.getElementById("page-detail").classList.remove("hidden");
+  window.scrollTo(0,0);
+}
+
 function backToEdit(){
   document.getElementById("headerTitle").innerText = "コア・探査日報";
+  document.getElementById("page-detail").classList.add("hidden");
   document.getElementById("page-confirm").classList.add("hidden");
   document.getElementById("page-input").classList.remove("hidden");
 }
@@ -2309,12 +2536,14 @@ function newReport(){
   addWorker();
   resetHighway();
   resetHatsuri();
+  resetVac();
 
   // 署名クリア
   ctx.clearRect(0,0,canvas.width,canvas.height);
   hasSignature = false;
   setSavedState(false);
   window.__TOKUWA_CORE_DRAFT__ = null;
+  window.__TOKUWA_CORE_CHECKED__ = null;
   previewSeq++; previewBase.img = null; previewBase.sigBox = null;
   try{ const pc = document.getElementById("previewCanvas"); pc.width = 1; pc.height = 1; }catch(e){}
 
@@ -2347,6 +2576,7 @@ function escapeHtml(s){
 ============================= */
 setWaste(false);  // デフォルト「無」
 setHatsuri(false); // ハツリ作業のデフォルトは「なし」
+setVac(false);     // 真空パッドのデフォルトは「使用なし」
 document.getElementById("date").value = todayStr(); // 日付は今日を初期値に
 addWorker();
 
@@ -2585,6 +2815,7 @@ function renderReportBody(p){
   rows.push(`<tr><th>現場名</th><td>${e(p.site || "")}</td></tr>`);
   rows.push(`<tr><th>作業確認書</th><td>${p.needConfirm === true ? "<b>お客様へ渡す（発行あり）</b>" : "不要（社内処理）"}</td></tr>`);
   rows.push(`<tr><th>廃棄処分</th><td>${p.waste === true ? "有" : (p.waste === false ? "無" : "未選択")}</td></tr>`);
+  rows.push(`<tr><th>真空パッド</th><td>${e(vacText(p.vacuum))}</td></tr>`);
   rows.push(`<tr><th>その他</th><td class="rp-pre">${p.otherNote ? e(p.otherNote) : '<span class="rp-muted">（なし）</span>'}</td></tr>`);
   let h = `<table class="rp-info">${rows.join("")}</table>`;
 
@@ -2616,8 +2847,7 @@ function renderReportBody(p){
     let cur = null;
     agg.forEach(a => {
       if(a.mat !== cur){ cur = a.mat; h += `<tr class="mat"><td colspan="4">【${e(cur)}】</td></tr>`; }
-      const apply = [a.tenjo ? "天井裏" : "", a.kosha ? "高車" : "", a.vac ? "真空パッド" : "", a.yojo ? "養生" : ""]
-        .filter(Boolean).join("・") || "—";
+      const apply = applyText(a);
       h += `<tr><td class="rp-nw">φ${e(a.diam)}</td><td class="rp-nw">${a.lenMm ? "L=" + e(a.lenMm) + "㎜" : "—"}</td>`
         +  `<td>${e(apply)}</td><td class="rp-r"><b>${e(a.total)}</b> 本</td></tr>`;
     });
