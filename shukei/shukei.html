@@ -680,9 +680,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
         <option value="15">15日締め</option>
         <option value="20">20日締め</option>
         <option value="25">25日締め</option>
+        <option value="-1">期間を指定</option>
       </select>
-      <label>対象期間：</label>
+      <label id="lbl-month">対象期間：</label>
       <select id="sel-month" onchange="renderTable();"></select>
+      <span id="period-custom" class="hidden">
+        <input type="date" id="pc-from" onchange="pcChanged()"> 〜
+        <input type="date" id="pc-to" onchange="pcChanged()">
+      </span>
     </div>
     <div id="client-label" style="font-size:12px; color:var(--text2); margin-bottom:12px;"></div>
 
@@ -841,7 +846,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.12.1";
+const APP_VERSION   = "1.13.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1492,6 +1497,11 @@ function updateSites() {
 // 締め日から集計期間を計算する
 // cutoff=0:月末締め、cutoff=20:20日締め（前月21日〜当月20日）
 function getPeriodRange(yearMonth, cutoff) {
+  // 「期間を指定」…締め日に関係なく、開始日〜終了日をそのまま使う
+  if (cutoff === -1) {
+    const r = pcRange();
+    if (r) return r;
+  }
   const [y, m] = yearMonth.split("-").map(Number);
   if (cutoff === 0) {
     // 月末締め：当月1日〜末日
@@ -1514,6 +1524,53 @@ function getPeriodRange(yearMonth, cutoff) {
   }
 }
 
+/* ---------- 期間を指定（10/14〜12/4 のような締め日によらない期間） ---------- */
+function pcIsCustom(){
+  const el = document.getElementById("sel-cutoff");
+  return !!el && parseInt(el.value) === -1;
+}
+function pcRange(){
+  const f = document.getElementById("pc-from");
+  const t = document.getElementById("pc-to");
+  if (!f || !t || !f.value || !t.value) return null;
+  let start = f.value, end = t.value;
+  if (start > end) { const w = start; start = end; end = w; }   // 逆さまに入れても動くようにする
+  return { start, end, label: `${start.replace(/-/g,"/")}〜${end.replace(/-/g,"/")}` };
+}
+/* 日報のある範囲を初期値にする（まだ空のとき） */
+function pcEnsureDefaults(){
+  const f = document.getElementById("pc-from");
+  const t = document.getElementById("pc-to");
+  if (!f || !t || (f.value && t.value)) return;
+  let dates = [];
+  try{
+    const client = document.getElementById("sel-client").value;
+    const site = document.getElementById("sel-site").value;
+    dates = getEffectiveRecords()
+      .filter(r => detectType(r) === activeType && getClientName(r) === client && getEffectiveSite(r.site) === site && r.date)
+      .map(r => r.date).sort();
+  }catch(e){}
+  if (dates.length) { f.value = f.value || dates[0]; t.value = t.value || dates[dates.length-1]; return; }
+  const d = new Date();
+  const pad = n => String(n).padStart(2,"0");
+  f.value = f.value || `${d.getFullYear()}-${pad(d.getMonth()+1)}-01`;
+  t.value = t.value || `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+/* 指定期間のときは、月の選択を終了日の月に合わせておく（表題やExcelがこれを見るため） */
+function pcSyncMonth(){
+  const r = pcRange();
+  const sel = document.getElementById("sel-month");
+  if (!r || !sel) return;
+  const ym = r.end.slice(0,7);
+  sel.innerHTML = `<option value="${ym}">${r.label}</option>`;
+  sel.value = ym;
+}
+function pcChanged(){
+  pcSyncMonth();
+  renderTable();
+  try{ if(typeof nbRenderCheck === "function") nbRenderCheck(); }catch(e){}
+}
+
 function getRecordsInPeriod(site, yearMonth) {
   const client = document.getElementById("sel-client").value;
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
@@ -1532,6 +1589,21 @@ function updateMonths() {
   const client = document.getElementById("sel-client").value;
   const site = document.getElementById("sel-site").value;
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
+
+  // 「期間を指定」…月の一覧は使わず、開始日〜終了日の欄で決める
+  const custom = (cutoff === -1);
+  const pc = document.getElementById("period-custom");
+  const lbl = document.getElementById("lbl-month");
+  const selM = document.getElementById("sel-month");
+  if (pc) pc.classList.toggle("hidden", !custom);
+  if (lbl) lbl.textContent = custom ? "期間：" : "対象期間：";
+  if (selM) selM.style.display = custom ? "none" : "";
+  if (custom) {
+    pcEnsureDefaults();
+    pcSyncMonth();
+    renderTable();
+    return;
+  }
   const eff = getEffectiveRecords().filter(r => detectType(r) === activeType && getClientName(r) === client && getEffectiveSite(r.site) === site);
 
   // データが存在する月のセットを求める（締め日に応じて所属月を判定）
@@ -1955,6 +2027,111 @@ function getRowLabel(key) {
   return { phi: `φ${phi}`, L: Lstr, opt: opt || "" };
 }
 
+/* ===== 作業員ごとの内訳 =====
+   誰が何日出て、何時間で、何をどれだけやったかを一覧にする */
+function wkLabelOf(w){
+  const n = (typeof edWorkerLabel === "function" ? edWorkerLabel(w) : (w.name || "")) || (w.name || "");
+  return n || "（名前なし）";
+}
+function wkItemLabel(c){
+  try{
+    const L = getRowLabel(getRowKey(c));
+    return `${L.phi} ${L.L}${L.opt ? "（" + L.opt + "）" : ""}`;
+  }catch(e){ return "コア"; }
+}
+function wkAnchorLabel(a){
+  try{
+    const L = anchorRowLabel(anchorRowKey(a));
+    return `${L.kind} ${L.size} ${L.len}${L.sup !== "材工" ? "（" + L.sup + "）" : ""}`;
+  }catch(e){ return "アンカー"; }
+}
+function buildWorkerHTML(records, range){
+  const by = new Map();
+  const get = n => {
+    if(!by.has(n)) by.set(n, { days: new Set(), hours: 0, ot: 0, items: new Map(), total: 0, hatsuri: 0 });
+    return by.get(n);
+  };
+  const addItem = (o, label, qty) => {
+    if(!qty) return;
+    o.items.set(label, (o.items.get(label) || 0) + qty);
+    o.total += qty;
+  };
+  const order = [];
+  (records || []).forEach(r => {
+    (r.workers || []).forEach(w => {
+      const name = wkLabelOf(w);
+      if(!by.has(name)) order.push(name);
+      const o = get(name);
+      if(r.date) o.days.add(r.date);
+      o.hours += Number(w.hours || 0);
+      o.ot += (w.overtime || []).reduce((sx, x) => sx + Number(x.hours || 0), 0);
+      (w.cores   || []).forEach(c => addItem(o, wkItemLabel(c), Number(c.qty || 0)));
+      (w.anchors || []).forEach(a => addItem(o, wkAnchorLabel(a), Number(a.qty || 0)));
+    });
+    // ハツリは日報単位なので、その日の作業員で等分せず、先頭の作業員に寄せずに全員へ参考表示
+    const h = (r.hatsuri && r.hatsuri.on) ? Number(r.hatsuri.hours || 0) : 0;
+    if(h > 0){
+      const names = (r.workers || []).map(wkLabelOf);
+      if(names.length) get(names[0]).hatsuri += h;
+    }
+  });
+  if(!by.size) return "";
+
+  // 出てきた品目を、集計表と同じ並びに寄せる
+  const labels = [];
+  by.forEach(o => o.items.forEach((_, k) => { if(labels.indexOf(k) < 0) labels.push(k); }));
+  labels.sort((a, b) => a.localeCompare(b, "ja"));
+
+  const isJoyou = (activeType === "joyou");
+  const unit = (activeType === "anchor") ? "本" : "本";
+  const anyOt = [...by.values()].some(o => o.ot > 0);
+  const anyHt = [...by.values()].some(o => o.hatsuri > 0);
+
+  let h = `<div style="margin-top:18px;">
+    <div style="font-weight:800;font-size:14px;margin-bottom:6px;">👷 作業員ごとの内訳</div>
+    <div class="table-wrap"><table><tr>
+      <th style="min-width:90px;">作業員</th><th>出た日数</th><th>時間</th>`;
+  if(anyOt) h += `<th>残業</th>`;
+  if(isJoyou) h += `<th>人工</th>`;
+  if(anyHt) h += `<th>ハツリ(h)</th>`;
+  labels.forEach(l => { h += `<th style="font-size:10px;white-space:nowrap;">${esc(l)}</th>`; });
+  if(labels.length) h += `<th class="total-col">合計(${unit})</th>`;
+  h += `</tr>`;
+
+  const sum = { days: new Set(), hours: 0, ot: 0, hatsuri: 0, total: 0, items: new Map() };
+  order.forEach(name => {
+    const o = by.get(name);
+    o.days.forEach(d => sum.days.add(d));
+    sum.hours += o.hours; sum.ot += o.ot; sum.hatsuri += o.hatsuri; sum.total += o.total;
+    h += `<tr><td class="row-hd">${esc(name)}</td>`
+       + `<td style="text-align:center;">${o.days.size}</td>`
+       + `<td style="text-align:center;">${o.hours ? o.hours.toFixed(1) : ""}</td>`;
+    if(anyOt)   h += `<td style="text-align:center;">${o.ot ? o.ot.toFixed(1) : ""}</td>`;
+    if(isJoyou) h += `<td style="text-align:center;font-weight:800;">${o.hours ? (Math.round(o.hours / 8 * 100) / 100) : ""}</td>`;
+    if(anyHt)   h += `<td style="text-align:center;">${o.hatsuri ? o.hatsuri.toFixed(1) : ""}</td>`;
+    labels.forEach(l => {
+      const v = o.items.get(l) || 0;
+      if(v) sum.items.set(l, (sum.items.get(l) || 0) + v);
+      h += `<td style="text-align:center;">${v || ""}</td>`;
+    });
+    if(labels.length) h += `<td class="total-col">${o.total || ""}</td>`;
+    h += `</tr>`;
+  });
+
+  h += `<tr class="total-row"><td>合計</td>`
+     + `<td style="text-align:center;">${sum.days.size}</td>`
+     + `<td style="text-align:center;">${sum.hours ? sum.hours.toFixed(1) : ""}</td>`;
+  if(anyOt)   h += `<td style="text-align:center;">${sum.ot ? sum.ot.toFixed(1) : ""}</td>`;
+  if(isJoyou) h += `<td style="text-align:center;">${sum.hours ? (Math.round(sum.hours / 8 * 100) / 100) : ""}</td>`;
+  if(anyHt)   h += `<td style="text-align:center;">${sum.hatsuri ? sum.hatsuri.toFixed(1) : ""}</td>`;
+  labels.forEach(l => { h += `<td style="text-align:center;">${sum.items.get(l) || ""}</td>`; });
+  if(labels.length) h += `<td class="total-col">${sum.total || ""}</td>`;
+  h += `</tr></table></div>
+    <div class="hint">※ 「出た日数」はその作業員の日報がある日の数です。同じ日に複数の現場へ出ている場合は、現場ごとに1日と数えます。</div>
+  </div>`;
+  return h;
+}
+
 function renderCoreTable(records, site, month, range, statsGrid, tableArea) {
   const [year,mon] = month.split("-").map(Number);
   const dim = new Date(year,mon,0).getDate();
@@ -2055,6 +2232,7 @@ function renderCoreTable(records, site, month, range, statsGrid, tableArea) {
   cols.forEach(dt=>{const t=rowKeys.reduce((s,k)=>s+(gridByDate[k][dt.key]||0),0);grand+=t;html+=`<td>${t||""}</td>`;});
   html+=`<td class="total-col">${grand}</td></tr></table></div>`;
   html+=`<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
+  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML=html;
 }
@@ -2145,6 +2323,7 @@ function renderAnchorTable(records, site, month, range, statsGrid, tableArea) {
   html += `<td class="total-col">${grand}</td></tr></table></div>`;
   html += `<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
   html += raPanelHtml(records);
+  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML = html;
 }
@@ -2255,6 +2434,7 @@ function renderJoyouTable(records, site, month, range, statsGrid, tableArea) {
   });
   html+=`</table></div>`;
   html+=`<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
+  html += buildWorkerHTML(records, range);
   html += buildDiaryHTML(records, range);
   tableArea.innerHTML=html;
 }
@@ -2871,6 +3051,8 @@ async function downloadExcelCore() {
   const dayBgD =(dt,rb)=>(isHol(dt.key)||dt.wd===0)?SUN_BG:dt.wd===6?SAT_BG:rb;
 
   const svRowsEx=aggregateSurvey(records);
+  // 列番号をExcelの列名に直す（式を書くため）
+  const colA1 = n => { let t=""; while(n>0){ const m=(n-1)%26; t=String.fromCharCode(65+m)+t; n=Math.floor((n-1)/26);} return t; };
   const wb=new ExcelJS.Workbook();
   const ws=wb.addWorksheet(`集計表`);
   const totalCols=exCols.length+4,totalDataRows=Math.max(20,rowKeys.length+svRowsEx.length+2);
@@ -2935,11 +3117,18 @@ async function downloadExcelCore() {
   const r5l=ws.getCell(5,totalCols);r5l.value="小計";r5l.font=f(10,true,GREEN);r5l.alignment=center;r5l.fill=bg(TOTAL);r5l.border=bord;
 
   // データ行（コア行 → 調査行 → 空行。隔行で薄いグレー。土日祝のみ背景色優先）
+  // コア行 → 空き行（追記用）→ 探査行 の順。空き行に足した分も小計に入る
+  const blankCount = Math.max(6, totalDataRows - rowKeys.length - svRowsEx.length);
   const rowDefs=[
     ...rowKeys.map(k=>({type:"core",k})),
+    ...Array(blankCount).fill(null),
     ...svRowsEx.map(sv=>({type:"survey",sv}))
   ];
-  for(let i=0;i<totalDataRows;i++){
+  const dataRows = rowDefs.length;
+  const FIRST_ROW = 6;
+  const LAST_CORE_ROW = FIRST_ROW + rowKeys.length + blankCount - 1;   // ここまでがコア（空き行含む）
+  const DC1 = colA1(4), DC2 = colA1(totalCols - 1);                    // 日付の列の範囲
+  for(let i=0;i<dataRows;i++){
     const row=6+i,def=rowDefs[i]||null;
     const rowBg=i%2===1?STRIPE_ROW:WHITE;
     ws.getRow(row).height=24;
@@ -2963,25 +3152,37 @@ async function downloadExcelCore() {
       c.font=val?f(10,true,isSurvey?svClr:BLK):f(10,false,BLK);
       c.fill=bg(cellBg);c.border=bord;
     });
-    const cl=ws.getCell(row,totalCols);cl.value=def?rt:null;cl.font=f(10,true,GREEN);cl.alignment=center;cl.fill=bg(TOTAL);cl.border=bord;
+    const cl=ws.getCell(row,totalCols);
+    const fRow = `IF(SUM(${DC1}${row}:${DC2}${row})=0,"",SUM(${DC1}${row}:${DC2}${row}))`;
+    cl.value={formula:fRow, result: rt || null};
+    cl.font=f(10,true,GREEN);cl.alignment=center;cl.fill=bg(TOTAL);cl.border=bord;
   }
 
   // 小計行（コア本数のみ。土日祝セルも白）
-  const tr=6+totalDataRows;ws.getRow(tr).height=26;
+  const tr=6+dataRows;ws.getRow(tr).height=26;
   ws.mergeCells(tr,1,tr,3);const tc=ws.getCell(tr,1);tc.value="小計（コア本数）";tc.font=f(10,true,BLK);tc.alignment=center;tc.fill=bg(TOTAL);tc.border=bord;
   ws.getCell(tr,2).border=bord;ws.getCell(tr,3).border=bord;
   let grand=0;
   exCols.forEach((dt,j)=>{
     const t=rowKeys.reduce((s,k)=>s+(grid[k][dt.key]||0),0);grand+=t;
-    const c=ws.getCell(tr,j+4);c.value=t||null;c.font=f(10,true,BLK);c.alignment=center;
+    const cA=colA1(j+4);
+    const c=ws.getCell(tr,j+4);
+    c.value={formula:`IF(SUM(${cA}${FIRST_ROW}:${cA}${LAST_CORE_ROW})=0,"",SUM(${cA}${FIRST_ROW}:${cA}${LAST_CORE_ROW}))`, result: t || null};
+    c.font=f(10,true,BLK);c.alignment=center;
     c.fill=bg(WHITE);c.border=bord;  // 土日祝も含めて白
   });
-  const tl=ws.getCell(tr,totalCols);tl.value=grand;tl.font=f(11,true,BLK);tl.alignment=center;tl.fill=bg(GRAY);tl.border=bord;
+  const tl=ws.getCell(tr,totalCols);
+  tl.value={formula:`IF(SUM(${DC1}${tr}:${DC2}${tr})=0,"",SUM(${DC1}${tr}:${DC2}${tr}))`, result: grand || null};
+  tl.font=f(11,true,BLK);tl.alignment=center;tl.fill=bg(GRAY);tl.border=bord;
 
   const buf=await wb.xlsx.writeBuffer();
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
-  a.download=`${site}_${year}年${mon}月_集計表.xlsx`;a.click();
+  // 「期間を指定」のときは月名ではなく期間をファイル名にする
+  const fnPeriod = (cutoffEx === -1)
+    ? `${rangeEx.start.replace(/-/g,"")}-${rangeEx.end.replace(/-/g,"")}`
+    : `${year}年${mon}月`;
+  a.download=`${site}_${fnPeriod}_集計表.xlsx`;a.click();
   showToast("📥 Excelをダウンロードしました");
 }
 
@@ -3046,6 +3247,9 @@ async function downloadExcelJoyou() {
 
   // ===== シート1: 集計表（延べ人数＋使用工具・月またぎ対応） =====
   const totalCols=dates.length+3; // 項目名(2列) + 日数 + 小計
+  const colA1j = n => { let t=""; while(n>0){ const m=(n-1)%26; t=String.fromCharCode(65+m)+t; n=Math.floor((n-1)/26);} return t; };
+  const JC1 = colA1j(3), JC2 = colA1j(totalCols - 1);   // 日付の列の範囲
+  const jSum = (row, cached) => ({ formula:`IF(SUM(${JC1}${row}:${JC2}${row})=0,"",SUM(${JC1}${row}:${JC2}${row}))`, result: cached || null });
   const ws1=wb.addWorksheet(`集計表`);
   ws1.getColumn(1).width=16; ws1.getColumn(2).width=4;
   dates.forEach((_,i)=>{ ws1.getColumn(i+3).width=3.6; });
@@ -3105,7 +3309,7 @@ async function downloadExcelJoyou() {
   ws1.getRow(6).height=24;
   ws1.mergeCells(6,1,6,2);const nr=ws1.getCell(6,1);nr.value="延べ人数（人工）";nr.font=f(10,true,GREEN);nr.alignment=left_a;nr.fill=bg(NINKU_BG);nr.border=bord;
   dates.forEach((dt,i)=>{const v=ninkuByKey[dt.key]||null;const c=ws1.getCell(6,i+3);c.value=v;c.alignment=center;c.font=v?f(10,true,GREEN):f(10,false,BLK);c.fill=bg(dayBgD(dt,NINKU_BG));c.border=bord;});
-  const nl=ws1.getCell(6,totalCols);nl.value=totalNinku;nl.font=f(10,true,GREEN);nl.alignment=center;nl.fill=bg(TOTAL);nl.border=bord;
+  const nl=ws1.getCell(6,totalCols);nl.value=jSum(6,totalNinku);nl.font=f(10,true,GREEN);nl.alignment=center;nl.fill=bg(TOTAL);nl.border=bord;
 
   // Row7: 残業時間行（データがある場合のみ）
   let toolStartRow=7;
@@ -3113,7 +3317,7 @@ async function downloadExcelJoyou() {
     ws1.getRow(7).height=24;
     ws1.mergeCells(7,1,7,2);const otr=ws1.getCell(7,1);otr.value="残業時間(h)";otr.font=f(10,true,BLK);otr.alignment=left_a;otr.fill=bg(WHITE);otr.border=bord;
     dates.forEach((dt,i)=>{const v=otByKeyEx[dt.key]||null;const c=ws1.getCell(7,i+3);c.value=v;c.alignment=center;c.font=v?f(10,true,BLK):f(10,false,BLK);c.fill=bg(dayBgD(dt,WHITE));c.border=bord;});
-    const otl=ws1.getCell(7,totalCols);otl.value=totalOTEx;otl.font=f(10,true,BLK);otl.alignment=center;otl.fill=bg(WHITE);otl.border=bord;
+    const otl=ws1.getCell(7,totalCols);otl.value=jSum(7,totalOTEx);otl.font=f(10,true,BLK);otl.alignment=center;otl.fill=bg(WHITE);otl.border=bord;
     toolStartRow=8;
   }
 
@@ -3122,8 +3326,20 @@ async function downloadExcelJoyou() {
     const row=toolStartRow+i;ws1.getRow(row).height=24;
     ws1.mergeCells(row,1,row,2);const ca=ws1.getCell(row,1);ca.value=name;ca.font=f(10,true,BLK);ca.alignment=left_a;ca.fill=bg(WHITE);ca.border=bord;
     dates.forEach((dt,j)=>{const v=toolByKey[name]?.[dt.key]||null;const c=ws1.getCell(row,j+3);c.value=v;c.alignment=center;c.font=v?f(10,true,BLK):f(10,false,BLK);c.fill=bg(dayBgD(dt,WHITE));c.border=bord;});
-    const cl=ws1.getCell(row,totalCols);cl.value=toolTotals[name];cl.font=f(10,true,GREEN);cl.alignment=center;cl.fill=bg(TOTAL);cl.border=bord;
+    const cl=ws1.getCell(row,totalCols);cl.value=jSum(row,toolTotals[name]);cl.font=f(10,true,GREEN);cl.alignment=center;cl.fill=bg(TOTAL);cl.border=bord;
   });
+
+  // 追記用の空き行（項目を足しても小計が出るようにしておく）
+  const blankStart = toolStartRow + toolNames.length;
+  for(let i=0;i<5;i++){
+    const row = blankStart + i;
+    ws1.getRow(row).height=24;
+    ws1.mergeCells(row,1,row,2);
+    const ca=ws1.getCell(row,1);ca.value=null;ca.font=f(10,true,BLK);ca.alignment=left_a;ca.fill=bg(WHITE);ca.border=bord;
+    ws1.getCell(row,2).border=bord;
+    dates.forEach((dt,j)=>{ const c=ws1.getCell(row,j+3);c.value=null;c.alignment=center;c.font=f(10,false,BLK);c.fill=bg(dayBgD(dt,WHITE));c.border=bord; });
+    const cl=ws1.getCell(row,totalCols);cl.value=jSum(row,null);cl.font=f(10,true,GREEN);cl.alignment=center;cl.fill=bg(TOTAL);cl.border=bord;
+  }
 
   // ===== シート2: 日別作業員一覧 =====
   const ws2=wb.addWorksheet(`日別`);
@@ -6592,10 +6808,32 @@ function nbRenderAlert(){
   }
   if(noClose.length){
     html += `<div style="font-weight:800;color:#e65100;font-size:14px;margin:10px 0 4px;">締日を確かめたい取引先が ${noClose.length}件あります</div>
-      <p class="tk-p">この期間に日報がある取引先のうち、締日が空欄のものです。<b>今は月末として計算しています。</b>月末でよければそのままで問題ありません。違う場合は「📗 納品書・請求書」の取引先マスタから締日を入れてください。<br>${noClose.map(esc).join("／")}</p>`;
+      <p class="tk-p">この期間に日報がある取引先のうち、締日が空欄のものです。<b>今は月末として計算しています。</b>月末でよければ下のボタンを押してください。以後この取引先は出てきません。違う場合は「📗 納品書・請求書」の取引先マスタから締日を入れてください。<br>${noClose.map(esc).join("／")}</p>
+      <button class="btn btn-primary" onclick="nbConfirmTsukimatsu()">この ${noClose.length}件を「月末締め」で確定する</button>`;
   }
   const body = document.getElementById("nb-alert-body");
   if(body) body.innerHTML = html;
+}
+
+/* 締日が空欄の取引先を「月末」で確定する（空欄のままだと毎回お知らせに出るため） */
+function nbConfirmTsukimatsu(){
+  let names = [];
+  try{
+    names = [...new Set(getEffectiveRecords().map(r => getClientName(r)).filter(Boolean))];
+  }catch(e){ return; }
+  const targets = [];
+  names.forEach(n => {
+    const c = nbFindClient(n);
+    if(c && !String(c["締日"] || "").trim() && targets.indexOf(c) < 0) targets.push(c);
+  });
+  if(!targets.length){ showToast("確定する取引先がありません"); return; }
+  const list = targets.map(c => c["得意先名"]).join("、");
+  if(!confirm(`次の ${targets.length}件を「月末締め」で確定します。\n以後、締日のお知らせには出なくなります。\n\n${list}\n\nよろしいですか？`)) return;
+  targets.forEach(c => { c["締日"] = "末"; });
+  nbSave();
+  nbRenderAlert(); nbRenderCard(); 
+  try{ nbRenderCheck(); }catch(e){}
+  showToast(`✅ ${targets.length}件を月末締めで確定しました`);
 }
 
 function nbFix(k, reportName){
