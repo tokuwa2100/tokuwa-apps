@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.20.0";
+const APP_VERSION   = "1.21.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5178,6 +5178,16 @@ function tkFirebaseBackend(cfg){
       }, err => console.error("listenSeikyu", err)));
     },
     setSeikyu: (docId, data) => db.collection("seikyu").doc(docId).set(data),
+    // 納品書・請求書の連番（年度ごと）。同時に押されても同じ番号にならないよう、トランザクションで1つずつ進める
+    nextNumber(name){
+      const ref = C.doc("denpyo_" + name);
+      return db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        const n = ((snap.exists && Number(snap.data().n)) || 0) + 1;
+        tx.set(ref, { n, updatedAt: tkNowIso() });
+        return n;
+      });
+    },
     stop(){ unsubs.splice(0).forEach(u => { try{ u(); }catch(e){} }); }
   };
 }
@@ -7141,11 +7151,11 @@ function nbSyncMasterInto(wb){
   }
 }
 /* ---------- 角丸の枠（図形）を入れ直す ----------
-   ExcelJS は読み書きのときに図形（角丸の枠・検印欄の線）を落としてしまうので、
+   ExcelJS は読み書きのときに図形（角丸の枠・承認印の押印欄）を落としてしまうので、
    書き出したあとのファイルに、元のひな形と同じ図形を差し込む。 */
 const NB_SHAPE_FRAME = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>__TOP__</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>9</xdr:col><xdr:colOff>492840</xdr:colOff><xdr:row>__BOT__</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"__ID__\" name=\"角丸枠 __ID__\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"6688080\" cy=\"6724440\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 1690\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
-const NB_SHAPE_STAMP = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>6</xdr:col><xdr:colOff>366840</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>9</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272520</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"601\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5194800\" y=\"3152880\"/><a:ext cx=\"1473480\" cy=\"548640\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>479880</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>7</xdr:col><xdr:colOff>479880</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272880</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"602\" name=\"角丸枠 503\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5681160\" y=\"3152880\"/><a:ext cx=\"0\" cy=\"549000\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272880</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"603\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6174720\" y=\"3152880\"/><a:ext cx=\"0\" cy=\"549000\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
-const NB_SHAPE_SEIKYU = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>323280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"701\" name=\"角丸枠 501\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"3607920\" y=\"76320\"/><a:ext cx=\"2058480\" cy=\"323280\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25961\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>11</xdr:col><xdr:colOff>389520</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>495720</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"702\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5274000\" y=\"2485800\"/><a:ext cx=\"1473120\" cy=\"536040\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>12</xdr:col><xdr:colOff>115920</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>12</xdr:col><xdr:colOff>115920</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107640</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"703\" name=\"角丸枠 503\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5782680\" y=\"2485800\"/><a:ext cx=\"0\" cy=\"536400\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107640</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"704\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6257160\" y=\"2485800\"/><a:ext cx=\"0\" cy=\"536400\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"705\" name=\"角丸枠 505\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3200400\"/><a:ext cx=\"5666400\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"706\" name=\"角丸枠 506\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"171000\"/></a:xfrm><a:prstGeom prst=\"round2SameRect\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 42857\"/><a:gd name=\"adj2\" fmla=\"val 0\"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"e6e6e6\"/></a:solidFill><a:ln w=\"0\"><a:noFill/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style><xdr:txBody><a:bodyPr wrap=\"none\" vertOverflow=\"clip\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\"><a:noAutofit/></a:bodyPr><a:p><a:pPr algn=\"ctr\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc></a:pPr><a:r><a:rPr b=\"0\" lang=\"ja-JP\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"游ゴシック\"/><a:ea typeface=\"游ゴシック\"/></a:rPr><a:t>今回御請求額</a:t></a:r><a:endParaRPr b=\"0\" lang=\"en-US\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:latin typeface=\"Times New Roman\"/></a:endParaRPr></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"707\" name=\"角丸枠 507\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>60</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"708\" name=\"角丸枠 508\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3800520\"/><a:ext cx=\"6787080\" cy=\"7048080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 1351\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
+const NB_SHAPE_STAMP = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>479880</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>9</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272520</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"601\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5194800\" y=\"3152880\"/><a:ext cx=\"1473480\" cy=\"548640\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272880</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"602\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6174720\" y=\"3152880\"/><a:ext cx=\"0\" cy=\"549000\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
+const NB_SHAPE_SEIKYU = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>323280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"701\" name=\"角丸枠 501\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"3607920\" y=\"76320\"/><a:ext cx=\"2058480\" cy=\"323280\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25961\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>12</xdr:col><xdr:colOff>115920</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>495720</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"702\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5274000\" y=\"2485800\"/><a:ext cx=\"1473120\" cy=\"536040\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107640</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"703\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6257160\" y=\"2485800\"/><a:ext cx=\"0\" cy=\"536400\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"704\" name=\"角丸枠 505\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3200400\"/><a:ext cx=\"5666400\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"705\" name=\"角丸枠 506\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"171000\"/></a:xfrm><a:prstGeom prst=\"round2SameRect\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 42857\"/><a:gd name=\"adj2\" fmla=\"val 0\"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"e6e6e6\"/></a:solidFill><a:ln w=\"0\"><a:noFill/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style><xdr:txBody><a:bodyPr wrap=\"none\" vertOverflow=\"clip\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\"><a:noAutofit/></a:bodyPr><a:p><a:pPr algn=\"ctr\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc></a:pPr><a:r><a:rPr b=\"0\" lang=\"ja-JP\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"游ゴシック\"/><a:ea typeface=\"游ゴシック\"/></a:rPr><a:t>今回御請求額</a:t></a:r><a:endParaRPr b=\"0\" lang=\"en-US\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:latin typeface=\"Times New Roman\"/></a:endParaRPr></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"706\" name=\"角丸枠 507\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>60</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"707\" name=\"角丸枠 508\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3800520\"/><a:ext cx=\"6787080\" cy=\"7048080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 1351\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
 /* frames = [{ top, bottom, botPt }]（Excelの行番号。botPt は一番下の行の高さpt）
    枠の線がページの境目ちょうどに乗ると隣のページにも線が出るので、続きページの上端と下端は1ptだけ内側に入れる */
 function nbFrameXml(frames){
@@ -7258,6 +7268,33 @@ function nbPriceMode(){
 }
 
 /* ---------- 納品書 ---------- */
+/* ---------- 納品書・請求書の№ ----------
+   「00」＋年度の下2桁＋3桁の連番（例：2026年度の1枚目＝0026001）。年度は5月始まり。
+   同じ取引先・現場・期間を出し直したときは同じ番号を使い、別のものには必ず新しい番号を付ける。 */
+const NB_NO_KEY = "TOKUWA_SHUKEI_DENPYO_NO_V1";
+function nbFiscalPrefix(date){
+  const y = (date.getMonth() + 1 >= 5) ? date.getFullYear() : date.getFullYear() - 1;
+  return "00" + String(y % 100).padStart(2, "0");
+}
+async function nbDocNo(kind, client, site, range, date){
+  const cur = nbGet(client, site, range)[kind] || {};
+  if(cur.no) return String(cur.no);
+  const name = kind + "_" + nbFiscalPrefix(date);
+  let local = {};
+  try{ local = JSON.parse(localStorage.getItem(NB_NO_KEY) || "{}") || {}; }catch(e){}
+  let n = null;
+  if(nbBackend && nbBackend.nextNumber){
+    try{ n = await nbBackend.nextNumber(name); }
+    catch(e){ console.error(e); alert("№を共有から取れませんでした（通信の状態を確かめてください）。\n番号が重ならないよう、今回は№を空欄で出します。"); return ""; }
+  }else{
+    n = (Number(local[name]) || 0) + 1;
+    showToast("⚠️ 共有にログインしていないので、№はこのPCだけの連番です（他のPCと重なることがあります）");
+  }
+  local[name] = Math.max(Number(local[name]) || 0, n);
+  try{ localStorage.setItem(NB_NO_KEY, JSON.stringify(local)); }catch(e){}
+  return nbFiscalPrefix(date) + String(n).padStart(3, "0");
+}
+
 /* 納品書：1枚目は15行。入りきらない分は続きページ（見出し＋24行）を足し、合計は最後のページに出す。
    コアの納品書は内訳書と同じく、明細のあとに 諸経費・搬入費・法定福利費・調整金額 の行を入れる。 */
 const NB_NOUHIN = { FIRST: 20, PER1: 15, HEAD: 19, TOTAL: 50, END1: 52, PERN: 24, MAXP: 8, COLS: 10 };
@@ -7302,7 +7339,9 @@ async function nbMakeNouhin(){
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
   const detail = nbLinesFor(records).filter(l => l.qty > 0);
   if(!detail.length){ showToast("❌ 出せる明細がありません"); return; }
-  { const dl = ucDateLine(records, range); detail.unshift({ kind: "date", name: `${dl.name}　${dl.spec}` }); }   // 1行目は施工日（施工期間）だけの行
+  { const dl = ucDateLine(records, range); detail.unshift({ kind: "date", name: `${dl.name}　${dl.spec}` }); }   // 施工日（施工期間）だけの行
+  detail.unshift({ kind: "date", name: site });   // 品名のいちばん上は現場名
+  const NHEAD = 2;                                 // 現場名・施工日の2行
   const isCore = activeType === "core";
   const nDetail = detail.length;
   const lines = detail.concat(isCore ? [
@@ -7318,6 +7357,8 @@ async function nbMakeNouhin(){
   const ws = wb.getWorksheet("納品書");
   ws.getCell("A8").value = c["得意先名"];
   ws.getCell("H4").value = nbToday();
+  const docNo = await nbDocNo("nouhin", c["得意先名"], site, range, nbToday());
+  ws.getCell("I2").value = docNo || null;
 
   // 各行を書く位置（2行で1明細）を決める。続きページは見出し1行＋24明細
   const tops = [], pageOf = [], pageEnds = [N.END1];
@@ -7390,7 +7431,6 @@ async function nbMakeNouhin(){
       if(blank) ws.getCell(`F${r}`).value = null;
       else if(ln.price != null) ws.getCell(`F${r}`).value = ln.price;   // アプリの単価マスタを優先。なければExcelの品目マスタ
     }
-    if(i === 0) ws.getCell(`I${r}`).value = site;
   });
   if(pages > 1){
     const all = segs(0, lines.length, "H");
@@ -7452,9 +7492,9 @@ async function nbMakeNouhin(){
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
   await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`, { frames });
-  nbMark(c["得意先名"], site, range, "nouhin", {});
+  nbMark(c["得意先名"], site, range, "nouhin", docNo ? { no: docNo } : {});
   try{ nbRenderCheck(); }catch(e){}
-  showToast(`📄 納品書を出しました（明細${lines.length - 1}行・${pages}ページ）`);
+  showToast(`📄 納品書を出しました（${docNo ? "№" + docNo + "・" : ""}明細${lines.length - NHEAD}行・${pages}ページ）`);
 }
 
 /* ---------- 請求書 ---------- */
@@ -7516,6 +7556,8 @@ async function nbMakeSeikyu(){
   const ws = wb.getWorksheet("請求書");
   ws.getCell("A6").value = c["得意先名"];
   ws.getCell("H4").value = new Date(range.end + "T00:00:00");
+  const skNo = await nbDocNo("seikyu", c["得意先名"], unit === "現場ごと" ? site : null, range, new Date(range.end + "T00:00:00"));
+  ws.getCell("O4").value = skNo || null;
   const MAX = 40;
   const blank = nbPriceMode() === "blank";
   rows.slice(0, MAX).forEach((rw, i) => {
@@ -7534,6 +7576,11 @@ async function nbMakeSeikyu(){
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     const shown = rows.slice(0, MAX);
+    // 使わない行に、ひな形の見本の文字（単位の「式」など）が残っていたら消す
+    for(let i = shown.length; i < MAX; i++) ["D", "G", "H", "J"].forEach(col => {
+      const cc = ws.getCell(`${col}${22 + i}`), v = cc.value;
+      if(v != null && !(typeof v === "object" && v.formula)) cc.value = null;
+    });
     const known = !blank || shown.every(rw => rw.head || rw.isshiki);
     const allPriced = shown.every(rw => rw.head || rw.price != null) && (!blank || shown.every(rw => rw.head || rw.isshiki));
     let sum = 0;
@@ -7558,10 +7605,11 @@ async function nbMakeSeikyu(){
   const tail = unit === "現場ごと" ? `_${site}` : "";
   await nbSaveWb(wb, `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`);
   const mn = c["得意先名"];
+  const skExtra = skNo ? { no: skNo } : {};
   if(unit === "現場ごと"){
-    nbMark(mn, site, range, "seikyu", {});
+    nbMark(mn, site, range, "seikyu", skExtra);
   }else{
-    nbMark(mn, null, range, "seikyu", {});
+    nbMark(mn, null, range, "seikyu", skExtra);
     sites.forEach(s => nbMark(mn, s, range, "seikyu", {}));
   }
   try{ nbRenderCheck(); }catch(e){}
@@ -7570,7 +7618,7 @@ async function nbMakeSeikyu(){
   }else{
     showToast(skMissing.length
       ? `⚠️ 請求書を出しました。単価マスタにない項目があるため、${skMissing.join("・")} の一式金額は空欄です`
-      : `📑 請求書を出しました（${unit}${nIsshiki ? "・一式" + nIsshiki + "件" : ""}）`);
+      : `📑 請求書を出しました（${skNo ? "№" + skNo + "・" : ""}${unit}${nIsshiki ? "・一式" + nIsshiki + "件" : ""}）`);
   }
 }
 
