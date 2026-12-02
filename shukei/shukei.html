@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.0";
+const APP_VERSION   = "1.19.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8112,8 +8112,10 @@ function ucDays(records){
   const T = tkaGet(), byDate = new Map();
   let rawTotal = 0;
   records.forEach(r => {
-    if(!byDate.has(r.date)) byDate.set(r.date, { date: r.date, client: ucClientKey(r), site: getEffectiveSite(r.site), rows: new Map(), qty: 0, yojoQty: 0 });
+    if(!byDate.has(r.date)) byDate.set(r.date, { date: r.date, client: ucClientKey(r), site: getEffectiveSite(r.site), rows: new Map(), qty: 0, yojoQty: 0, survey: false });
     const d = byDate.get(r.date);
+    const sv0 = r.survey || {};
+    if((sv0.xray && sv0.xrayCount) || (sv0.t300 && sv0.t300Count) || (sv0.t600 && sv0.t600Count)) d.survey = true;
     (r.workers || []).forEach(w => (w.cores || []).forEach(c => {
       const q = Number(c.qty || 0);
       if(!q) return;
@@ -8128,7 +8130,7 @@ function ucDays(records){
     }));
   });
   const yojoPrice = tkaNum(T.items["水処理養生費"]) || 0;
-  const days = [...byDate.values()].filter(d => d.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const days = [...byDate.values()].filter(d => d.qty > 0 || d.survey).sort((a, b) => a.date.localeCompare(b.date));
   days.forEach(d => {
     const st = ucDayGet(d.client, d.site, d.date);
     d.kind = st.kind || ucDefaultKind(d.date);
@@ -8142,10 +8144,10 @@ function ucDays(records){
     });
     d.missing = missing;
     const withYojo = sub + d.yojoQty * yojoPrice;
-    d.normalTotal = missing ? null : withYojo + Math.floor(withYojo * UC_RATE_SHOKEIHI + 1e-9) + Math.floor(withYojo * UC_RATE_FUKURI + 1e-9);
+    d.normalTotal = (missing || !d.qty) ? null : withYojo + Math.floor(withYojo * UC_RATE_SHOKEIHI + 1e-9) + Math.floor(withYojo * UC_RATE_FUKURI + 1e-9);
     const md = (T.min || {})[d.kind] || {};
     const mc = tkaNum(md.core), mk = tkaNum(md.keihi) || 0, mf = tkaNum(md.fukuri) || 0;
-    d.minDef = mc ? { core: mc, keihi: mk, fukuri: mf, total: Math.floor((mc + mk + mf) / UC_ADJ_UNIT) * UC_ADJ_UNIT, adj: (mc + mk + mf) % UC_ADJ_UNIT } : null;
+    d.minDef = (mc && d.qty > 0) ? { core: mc, keihi: mk, fukuri: mf, total: Math.floor((mc + mk + mf) / UC_ADJ_UNIT) * UC_ADJ_UNIT, adj: (mc + mk + mf) % UC_ADJ_UNIT } : null;
     d.candidate = !!(d.minDef && d.normalTotal != null && d.normalTotal < d.minDef.total);
     d.min = !!d.minDef && (typeof st.min === "boolean" ? st.min : d.candidate);
   });
@@ -8189,16 +8191,25 @@ function ucLines(records){
   aggregateEquip(records).forEach(e => { if(e.key === "vac") lines.push({ name: "真空パッド", spec: "", unit: "台", qty: e.total }); });
   const sv = {}; aggregateSurvey(records).forEach(s => { sv[s.key] = s; });
   let hasSurvey = false;
+  // 鉄筋探査工・レントゲン工（1日いくら）は、土曜・日祝の日だけ休日割増にして別の行にする
+  const kindOf = {}; days.forEach(d => { kindOf[d.date] = d.kind; });
+  const holRate = tkaNum(tkaGet().holRate) || 0;
+  const pushKou = (name, dates) => {
+    const hol = dates.filter(dt => (kindOf[dt] || ucDefaultKind(dt)) !== "wd").length, wd = dates.length - hol;
+    const base = tkaPrice({ name, spec: "" });
+    if(wd) lines.push({ name, spec: "", unit: "日", qty: wd, price: base });
+    if(hol) lines.push({ name, spec: "休日", unit: "日", qty: hol, price: base == null ? null : (holRate ? tkaRound10(base * (1 + holRate / 100)) : base) });
+  };
   if(sv.xray){
     hasSurvey = true;
-    lines.push({ name: "レントゲン工", spec: "", unit: "日", qty: Object.keys(sv.xray.byDate).length });
+    pushKou("レントゲン工", Object.keys(sv.xray.byDate));
     lines.push({ name: "レントゲン　調査面", spec: "", unit: "箇所", qty: sv.xray.total });
   }
   if(sv.t300 || sv.t600){
     hasSurvey = true;
     const dset = new Set();
     [sv.t300, sv.t600].forEach(s => { if(s) Object.keys(s.byDate).forEach(d => dset.add(d)); });
-    lines.push({ name: "鉄筋探査工", spec: "", unit: "日", qty: dset.size });
+    pushKou("鉄筋探査工", [...dset]);
     if(sv.t300) lines.push({ name: "鉄筋探査　調査面", spec: "□300", unit: "箇所", qty: sv.t300.total });
     if(sv.t600) lines.push({ name: "鉄筋探査　調査面", spec: "□600", unit: "箇所", qty: sv.t600.total });
   }
@@ -8206,7 +8217,7 @@ function ucLines(records){
     const h = aggregateHatsuri(records);
     if(h.total > 0) lines.push({ name: "ハツリ作業", spec: "", unit: "時間", qty: Math.round(h.total * 10) / 10, dec: true });
   }catch(e){}
-  lines.forEach(l => { if(l.kind !== "core" && l.kind !== "min") l.price = tkaPrice(l); });
+  lines.forEach(l => { if(l.kind !== "core" && l.kind !== "min" && l.price === undefined) l.price = tkaPrice(l); });
   return { lines, rawTotal, hasSurvey, days };
 }
 /* 最低料金の日の固定分（コア小計・諸経費・法定福利費・端数）の合計 */
@@ -8237,7 +8248,7 @@ function ucRenderDays(){
   days.forEach(d => {
     const a = d.date.split("-").map(Number), wd = WD[new Date(d.date + "T00:00:00").getDay()];
     const sel = `<select onchange="ucDayChange('${d.date}','kind',this.value)">` + ["wd", "sat", "hol"].map(k => `<option value="${k}"${d.kind === k ? " selected" : ""}>${UC_KIND_LABEL[k]}${k !== "wd" ? "（割増）" : ""}</option>`).join("") + `</select>`;
-    const chk = d.minDef ? `<label style="white-space:nowrap;"><input type="checkbox" ${d.min ? "checked" : ""} onchange="ucDayChange('${d.date}','min',this.checked)"> ${yen(d.minDef.total)}円にする</label>${d.candidate ? "" : `<div style="font-size:10px;color:var(--text2);">届いています</div>`}` : `<span style="font-size:11px;color:var(--text2);">未登録</span>`;
+    const chk = !d.qty ? `<span style="font-size:11px;color:var(--text2);">調査のみ</span>` : d.minDef ? `<label style="white-space:nowrap;"><input type="checkbox" ${d.min ? "checked" : ""} onchange="ucDayChange('${d.date}','min',this.checked)"> ${yen(d.minDef.total)}円にする</label>${d.candidate ? "" : `<div style="font-size:10px;color:var(--text2);">届いています</div>`}` : `<span style="font-size:11px;color:var(--text2);">未登録</span>`;
     const fin = d.min ? d.minDef.total : (d.normalTotal == null ? null : Math.floor(d.normalTotal / UC_ADJ_UNIT) * UC_ADJ_UNIT);
     h += `<tr><td class="row-hd pd-name">${a[1]}/${a[2]}（${wd}）</td><td>${sel}</td><td>${d.qty}</td>
       <td>${d.normalTotal == null ? `<span style="font-size:11px;color:var(--text2);">単価のない行あり</span>` : yen(d.normalTotal) + "円"}</td><td>${chk}</td>
@@ -8570,7 +8581,7 @@ function tkaRender(){
       <label>天井裏 ＋${inp("rate", "tenjo")} ％</label><label>高車 ＋${inp("rate", "kosha")} ％</label></div>
     <div class="hint">天井裏と高車が両方付く行も、割増は1回だけです（高いほうの率）。作業によって率を変えたいときは、出したExcelで単価を直してください。</div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">休日割増と最低料金（1日・1現場ごと）</div>
-    <div style="font-size:12px;margin-bottom:6px;"><label>土曜・日祝の割増 ＋${inp("holRate", "")} ％（最低料金に当たらない日のコア単価に掛けます）</label></div>
+    <div style="font-size:12px;margin-bottom:6px;"><label>土曜・日祝の割増 ＋${inp("holRate", "")} ％（最低料金に当たらない日のコア単価と、鉄筋探査工・レントゲン工に掛けます）</label></div>
     <div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;"><tr><th>最低料金</th><th>コア小計</th><th>諸経費</th><th>法定福利費</th><th>税抜き計</th></tr>`
     + ["wd", "sat", "hol"].map(k => { const m = T.min[k] || {}; const sum = (tkaNum(m.core) || 0) + (tkaNum(m.keihi) || 0) + (tkaNum(m.fukuri) || 0);
         return `<tr><td class="row-hd pd-name">${UC_KIND_LABEL[k]}</td><td>${inp("min." + k, "core")}</td><td>${inp("min." + k, "keihi")}</td><td>${inp("min." + k, "fukuri")}</td><td style="font-size:11px;color:var(--text2);">${tkaNum(m.core) ? (Math.floor(sum / 1000) * 1000).toLocaleString() + "円" : ""}</td></tr>`; }).join("")
