@@ -876,7 +876,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.16.0";
+const APP_VERSION   = "1.16.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7934,12 +7934,12 @@ async function pdExcel(){
 /* ===== 内訳書Excel（ひな形 uchiwake_template.xlsx に書き込む） v1.16.0 =====
    集計表と同じ条件（お客様・現場・期間）のコア日報から、内訳書を1枚作る。
    単価は空欄。単価を入れると金額・小計・諸経費・法定福利費・調整金額・合計が計算される。 */
-const UC_PAGES = [[4, 22], [27, 45], [50, 68], [73, 91]];   // 明細を書ける行（1ページ19行×4）
-const UC_TITLE_ROWS = [1, 24, 47, 70];
-const UC_PAGE_END = [23, 46, 69, 92];
+const UC_MAX_PAGES = 8;                                   // ひな形は8ページ分（1ページ23行・うち明細19行）
+const UC_PAGES = [], UC_TITLE_ROWS = [], UC_PAGE_END = [];
+for(let p = 0; p < UC_MAX_PAGES; p++){ UC_TITLE_ROWS.push(1 + 23 * p); UC_PAGES.push([4 + 23 * p, 22 + 23 * p]); UC_PAGE_END.push(23 + 23 * p); }
 const UC_RATE_SHOKEIHI = 0.10;   // 諸経費＝小計×10%
 const UC_RATE_FUKURI   = 0.05;   // 法定福利費＝小計×5%
-const UC_ADJ_UNIT      = 100;    // 調整金額＝合計の100円未満を切り捨てる値引き
+const UC_ADJ_UNIT      = 1000;   // 調整金額＝合計の1,000円未満を切り捨てる値引き
 
 /* 明細行を作る：コア（径→長さの小さい順）→水処理養生費→真空パッド→レントゲン→鉄筋探査→ハツリ */
 function ucLines(records){
@@ -8028,7 +8028,7 @@ async function ucMake(){
   }
   const lay = ucLayout(lines.length);
   if(!lay){
-    alert(`内訳書を出せません。\n明細が${lines.length}行あり、ひな形（4ページ・合計欄込みで最大68行）に入りきりません。\n期間や現場を分けて出してください。`);
+    alert(`内訳書を出せません。\n明細が${lines.length}行あり、ひな形（${UC_MAX_PAGES}ページ・明細は最大${UC_MAX_PAGES * 19 - 8}行）に入りきりません。\n期間や現場を分けて出してください。`);
     return;
   }
   let buf;
@@ -8045,8 +8045,13 @@ async function ucMake(){
   const ws = wb.worksheets[0];
   const m = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
   const clientName = m ? m["得意先名"] : client;
-  const title = `${site}　${hasSurvey ? "コア・探査工事" : "コア工事"}（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
-  for(let p = 0; p < lay.pages; p++) ws.getCell(UC_TITLE_ROWS[p], 1).value = title;
+  const title = `${site}　コア・探査工事（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
+  const titleStyle = JSON.stringify(ws.getCell(1, 1).style || {});
+  for(let p = 0; p < lay.pages; p++){
+    const tc = ws.getCell(UC_TITLE_ROWS[p], 1);
+    tc.style = JSON.parse(titleStyle);   // どのページも1ページ目と同じ書体にそろえる
+    tc.value = title;
+  }
 
   const QFMT = "#,##0;[RED]-#,##0";
   const rowOf = i => lay.slots[i].row;
@@ -8087,7 +8092,7 @@ async function ucMake(){
   one(rFuk, "法定福利費", `IF(G${rSub}="","",ROUNDDOWN(G${rSub}*${UC_RATE_FUKURI},0))`);
   ws.getCell(rFuk, 3).value = `小計×${Math.round(UC_RATE_FUKURI * 100)}%`;
   one(rAdj, "調整金額", `IF(G${rSub}="","",IF(MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})=0,"",-MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})))`);
-  ws.getCell(rAdj, 3).value = `${UC_ADJ_UNIT}円未満切り捨て`;
+  ws.getCell(rAdj, 3).value = `${UC_ADJ_UNIT.toLocaleString()}円未満切り捨て`;
   ws.getCell(rTot, 2).value = "合　計";
   ws.getCell(rTot, 7).value = { formula: `IF(G${rSub}="","",G${rSub}+SUM(G${rKei}:G${rAdj}))`, result: "" };
   bold(rTot, 2); bold(rTot, 7);
