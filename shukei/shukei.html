@@ -968,7 +968,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.1";
+const APP_VERSION   = "1.27.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9484,7 +9484,14 @@ function dcPad(d){
   while(d.rows.length + d.sums.length < want) d.rows.push(dcBlankRow());
 }
 
-function dcNum(v){ const n = Number(String(v == null ? "" : v).replace(/[,\s　]/g, "")); return isFinite(n) ? n : null; }
+/* 全角の数字（１２０００）や「円」「,」が混じっていても数にする */
+function dcNum(v){
+  const t = String(v == null ? "" : v).normalize("NFKC").replace(/[,\s円¥￥]/g, "").replace(/[−ー―－]/g, "-");
+  const m = t.match(/-?\d+(\.\d+)?/);
+  if(!m) return null;
+  const n = Number(m[0]);
+  return isFinite(n) ? n : null;
+}
 function dcYen(v){ return (v == null || v === "") ? "" : Number(v).toLocaleString(); }
 function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 
@@ -9622,7 +9629,7 @@ function dcSheetHtml(d, edit){
   const keisho = f("敬称") || "御中";
   const dt = d.date, ymd = `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const inp = (val, cls, ds) => edit
-    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)">`
+    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' inputmode="decimal" onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isUchi = d.kind === "uchiwake", isSk = d.kind === "seikyu";
   let h = `<div class="dc-sheet">
@@ -9664,7 +9671,7 @@ function dcSheetHtml(d, edit){
     h += `<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
       + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
       + `<td class="r"></td><td class="c">一式</td>`
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" oninput="dcEditSum(this)">` : esc(dcYen(s.amt))}</td>`
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td></td></tr>`;
   });
   h += `</table>
@@ -9675,6 +9682,12 @@ function dcSheetHtml(d, edit){
     </div>`;
   if(d.kind === "seikyu" && j.bank.length) h += `<div class="dc-bank">${j.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>`;
   return h + `</div>`;
+}
+/* 入力を離れたら、全角などを半角の数字に直して見せる */
+function dcTidy(el){
+  if(el.value.trim() === "") return;
+  const n = dcNum(el.value);
+  if(n != null) el.value = String(n);
 }
 function dcEdit(el){
   const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
