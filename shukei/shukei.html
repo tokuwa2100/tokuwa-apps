@@ -964,7 +964,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。諸経費などを請求しないときは、その金額を消して空欄にすれば空欄のまま出ます（「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -976,7 +976,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.29.1";
+const APP_VERSION   = "1.29.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9660,6 +9660,7 @@ function dcCalc(d){
   d.sub = sub; d.missing = miss;
   const base = sub - d.mc.core;
   d.sums.forEach(s => {
+    if(!String(s.name || "").trim()){ s.amt = null; return; }   // 名称を消した行は無いものとして扱う
     if(s.dirty) return;
     if(s.key === "keihi")  s.amt = sub ? Math.floor(base * UC_RATE_SHOKEIHI + 1e-9) + d.mc.keihi : null;
     if(s.key === "fukuri") s.amt = !sub ? null : (d.type === "joyou"
@@ -9669,7 +9670,7 @@ function dcCalc(d){
   });
   const g = k => { const s = d.sums.find(x => x.key === k); return s && s.amt ? s.amt : 0; };
   const adjRow = d.sums.find(x => x.key === "adj");
-  if(adjRow && !adjRow.dirty){
+  if(adjRow && !adjRow.dirty && String(adjRow.name || "").trim()){
     const rest = sub + g("keihi") + g("han") + g("fukuri") - (d.mc.core + d.mc.keihi + d.mc.fukuri);
     const m = (((rest % UC_ADJ_UNIT) + UC_ADJ_UNIT) % UC_ADJ_UNIT) + d.mc.adj;
     adjRow.amt = (sub && m) ? -m : null;
@@ -9737,8 +9738,9 @@ function dcSheetHtml(d, edit){
   });
   d.sums.forEach((s, k) => {
     h += `<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
-      + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
-      + `<td class="r">1</td><td class="c">式</td>`
+      + `<td class="l">${edit ? `<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(s.qty == null ? (String(s.name).trim() ? 1 : "") : s.qty)}" data-sn="${k}" data-f="qty" inputmode="decimal" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.qty == null ? 1 : s.qty) : "")}</td>`
+      + `<td class="c">${edit ? `<input class="dc-in u" value="${esc(s.unit == null ? (String(s.name).trim() ? "式" : "") : s.unit)}" data-sn="${k}" data-f="unit" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.unit == null ? "式" : s.unit) : "")}</td>`
       + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`;
   });
@@ -9797,6 +9799,13 @@ function dcUpdate(){
   const tx = box.querySelector(".dc-tx"); if(tx) tx.textContent = dcYen(j.tax);
   const w = document.getElementById("dc-warn");
   if(w) w.textContent = j.missing ? `単価が入っていない行が ${j.missing} 行あります。` : "";
+}
+/* 合計欄の文字（名称・数量・単位）を直す。名称を消せば、その行は空欄の行として出る */
+function dcEditSumText(el){
+  const s = dcDoc.sums[Number(el.dataset.sn)], f = el.dataset.f;
+  if(f === "qty") s.qty = el.value.trim() === "" ? null : dcNum(el.value);
+  else s[f] = el.value;
+  dcDirty = true; dcSavedNote("");
 }
 function dcSumAuto(k){
   const s = dcDoc.sums[k];
