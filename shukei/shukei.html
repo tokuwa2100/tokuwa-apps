@@ -466,6 +466,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-auto { font-size: 8pt; padding: 0 4px; border: 1px solid #9aa; border-radius: 4px; background: #fff; cursor: pointer; color: #1565c0; }
 .dc-in { width: 100%; border: none; border-bottom: 1px dashed #9aa; background: #fffbe6; font: inherit; color: inherit; padding: 0; box-sizing: border-box; min-width: 0; }
 .dc-in.n { text-align: right; } .dc-in.u, .dc-in.dd, .dc-in.dn { text-align: center; }
+.dc-in.dd, .dc-in.dn { font-size: 8.5pt; }
 .dc-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3mm; gap: 6mm; }
 .dc-note { flex: 1; font-size: 9pt; white-space: pre-wrap; }
 .dc-tot { border: 2px solid #000; border-radius: 2mm; padding: 2mm 4mm; display: flex; align-items: baseline; gap: 6mm; white-space: nowrap; }
@@ -484,6 +485,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   /* 右端の線が用紙の印刷範囲ぎりぎりで細く出ないよう、少し内側に寄せる */
   #cf-print.pr-denpyo .dc-sheet { width: auto; min-height: 0; margin: 0 1.5mm 0 0; padding: 0; }
   #cf-print.pr-denpyo .dc-page { margin-top: 0; }
+  /* 長い文字は欄の中で折り返す（行が少し高くなる）。伝票日付・伝票No.は小さめの字で */
+  #cf-print.pr-denpyo .dc-tbl td { white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
+  #cf-print.pr-denpyo .dc-tbl td.money { white-space: nowrap; }
+  #cf-print.pr-denpyo .dc-sk td:nth-child(1), #cf-print.pr-denpyo .dc-sk td:nth-child(2) { font-size: 8.5pt; letter-spacing: -0.02em; }
   #cf-print.pr-denpyo .dc-tbl { border: 1.2px solid #000; }
   #cf-print.pr-denpyo .dc-tbl th, #cf-print.pr-denpyo .dc-tbl td { border: 1px solid #000; }
   #cf-print.pr-denpyo .dc-tbl td:last-child, #cf-print.pr-denpyo .dc-tbl th:last-child { border-right: 1.2px solid #000; }
@@ -988,7 +993,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.31.1";
+const APP_VERSION   = "1.31.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9744,7 +9749,7 @@ function dcSheetHtml(d, edit){
       </div>
     </div>
     <div class="dc-lead">${esc(isUchi ? d.title : "毎度ありがとうございます。下記の通り御請求申し上げます。")}</div>`;
-  const tblOpen = `<table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [11,10,33,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
+  const tblOpen = `<table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [12,11,31,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
   const trs = [];
   let no = 0;
   d.rows.forEach((r, i) => {
