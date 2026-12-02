@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.23.1";
+const APP_VERSION   = "1.23.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7512,6 +7512,10 @@ async function nbMakeNouhin(){
       st = pageEnds[p] + 1;
     }
   }
+  // 単価・金額・合計の欄は、マイナスをマイナス記号で出す
+  tops.forEach(r => { nbMinusFmt(ws, `F${r}`); nbMinusFmt(ws, `G${r}`); });
+  for(let k = lines.length; k < N.PER1; k++){ nbMinusFmt(ws, `F${N.FIRST + 2 * k}`); nbMinusFmt(ws, `G${N.FIRST + 2 * k}`); }
+  nbMinusFmt(ws, `C${totalRow}`);
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     for(let k = lines.length; k < N.PER1; k++) ucSetRes(ws, `G${N.FIRST + 2 * k}`, null);
@@ -7636,6 +7640,7 @@ async function nbMakeSeikyu(){
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     const shown = rows.slice(0, MAX);
+    for(let i = 0; i < MAX; i++){ nbMinusFmt(ws, `J${22 + i}`); nbMinusFmt(ws, `L${22 + i}`); }   // 値引きの行を手で足したときもマイナス記号で出す
     // 使わない行に、ひな形の見本の文字（単位の「式」など）が残っていたら消す
     for(let i = shown.length; i < MAX; i++) ["D", "G", "H", "J"].forEach(col => {
       const cc = ws.getCell(`${col}${22 + i}`), v = cc.value;
@@ -8511,6 +8516,14 @@ function ucLines(records){
 }
 /* 式の「計算済みの値」を書いておく。
    ダウンロードしたExcelは「保護ビュー」で開くと式が再計算されず、値のない式は空欄に見えるため。 */
+/* マイナスの金額（値引き・調整金額）は「-1,485」のようにマイナス記号で出す（△や赤いカッコにしない） */
+const NB_MINUS_FMT = "#,##0;-#,##0";
+function nbMinusFmt(ws, addr){
+  const c = ws.getCell(addr), st = JSON.parse(JSON.stringify(c.style || {}));
+  st.numFmt = NB_MINUS_FMT;
+  if(st.font && st.font.color) delete st.font.color;
+  c.style = st;
+}
 function ucSetRes(ws, addr, result){
   const c = ws.getCell(addr), v = c.value;
   if(v && typeof v === "object" && v.formula) c.value = { formula: v.formula, result: (result == null ? "" : result) };
@@ -8762,6 +8775,9 @@ async function ucMake(){
   ws.pageSetup.scale = 88;
   ws.pageSetup.printArea = `A1:H${UC_PAGE_END[lay.pages - 1]}`;
   for(let p = 0; p < lay.pages - 1; p++) ws.getRow(UC_PAGE_END[p]).addPageBreak();
+  // 単価・金額の欄は、マイナスをマイナス記号で出す
+  lines.forEach((l, i) => { if(l.kind !== "date"){ nbMinusFmt(ws, `F${rowOf(i)}`); nbMinusFmt(ws, `G${rowOf(i)}`); } });
+  [rSub, rKei, rHan, rFuk, rAdj, rTot].forEach(r => { nbMinusFmt(ws, `F${r}`); nbMinusFmt(ws, `G${r}`); });
   // 計算済みの値も入れておく（保護ビューでも金額が見えるように）
   {
     const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return (l.kind !== "date" && typeof f === "number") ? l.qty * f : null; });
