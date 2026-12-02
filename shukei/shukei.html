@@ -430,6 +430,51 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dv-foot { display:flex; gap:8px; padding:10px 16px; border-top:1px solid var(--border); background:var(--bg); }
 .dv-foot button { flex:1; padding:10px; border-radius:9px; border:none; font-family:inherit; font-size:13px; font-weight:800; cursor:pointer; }
 @media print { .dv-overlay { display:none !important; } }
+/* ===== 画面で仕上げて印刷する帳票（v1.26.0） ===== */
+#dc-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 320; padding: 12px 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#dc-box { background: #fff; border-radius: 12px; max-width: 860px; margin: 0 auto; padding: 12px 14px 16px; }
+#dc-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+#dc-bar .btn { width: auto; padding: 7px 14px; }
+#dc-ttl { font-weight: 900; font-size: 14px; flex: 1 1 200px; }
+#dc-warn { font-size: 12px; color: var(--orange); font-weight: 800; }
+#dc-body { overflow-x: auto; }
+.dc-sheet { width: 186mm; min-height: 240mm; margin: 0 auto; padding: 4mm 2mm; box-sizing: border-box; font-family: "Yu Gothic", "Hiragino Sans", "Meiryo", sans-serif; font-size: 10.5pt; color: #000; background: #fff; line-height: 1.45; }
+.dc-top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 3mm; }
+.dc-ttl { font-size: 22pt; font-weight: 900; letter-spacing: .3em; }
+.dc-meta { text-align: right; font-size: 10pt; }
+.dc-party { display: flex; justify-content: space-between; gap: 8mm; margin-top: 4mm; }
+.dc-to { flex: 1; font-size: 10pt; }
+.dc-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
+.dc-code { font-size: 9pt; margin-top: 1mm; }
+.dc-from { width: 78mm; font-size: 9pt; line-height: 1.5; }
+.dc-from b { font-size: 11pt; }
+.dc-stamp { display: flex; gap: 3mm; margin-top: 2mm; }
+.dc-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
+.dc-lead { margin-top: 4mm; font-size: 10pt; }
+.dc-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; }
+.dc-tbl th, .dc-tbl td { border: 1px solid #000; padding: 1.2mm 1.5mm; height: 6.4mm; box-sizing: border-box; vertical-align: middle; }
+.dc-tbl th { background: #eee; font-weight: 800; text-align: center; font-size: 9pt; }
+.dc-tbl td.l { text-align: left; } .dc-tbl td.r { text-align: right; } .dc-tbl td.c { text-align: center; }
+.dc-tbl td.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-tbl tr.dc-h td { border-left: 1px solid #000; }
+.dc-tbl tr.dc-s td { background: #fafafa; }
+.dc-in { width: 100%; border: none; border-bottom: 1px dashed #9aa; background: #fffbe6; font: inherit; color: inherit; padding: 0; box-sizing: border-box; min-width: 0; }
+.dc-in.n { text-align: right; } .dc-in.u, .dc-in.dd, .dc-in.dn { text-align: center; }
+.dc-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3mm; gap: 6mm; }
+.dc-note { flex: 1; font-size: 9pt; white-space: pre-wrap; }
+.dc-tot { border: 2px solid #000; border-radius: 2mm; padding: 2mm 4mm; display: flex; align-items: baseline; gap: 6mm; white-space: nowrap; }
+.dc-tot .dc-sub { font-size: 9pt; }
+.dc-tot .dc-tl { font-weight: 900; font-size: 11pt; }
+.dc-tot .dc-tv { font-weight: 900; font-size: 15pt; min-width: 34mm; text-align: right; font-variant-numeric: tabular-nums; }
+.dc-bank { margin-top: 3mm; font-size: 9pt; border-top: 1px solid #000; padding-top: 1.5mm; }
+@media print {
+  #dc-overlay { display: none !important; }
+  #cf-print.pr-denpyo { background: #fff !important; }
+  #cf-print.pr-denpyo .dc-sheet { width: auto; min-height: 0; margin: 0; padding: 0; }
+  #cf-print.pr-denpyo .dc-tbl tr { break-inside: avoid; page-break-inside: avoid; }
+  #cf-print.pr-denpyo .dc-tbl th { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
 </style>
 
 <style>
@@ -803,6 +848,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
           </select>
         </label>
       </div>
+      <div style="font-size:13px;font-weight:800;margin:10px 0 6px;">画面で仕上げて印刷</div>
+      <div class="cf-btnrow" style="align-items:center;">
+        <button class="btn btn-primary" onclick="dcOpen('nouhin')">🖨 納品書</button>
+        <button class="btn btn-primary" onclick="dcOpen('seikyu')">🖨 請求書</button>
+        <button class="btn btn-primary" onclick="dcOpen('uchiwake')">🖨 内訳書</button>
+        <span class="hint" style="margin:0;">画面で単価や摘要を直してから、そのまま印刷（紙・PDF）。印刷した内容は共有に保管されます。請求書の単位・明細の設定は上と同じものを使います。</span>
+      </div>
       <div class="hint">読み込んだ「納品書・請求書.xlsx」の体裁で出します。単価を「空欄にする」と、数量だけ入った状態で出るので、Excel側で単価を打てば金額・消費税・合計が計算されます。条件で変わる分や一式も同じようにExcel側で直してください。</div>
     </div>
     <div class="hint">「PDFで保存／印刷」は画面の集計表をそのまま出します。用紙は横向きで出ますが、色分けを紙にも出すには印刷画面の「背景のグラフィック」を<strong>オン</strong>にしてください。メールに付けるときは、印刷先を「PDFとして保存」にします。</div>
@@ -894,6 +946,20 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- 画面で仕上げて印刷する帳票 -->
+<div id="dc-overlay" class="hidden">
+  <div id="dc-box">
+    <div id="dc-bar">
+      <div id="dc-ttl"></div>
+      <span id="dc-warn"></span>
+      <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
+      <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
+    </div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます。直すと金額もその場で計算し直します。「印刷／PDFで保存」を押すと印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。押した時点の内容がそのまま共有に保管され、あとから「📁 出した帳票」の「印刷したもの」で同じものを開けます。</div>
+    <div id="dc-body"></div>
+  </div>
+</div>
 <div id="cf-print"></div>
 
 <script>
@@ -902,7 +968,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.25.0";
+const APP_VERSION   = "1.26.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5219,6 +5285,9 @@ function tkFirebaseBackend(cfg){
       .then(() => db.collection("denpyoFile").doc(id).delete().catch(e => console.error(e))),
     setDenpyoFile: (id, data) => db.collection("denpyoFile").doc(id).set({ data, updatedAt: tkNowIso() }),
     getDenpyoFile: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? (d.data().data || "") : ""),
+    // 画面で仕上げて印刷したもの（HTML）。Excelの保管と同じ記録に付ける
+    setDenpyoPrint: (id, html) => db.collection("denpyoFile").doc(id).set({ html, printedAt: tkNowIso() }, { merge: true }),
+    getDenpyoPrint: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? (d.data().html || "") : ""),
     // 納品書・請求書の連番（年度ごと）。同時に押されても同じ番号にならないよう、トランザクションで1つずつ進める
     nextNumber(name){
       const ref = C.doc("denpyo_" + name);
@@ -7387,6 +7456,17 @@ function nbHasDoc(client, site, range, kind, type){
   const cur = nbGet(client, site, range)[kind];
   return !!cur && (!cur.nos ? true : !!cur.nos[type]);
 }
+/* 請求書の伝票No.・伝票日付に入れる、その現場の納品書の№と出した日。
+   total は保管してある納品書の合計（画面で直して印刷した分もこの値）。なければ null */
+function nbNouhinRef(client, site, range, type){
+  const cur = nbGet(client, site, range).nouhin;
+  const no = nbNoOf(cur, type || "core");
+  let total = null;
+  try{ const it = dpItems[dpId("nouhin", type, client, site, range)]; if(it && typeof it.total === "number") total = it.total; }catch(e){}
+  if(!no) return { no: "", date: null, total };
+  const d = cur.at ? new Date(cur.at) : null;
+  return { no, date: (d && !isNaN(d)) ? new Date(d.getFullYear(), d.getMonth(), d.getDate()) : null, total };
+}
 async function nbDocNo(kind, client, site, range, date, type){
   const had = nbNoOf(nbGet(client, site, range)[kind], type || "core");
   if(had) return had;
@@ -7723,17 +7803,22 @@ async function nbMakeSeikyu(){
     const isJoyouSk = activeType === "joyou";
     const isshiki = (activeType === "core" || isJoyouSk) && (skStyle === "isshiki" ||
       (skStyle === "auto" && nbHasDoc(c["得意先名"], s, range, "nouhin", activeType)));
+    // 納品書を出してある現場は、その№と日付を伝票No.・伝票日付に入れる（要らなければExcelで消す）
+    const nh = nbNouhinRef(c["得意先名"], s, range, activeType);
     if(isshiki){
       // 常用は単価を手で入れるので、一式の金額は空欄で出す（納品書の合計を見て入れる）
-      const t = isJoyouSk ? { missing: 0, total: null } : tkaTotal(lines);
+      // 出してある納品書の合計があればそれを使う（画面で単価を直した分も反映）。なければ単価マスタで計算
+      const t = nh.total != null ? { missing: 0, total: nh.total } : (isJoyouSk ? { missing: 0, total: null } : tkaTotal(lines));
       if(t.missing) skMissing.push(s);
-      if(isJoyouSk) skHand++;
-      rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true });
+      if(isJoyouSk && nh.total == null) skHand++;
+      rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true, dno: nh.no, ddate: nh.date });
       nIsshiki++;
       return;
     }
+    const first = rows.length;
     if(sites.length > 1 || unit !== "現場ごと") rows.push({ head: `【${s}】` });
     lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: isJoyouSk ? null : ln.price, hand: isJoyouSk }));
+    if(rows[first]){ rows[first].dno = nh.no; rows[first].ddate = nh.date; }
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
 
@@ -7751,6 +7836,8 @@ async function nbMakeSeikyu(){
   const blank = nbPriceMode() === "blank";
   rows.slice(0, MAX).forEach((rw, i) => {
     const r = 22 + i;
+    if(rw.ddate) ws.getCell(`A${r}`).value = rw.ddate;
+    if(rw.dno)   ws.getCell(`B${r}`).value = rw.dno;
     if(rw.head){
       ws.getCell(`D${r}`).value = rw.head;
     }else{
@@ -7767,7 +7854,7 @@ async function nbMakeSeikyu(){
     const shown = rows.slice(0, MAX);
     for(let i = 0; i < MAX; i++){ nbMinusFmt(ws, `J${22 + i}`); nbMinusFmt(ws, `L${22 + i}`); }   // 値引きの行を手で足したときもマイナス記号で出す
     // 使わない行に、ひな形の見本の文字（単位の「式」など）が残っていたら消す
-    for(let i = shown.length; i < MAX; i++) ["D", "G", "H", "J"].forEach(col => {
+    for(let i = shown.length; i < MAX; i++) ["A", "B", "D", "G", "H", "J"].forEach(col => {
       const cc = ws.getCell(`${col}${22 + i}`), v = cc.value;
       if(v != null && !(typeof v === "object" && v.formula)) cc.value = null;
     });
@@ -9184,7 +9271,7 @@ async function dpBefore(id, label){
 }
 /* 出したあとに保管する */
 async function dpStore(id, meta, buf, filename){
-  const rec = Object.assign({}, meta, { id, name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf.byteLength, hasFile: false });
+  const rec = Object.assign({}, meta, { id, name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf.byteLength, hasFile: false, printed: !!(dpItems[id] && dpItems[id].printed) });
   if(!nbBackend || !nbBackend.setDenpyo){
     dpItems[id] = rec; dpRender();
     showToast("⚠️ 共有にログインしていないので、この帳票は保管されません");
@@ -9279,12 +9366,13 @@ function dpRender(){
       <td style="text-align:left;">${esc(x.site || "（全現場）")}</td><td style="white-space:nowrap;">${esc(per)}</td>
       <td class="total-col">${yen(x.total)}</td>
       <td style="white-space:nowrap;">
-        <button class="btn btn-outline" onclick="dpOpen('${esc(x.id)}')">開く</button>
+        ${x.printed ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">印刷したもの</button>` : ""}
+        ${x.hasFile ? `<button class="btn btn-outline" onclick="dpOpen('${esc(x.id)}')">Excel</button>` : ""}
         <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">差し替え<input type="file" accept=".xlsx" style="display:none;" onchange="dpReplace('${esc(x.id)}', event)"></label>
         <button class="btn btn-outline" onclick="dpDelete('${esc(x.id)}')">消す</button>
       </td></tr>`;
   });
-  body.innerHTML = h + `</table></div><div class="hint">「開く」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
+  body.innerHTML = h + `</table></div><div class="hint">「印刷したもの」は画面で仕上げて印刷した内容をそのまま表示します（もう一度印刷もできます）。「Excel」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
 }
 (function(){
   if(typeof nbCloudStart === "function"){
@@ -9294,6 +9382,300 @@ function dpRender(){
   try{ if(typeof nbBackend !== "undefined" && nbBackend) dpCloudStart(nbBackend); }catch(e){}
   try{ dpRender(); }catch(e){}
 })();
+</script>
+
+<script>
+/* ===== 画面で仕上げて印刷する帳票 v1.26.0 =====
+   納品書・請求書・内訳書を画面に出し、単価などをその場で直してから印刷する。
+   印刷したものはそのまま共有に保管され、あとで「印刷したもの」から同じ内容を開ける。 */
+const DC_TITLE = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書" };
+let dcDoc = null;
+
+function dcNum(v){ const n = Number(String(v == null ? "" : v).replace(/[,\s　]/g, "")); return isFinite(n) ? n : null; }
+function dcYen(v){ return (v == null || v === "") ? "" : Number(v).toLocaleString(); }
+function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
+
+/* 自社情報（納品書・請求書.xlsx の「自社情報」シート）を読む */
+async function dcJisha(){
+  if(dcJisha.cache) return dcJisha.cache;
+  const wb = await nbOpenWb();
+  if(!wb) return null;
+  const js = wb.getWorksheet("自社情報");
+  if(!js) return null;
+  const g = a => {
+    let v = js.getCell(a).value;
+    if(v && typeof v === "object"){
+      if(v.richText) v = v.richText.map(t => t.text).join("");
+      else if(v.result != null) v = v.result;
+      else if(v.text != null) v = v.text;
+    }
+    return String(v == null ? "" : v).trim();
+  };
+  dcJisha.cache = { name: g("B5"), rep: g("B6"), zip: g("B7"), addr: g("B8"), tel: g("B9"), fax: g("B10"), reg: g("B11"),
+    taxRate: Number(js.getCell("B13").value) || 0.1, round: g("B14"), showTax: g("B15") === "表示する",
+    bank: [[g("B16"), g("B17"), g("B18")].filter(Boolean).join(" "), [g("B19"), g("B20"), g("B21")].filter(Boolean).join(" ")].filter(x => x.trim()),
+    holder: g("B22"), seikyuNote: g("B23"), nouhinNote: g("B24") };
+  return dcJisha.cache;
+}
+/* 画面に出す帳票を組み立てる */
+async function dcBuild(kind){
+  const site = document.getElementById("sel-site").value;
+  const client = document.getElementById("sel-client").value;
+  const month = document.getElementById("sel-month").value;
+  if(!month){ showToast("❌ 期間を選んでください"); return null; }
+  if(kind !== "seikyu" && !site){ showToast("❌ 現場を選んでください"); return null; }
+  const c = nbFindClient(client);
+  if(!c){ showToast(`❌ ${client} が取引先マスタにありません`); nbRenderAlert(); return null; }
+  const jisha = await dcJisha();
+  if(!jisha){ showToast("❌ 先に雛形（納品書・請求書.xlsx）を読み込んでください"); return null; }
+  const cutoff = parseInt(document.getElementById("sel-cutoff").value);
+  const range = getPeriodRange(month, cutoff);
+  const isJoyou = activeType === "joyou", isCore = activeType === "core";
+  const rows = [];
+  let unit = "", sites = [site], mc = { core: 0, keihi: 0, fukuri: 0, adj: 0 };
+
+  if(kind === "seikyu"){
+    const sel = document.getElementById("nb-seikyu-unit");
+    unit = (sel && sel.value) || String(c["請求書の単位"] || "").trim() || "取引先ごと";
+    if(unit === "現場ごと"){
+      if(!site){ showToast("❌ 現場を選んでください"); return null; }
+      sites = [site];
+    }else{
+      sites = [...new Set(getEffectiveRecords()
+        .filter(r => detectType(r) === activeType && getClientName(r) === client && r.date >= range.start && r.date <= range.end)
+        .map(r => getEffectiveSite(r.site)).filter(Boolean))].sort();
+    }
+    const skSel = document.getElementById("nb-seikyu-style");
+    const skStyle = skSel ? skSel.value : "auto";
+    sites.forEach(sname => {
+      const recs = getRecordsInPeriod(sname, month);
+      const lines = nbLinesFor(recs).filter(l => l.qty > 0);
+      if(!lines.length) return;
+      const isshiki = (isCore || isJoyou) && (skStyle === "isshiki" ||
+        (skStyle === "auto" && nbHasDoc(c["得意先名"], sname, range, "nouhin", activeType)));
+      const nh = nbNouhinRef(c["得意先名"], sname, range, activeType);
+      const dd = nh.date ? `${nh.date.getFullYear()}/${nh.date.getMonth() + 1}/${nh.date.getDate()}` : "";
+      if(isshiki){
+        const t = nh.total != null ? { missing: 0, total: nh.total } : (isJoyou ? { missing: 1, total: null } : tkaTotal(lines));
+        rows.push({ name: `${sname}　${isJoyou ? "常用工事" : "コア・探査工事"}`, spec: "", unit: "式", qty: 1, price: t.missing ? null : t.total, dno: nh.no, ddate: dd });
+        return;
+      }
+      const first = rows.length;
+      if(sites.length > 1) rows.push({ kind: "head", name: `【${sname}】`, spec: "", unit: "", qty: null, price: null });
+      lines.forEach(l => rows.push({ name: l.name, spec: "", unit: l.unit || "", qty: l.qty, price: l.price == null ? null : l.price }));
+      if(rows[first]){ rows[first].dno = nh.no; rows[first].ddate = dd; }
+    });
+    if(!rows.length){ showToast("❌ 出せる明細がありません"); return null; }
+  }else{
+    const records = getRecordsInPeriod(site, month);
+    if(!records.length){ showToast("❌ この期間のデータがありません"); return null; }
+    const base = isJoyou
+      ? nbJoyouLines(records).filter(l => l.qty > 0).map(l => Object.assign({ spec: "", price: null }, l))
+      : ucLines(records).lines;
+    if(!base.length){ showToast("❌ 出せる明細がありません"); return null; }
+    if(!isJoyou) mc = ucMinConst(base);
+    const dl = ucDateLine(records, range);
+    rows.push({ kind: "head", name: site, spec: "", unit: "", qty: null, price: null });
+    rows.push({ kind: "head", name: dl.name, spec: dl.spec, unit: "", qty: null, price: null });
+    base.forEach(l => rows.push({ name: l.name, spec: l.spec || "", unit: l.unit || "", qty: l.qty, price: l.price == null ? null : l.price, dec: !!l.dec }));
+    if(isJoyou && jyAnyBump(records)) rows.push({ kind: "head", name: JY_NOTE.join(""), spec: "", unit: "", qty: null, price: null });
+  }
+  const sums = (kind === "seikyu") ? [] : (isJoyou
+    ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
+    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }]);
+  const no = nbNoOf(nbGet(c["得意先名"], kind === "seikyu" && unit !== "現場ごと" ? null : site, range)[kind === "uchiwake" ? "nouhin" : kind], activeType);
+  return { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
+    unit, range, month, rows, sums, mc, jisha, no: kind === "uchiwake" ? "" : no,
+    date: kind === "seikyu" ? new Date(range.end + "T00:00:00") : nbToday(),
+    title: `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
+}
+/* 金額の計算（画面で直した分をそのまま使う） */
+function dcCalc(d){
+  let sub = 0, miss = 0;
+  d.rows.forEach(r => {
+    if(r.kind === "head"){ r.amt = null; return; }
+    r.amt = (r.qty == null || r.price == null) ? null : Math.round(r.qty * r.price);
+    if(r.amt == null) miss++; else sub += r.amt;
+  });
+  d.sub = sub; d.missing = miss;
+  const base = sub - d.mc.core;
+  d.sums.forEach(s => {
+    if(s.dirty) return;
+    if(s.key === "keihi")  s.amt = sub ? Math.floor(base * UC_RATE_SHOKEIHI + 1e-9) + d.mc.keihi : null;
+    if(s.key === "fukuri") s.amt = sub ? Math.floor(base * UC_RATE_FUKURI + 1e-9) + d.mc.fukuri : null;
+    if(s.key === "han" && s.amt === undefined) s.amt = null;
+  });
+  const g = k => { const s = d.sums.find(x => x.key === k); return s && s.amt ? s.amt : 0; };
+  const adjRow = d.sums.find(x => x.key === "adj");
+  if(adjRow && !adjRow.dirty){
+    const rest = sub + g("keihi") + g("han") + g("fukuri") - (d.mc.core + d.mc.keihi + d.mc.fukuri);
+    const m = (((rest % UC_ADJ_UNIT) + UC_ADJ_UNIT) % UC_ADJ_UNIT) + d.mc.adj;
+    adjRow.amt = (sub && m) ? -m : null;
+  }
+  d.total = sub ? sub + g("keihi") + g("han") + g("fukuri") + g("adj") : null;
+  const j = d.jisha;
+  d.showTax = d.kind === "seikyu" || j.showTax;
+  d.tax = (d.showTax && d.total) ? (j.round === "四捨五入" ? Math.round(d.total * j.taxRate)
+    : (j.round === "切り上げ" ? Math.ceil(d.total * j.taxRate - 1e-9) : Math.floor(d.total * j.taxRate + 1e-9))) : null;
+  return d;
+}
+/* 画面（直せる表）と、印刷するもの（文字だけ）を同じ形で作る */
+function dcSheetHtml(d, edit){
+  const j = d.jisha, cm = d.c;
+  const f = (k) => String(cm[k] == null ? "" : cm[k]).trim();
+  const keisho = f("敬称") || "御中";
+  const dt = d.date, ymd = `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
+  const inp = (val, cls, ds) => edit
+    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)">`
+    : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
+  const isUchi = d.kind === "uchiwake", isSk = d.kind === "seikyu";
+  let h = `<div class="dc-sheet">
+    <div class="dc-top">
+      <div class="dc-ttl">${isUchi ? "内　訳　書" : DC_TITLE[d.kind]}</div>
+      <div class="dc-meta">No.　${esc(d.no || (edit && !isUchi ? "（印刷時に付きます）" : ""))}<br>${esc(ymd)}${d.kind === "seikyu" ? " 締切分" : ""}</div>
+    </div>
+    <div class="dc-party">
+      <div class="dc-to">
+        ${f("郵便番号") ? "〒" + esc(f("郵便番号")) + "<br>" : ""}${esc([f("住所1"), f("住所2")].filter(Boolean).join("　"))}<br>
+        ${f("TEL") ? "Tel : " + esc(f("TEL")) + (f("FAX") ? "　Fax : " + esc(f("FAX")) : "") + "<br>" : ""}
+        <span class="dc-cname">${esc(d.client)}</span>　${esc(keisho)}
+        ${f("お客様コード") ? `<div class="dc-code">お客様コードNo. ${esc(f("お客様コード"))}</div>` : ""}
+      </div>
+      <div class="dc-from">
+        <b>${esc(j.name)}</b><br>${esc(j.rep)}<br>〒${esc(j.zip)}　${esc(j.addr)}<br>
+        TEL. ${esc(j.tel)}<br>FAX. ${esc(j.fax)}<br>登録番号：${esc(j.reg)}
+        <div class="dc-stamp"><span></span><span></span></div>
+      </div>
+    </div>
+    <div class="dc-lead">${esc(isUchi ? d.title : "毎度ありがとうございます。下記の通り御請求申し上げます。")}</div>
+    <table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [11,10,33,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
+  let no = 0;
+  d.rows.forEach((r, i) => {
+    const head = r.kind === "head";
+    const nm = isUchi ? r.name : [r.name, r.spec].filter(Boolean).join("　");
+    h += `<tr${head ? ' class="dc-h"' : ""}>`
+      + (isUchi ? `<td class="c">${head ? "" : ++no}</td>` : "")
+      + (isSk ? `<td class="c">${inp(r.ddate || "", "dd", `data-i="${i}" data-k="ddate"`)}</td><td class="c">${inp(r.dno || "", "dn", `data-i="${i}" data-k="dno"`)}</td>` : "")
+      + `<td class="l">${inp(nm, "nm", `data-i="${i}" data-k="name"`)}</td>`
+      + (isUchi ? `<td class="l">${inp(r.spec, "sp", `data-i="${i}" data-k="spec"`)}</td>` : "")
+      + `<td class="r">${head ? "" : inp(r.qty, "n", `data-i="${i}" data-k="qty"`)}</td>`
+      + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
+      + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
+      + `<td class="r money">${dcYen(r.amt)}</td>`
+      + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`;
+  });
+  d.sums.forEach((s, k) => {
+    h += `<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
+      + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
+      + `<td class="r"></td><td class="c">一式</td>`
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" oninput="dcEditSum(this)">` : esc(dcYen(s.amt))}</td>`
+      + `<td class="r money">${dcYen(s.amt)}</td><td></td></tr>`;
+  });
+  h += `</table>
+    <div class="dc-foot">
+      <div class="dc-note">${esc(d.kind === "seikyu" ? j.seikyuNote : (d.showTax ? "" : j.nouhinNote))}</div>
+      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 ${dcYen(d.total)}　消費税 ${dcYen(d.tax)}</span>` : ""}
+        <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
+    </div>`;
+  if(d.kind === "seikyu" && j.bank.length) h += `<div class="dc-bank">${j.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>`;
+  return h + `</div>`;
+}
+function dcEdit(el){
+  const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
+  if(k === "qty" || k === "price") r[k] = el.value.trim() === "" ? null : dcNum(el.value);
+  else r[k] = el.value;
+  dcRefresh();
+}
+function dcEditSum(el){
+  const s = dcDoc.sums[Number(el.dataset.s)];
+  s.dirty = el.value.trim() !== "";
+  s.amt = el.value.trim() === "" ? null : dcNum(el.value);
+  if(!s.dirty && s.key === "han") s.amt = null;
+  dcRefresh();
+}
+function dcRefresh(){
+  dcCalc(dcDoc);
+  const box = document.getElementById("dc-body");
+  if(!box) return;
+  const act = document.activeElement, sel = act && act.dataset ? [act.dataset.i, act.dataset.k, act.dataset.s].join("|") : null;
+  box.innerHTML = dcSheetHtml(dcDoc, true);
+  if(sel){
+    const again = [...box.querySelectorAll("input")].find(x => [x.dataset.i, x.dataset.k, x.dataset.s].join("|") === sel);
+    if(again){ again.focus(); try{ again.setSelectionRange(again.value.length, again.value.length); }catch(e){} }
+  }
+  const w = document.getElementById("dc-warn");
+  if(w) w.textContent = dcDoc.missing ? `単価が入っていない行が ${dcDoc.missing} 行あります。` : "";
+}
+async function dcOpen(kind){
+  const d = await dcBuild(kind);
+  if(!d) return;
+  dcDoc = dcCalc(d);
+  document.getElementById("dc-ttl").textContent = DC_TITLE[kind] + "　" + d.client + (d.site ? " ／ " + d.site : "");
+  document.getElementById("dc-overlay").classList.remove("hidden");
+  dcRefresh();
+}
+function dcClose(){ document.getElementById("dc-overlay").classList.add("hidden"); }
+/* 印刷（ブラウザの印刷画面から紙にもPDFにも）。印刷した内容はそのまま保管する */
+async function dcPrint(){
+  if(!dcDoc) return;
+  const d0 = dcDoc;
+  // Excelを出していなくても、ここで№を取って「出した」記録を付ける（請求書の一式判定や伝票No.に使う）
+  if(d0.kind !== "uchiwake" && !d0.no){
+    try{
+      d0.no = await nbDocNo(d0.kind, d0.client, d0.site || null, d0.range, d0.date, d0.type);
+      nbMark(d0.client, d0.site || null, d0.range, d0.kind, nbNoExtra(d0.client, d0.site || null, d0.range, d0.kind, d0.type, d0.no));
+      dcRefresh();
+    }catch(e){ console.error(e); }
+  }
+  const html = dcSheetHtml(dcDoc, false);
+  const p = document.getElementById("cf-print");
+  p.className = "pr-denpyo";
+  p.innerHTML = html;
+  const d = dcDoc;
+  const id = dpId(d.kind, d.type, d.client, d.site || null, d.range);
+  try{
+    await dpStorePrint(id, {
+      kind: d.kind, type: d.type, client: d.client, site: d.site, start: d.range.start, end: d.range.end,
+      no: d.no || "", total: d.total
+    }, html);
+  }catch(e){ console.error(e); }
+  window.print();
+  setTimeout(() => { p.innerHTML = ""; p.className = ""; }, 500);
+}
+/* 印刷した内容（HTML）を共有に保管する。Excelの保管と同じ記録に「印刷したもの」として付ける */
+async function dpStorePrint(id, meta, html){
+  const prev = dpItems[id] || {};
+  const rec = Object.assign({}, prev, meta, { id, at: tkNowIso(), by: tkEditor() || "", printed: true, hasFile: !!prev.hasFile, name: prev.name || "" });
+  if(!nbBackend || !nbBackend.setDenpyoPrint){
+    dpItems[id] = rec; dpRender();
+    showToast("⚠️ 共有にログインしていないので、印刷したものは保管されません");
+    return;
+  }
+  await nbBackend.setDenpyoPrint(id, html);
+  await nbBackend.setDenpyo(id, rec);
+  dpItems[id] = rec; dpRender();
+  showToast(`💾 印刷した${DP_KIND[meta.kind] || "帳票"}を保管しました`);
+}
+/* 保管してある「印刷したもの」を見る */
+async function dcShow(id){
+  const it = dpItems[id];
+  if(!it || !nbBackend || !nbBackend.getDenpyoPrint){ alert("印刷したものが保管されていません。"); return; }
+  const html = await nbBackend.getDenpyoPrint(id);
+  if(!html){ alert("印刷したものが保管されていません。"); return; }
+  dcDoc = null;
+  document.getElementById("dc-ttl").textContent = (DP_KIND[it.kind] || "帳票") + "　" + (it.client || "") + (it.site ? " ／ " + it.site : "") + "（印刷したもの）";
+  document.getElementById("dc-body").innerHTML = html;
+  document.getElementById("dc-warn").textContent = "";
+  document.getElementById("dc-overlay").classList.remove("hidden");
+  document.getElementById("dc-overlay").dataset.view = "1";
+}
+function dcPrintView(){
+  const p = document.getElementById("cf-print");
+  p.className = "pr-denpyo";
+  p.innerHTML = document.getElementById("dc-body").innerHTML;
+  window.print();
+  setTimeout(() => { p.innerHTML = ""; p.className = ""; }, 500);
+}
 </script>
 
 </body>
