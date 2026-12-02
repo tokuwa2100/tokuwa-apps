@@ -968,7 +968,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.2";
+const APP_VERSION   = "1.27.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9860,6 +9860,21 @@ function dcAfterPrint(p){
   window.addEventListener("afterprint", clear);
   setTimeout(clear, 60000);
 }
+/* Enter／↑↓で同じ列の上下の欄へ（Excelと同じ感覚で打てるように）。日本語の変換中のEnterはそのまま */
+document.addEventListener("keydown", e => {
+  const el = e.target;
+  if(!el || !el.classList || !el.classList.contains("dc-in") || e.isComposing) return;
+  if(e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const td = el.closest("td"), tr = td && td.closest("tr");
+  if(!tr) return;
+  const col = [...tr.cells].indexOf(td);
+  let row = (e.key === "ArrowUp") ? tr.previousElementSibling : tr.nextElementSibling;
+  while(row){
+    const cell = row.cells[col], inp = cell && cell.querySelector("input.dc-in");
+    if(inp){ e.preventDefault(); inp.focus(); inp.select(); return; }
+    row = (e.key === "ArrowUp") ? row.previousElementSibling : row.nextElementSibling;
+  }
+});
 window.addEventListener("beforeunload", e => { if(dcDoc && dcDirty){ e.preventDefault(); e.returnValue = ""; } });
 function dcPrintView(){
   const p = document.getElementById("cf-print");
