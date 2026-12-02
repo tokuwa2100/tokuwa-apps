@@ -447,6 +447,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .dc-code { font-size: 9pt; margin-top: 1mm; }
 .dc-pname { font-size: 12pt; font-weight: 700; margin-top: 1mm; }
+.dc-meta input.dc-date { width: 34mm; text-align: right; font-size: 10pt; }
 .dc-toedit { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
 .dc-toedit input.dc-cname { width: 70mm; text-decoration: none; }
 .dc-toedit input.dc-pname { width: 70mm; }
@@ -977,7 +978,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.30.1";
+const APP_VERSION   = "1.30.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7596,10 +7597,10 @@ async function nbMakeNouhin(){
   if(!wb) return;
   const ws = wb.getWorksheet("納品書");
   ws.getCell("A8").value = c["得意先名"];
-  ws.getCell("H4").value = nbToday();
+  ws.getCell("H4").value = nbCloseDate(c, month, range);
   const dpid = dpId("nouhin", activeType, c["得意先名"], site, range);
   if(await dpBefore(dpid, "納品書") !== "new") return;
-  const docNo = await nbDocNo("nouhin", c["得意先名"], site, range, nbToday(), activeType);
+  const docNo = await nbDocNo("nouhin", c["得意先名"], site, range, nbCloseDate(c, month, range), activeType);
   ws.getCell("I2").value = docNo || null;
 
   // 各行を書く位置（2行で1明細）を決める。
@@ -7855,10 +7856,10 @@ async function nbMakeSeikyu(){
   if(!wb) return;
   const ws = wb.getWorksheet("請求書");
   ws.getCell("A6").value = c["得意先名"];
-  ws.getCell("H4").value = new Date(range.end + "T00:00:00");
+  ws.getCell("H4").value = nbCloseDate(c, month, range);
   const dpidSk = dpId("seikyu", activeType, c["得意先名"], unit === "現場ごと" ? site : null, range);
   if(await dpBefore(dpidSk, "請求書") !== "new") return;
-  const skNo = await nbDocNo("seikyu", c["得意先名"], unit === "現場ごと" ? site : null, range, new Date(range.end + "T00:00:00"), activeType);
+  const skNo = await nbDocNo("seikyu", c["得意先名"], unit === "現場ごと" ? site : null, range, nbCloseDate(c, month, range), activeType);
   ws.getCell("O4").value = skNo || null;
   const MAX = 40;
   const blank = nbPriceMode() === "blank";
@@ -8000,6 +8001,12 @@ function nbGet(client, site, range){
   return nbIssued[nbKey(client, site, range)] || {};
 }
 
+/* 納品書・請求書の日付＝取引先マスタの締日で区切ったその月の締め日。マスタに締日が無ければ集計期間の終わり */
+function nbCloseDate(c, month, range){
+  const has = c && String(c["締日"] || "").trim() !== "";
+  const end = (has && month) ? getPeriodRange(month, nbCutoffOf(c)).end : range.end;
+  return new Date(end + "T00:00:00");
+}
 /* 締日の文字（末・20 など）を getPeriodRange の cutoff に直す */
 function nbCutoffOf(c){
   const v = String((c && c["締日"]) || "").trim();
@@ -9655,7 +9662,7 @@ async function dcBuild(kind){
   const d = { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
     toName: c["得意先名"], toPerson: "",   // 宛名の会社名と担当者（担当者は必要なときだけ画面で入れる）
     unit, range, month, rows, sums, mc, jisha, no: kind === "uchiwake" ? "" : no,
-    date: kind === "seikyu" ? new Date(range.end + "T00:00:00") : nbToday(),
+    date: nbCloseDate(c, month, range), dateText: "",
     title: `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
   dcPad(d);
   return d;
@@ -9699,7 +9706,7 @@ function dcSheetHtml(d, edit){
   const j = d.jisha, cm = d.c;
   const f = (k) => String(cm[k] == null ? "" : cm[k]).trim();
   const keisho = f("敬称") || "御中";
-  const dt = d.date, ymd = `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
+  const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const inp = (val, cls, ds) => edit
     ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' inputmode="decimal" onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
@@ -9707,7 +9714,7 @@ function dcSheetHtml(d, edit){
   let h = `<div class="dc-sheet">
     <div class="dc-top">
       <div class="dc-ttl">${isUchi ? "内　訳　書" : DC_TITLE[d.kind]}</div>
-      <div class="dc-meta">No.　${esc(d.no || (edit && !isUchi ? "（印刷時に付きます）" : ""))}<br>${esc(ymd)}${d.kind === "seikyu" ? " 締切分" : ""}</div>
+      <div class="dc-meta">No.　${esc(d.no || (edit && !isUchi ? "（印刷時に付きます）" : ""))}<br>${edit ? `<input class="dc-in dc-date" value="${esc(ymd)}" data-h="dateText" oninput="dcHead(this)" onchange="dcHead(this)" title="日付（締め日）。自由に直せます">` : esc(ymd)}${d.kind === "seikyu" ? " 締切分" : ""}</div>
     </div>
     <div class="dc-party">
       <div class="dc-to">
@@ -9893,7 +9900,7 @@ function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden")
 function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
-    toName: d.toName, toPerson: d.toPerson });
+    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "" });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
