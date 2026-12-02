@@ -888,8 +888,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
   <!-- 請求もれチェック -->
   <div class="card hidden" id="nb-check">
-    <div class="card-title amber" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">🧾 請求もれチェック <span id="nb-check-badge" class="tk-badge"></span></div>
-    <p class="tk-p">取引先ごとの締日で期間を区切って、<b>お客様と現場ごと</b>に、請求書を<b>お客様に提出したか</b>を一覧にします。請求書を作っただけでは消えません。提出したら「送付済み」を押してください。繰越にするときは「保留」にすると、送付済みにするまで翌月以降も出続けます。記録は共有している全PCで同じになります。</p>
+    <details id="nb-check-det">
+    <summary style="cursor:pointer;list-style:none;"><div class="card-title amber" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;">🧾 請求もれチェック <span id="nb-check-badge" class="tk-badge"></span><span style="font-size:12px;font-weight:400;color:var(--text2);margin-left:auto;">押すと開きます</span></div></summary>
+    <p class="tk-p" style="margin-top:8px;">取引先ごとの締日で期間を区切って、<b>お客様と現場ごと</b>に、請求書を<b>お客様に提出したか</b>を一覧にします。請求書を作っただけでは消えません。提出したら「送付済み」を押してください。繰越にするときは「保留」にすると、送付済みにするまで翌月以降も出続けます。記録は共有している全PCで同じになります。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
       <label style="font-size:12px;">対象月
         <input type="month" id="nb-check-month" onchange="nbRenderCheck()">
@@ -898,6 +899,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" onclick="nbPrintCheck()">🖨 印刷／PDF</button>
     </div>
     <div id="nb-check-body"></div>
+    </details>
   </div>
 
   <!-- 出した帳票 -->
@@ -999,7 +1001,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.33.0";
+const APP_VERSION   = "1.33.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
