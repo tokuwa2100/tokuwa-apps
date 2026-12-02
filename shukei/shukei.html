@@ -876,7 +876,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.16.1";
+const APP_VERSION   = "1.17.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7011,37 +7011,16 @@ function nbCoreName(phi, L){
   const n = String(L).replace("L=", "");
   return `コア穿孔 ${phi} ${n === "150" ? "L150まで" : "L" + n}`;
 }
+/* 内訳書と同じルールで明細を作る（品名は品目マスタの書き方に合わせる）
+   コア穿孔（径→長さ順。天井裏・高車・養生なしは別の行）→水処理養生費→真空パッド
+   →レントゲン工／調査面→鉄筋探査工／調査面→ハツリ作業 */
 function nbCoreLines(records){
-  const totals = {}, order = [];
-  const opt = { 天井裏: 0, 高車: 0, 養生なし: 0 };
-  records.forEach(r => aggregateCores(r).forEach(c => {
-    const phi = `φ${c.diamNum || 0}`;
-    const L = getL(c);
-    const key = `${c.diamNum || 0}|${L}`;
-    if(!(key in totals)){ totals[key] = { phi, L, qty: 0 }; order.push(key); }
-    totals[key].qty += (c.qty || 0);
-    if(c.tenjo) opt.天井裏 += (c.qty || 0);
-    if(c.kosha) opt.高車   += (c.qty || 0);
-    if(coreNoYojo(c)) opt.養生なし += (c.qty || 0);
-  }));
-  order.sort((a, b) => {
-    const A = totals[a], B = totals[b];
-    const pa = parseInt(A.phi.replace("φ","")), pb = parseInt(B.phi.replace("φ",""));
-    if(pa !== pb) return pa - pb;
-    if(A.L === "デッキ") return 1;
-    if(B.L === "デッキ") return -1;
-    return Number(A.L) - Number(B.L);
+  return ucLines(records).lines.map(l => {
+    const name = l.kind === "core"
+      ? nbCoreName(`φ${l.phi}`, l.L) + (l.opt ? ` ${l.opt}` : "")
+      : l.name.replace(/　/g, " ") + (l.spec ? ` ${l.spec}` : "");
+    return { name, qty: l.qty, unit: l.unit, kind: l.kind || "" };
   });
-  const lines = order.map(k => ({ name: nbCoreName(totals[k].phi, totals[k].L), qty: totals[k].qty }));
-  Object.keys(opt).forEach(k => { if(opt[k] > 0) lines.push({ name: k === "養生なし" ? k : k + "加算", qty: opt[k] }); });
-  // 真空パッドは本数ではなく台数で出す
-  try{ aggregateEquip(records).forEach(s => lines.push({ name: s.key === "vac" ? "真空パッド加算" : s.label, qty: s.total })); }catch(e){}
-  try{ aggregateSurvey(records).forEach(s => lines.push({ name: s.label, qty: s.total })); }catch(e){}
-  try{
-    const h = aggregateHatsuri(records);
-    if(h.total > 0) lines.push({ name: "ハツリ作業", qty: Math.round(h.total * 10) / 10 });
-  }catch(e){}
-  return lines;
 }
 function nbJoyouLines(records){
   let ninku = 0, ot = 0;
@@ -7142,7 +7121,38 @@ function nbPriceMode(){
 }
 
 /* ---------- 納品書 ---------- */
+/* 納品書：1枚目は15行。入りきらない分は続きページ（見出し＋24行）を足し、合計は最後のページに出す。
+   コアの納品書は内訳書と同じく、明細のあとに 諸経費・搬入費・法定福利費・調整金額 の行を入れる。 */
+const NB_NOUHIN = { FIRST: 20, PER1: 15, HEAD: 19, TOTAL: 50, END1: 52, PERN: 24, MAXP: 8, COLS: 10 };
+function nbShiftRefs(formula, map){
+  // 式の中の行番号（A21 や $A21）を、map にある行だけ付け替える
+  return formula.replace(/(\$?[A-Z]{1,2}\$?)(\d+)(?![\d(])/g, (m, col, row) => (map[row] ? col + map[row] : m));
+}
+function nbCopyRows(ws, srcTop, n, dstTop){
+  const map = {};
+  for(let k = 0; k < n; k++) map[srcTop + k] = dstTop + k;
+  for(let k = 0; k < n; k++){
+    const s = ws.getRow(srcTop + k), d = ws.getRow(dstTop + k);
+    d.height = s.height;
+    for(let c = 1; c <= NB_NOUHIN.COLS; c++){
+      const a = s.getCell(c), b = d.getCell(c);
+      b.style = JSON.parse(JSON.stringify(a.style || {}));
+      if(a.isMerged && a.master !== a) continue;
+      const v = a.value;
+      if(v && typeof v === "object" && v.formula) b.value = { formula: nbShiftRefs(v.formula, map) };
+      else b.value = v;
+    }
+  }
+  Object.values(ws._merges).map(x => x.model || x).filter(x => x.top >= srcTop && x.bottom <= srcTop + n - 1)
+    .forEach(x => { try{ ws.mergeCells(x.top - srcTop + dstTop, x.left, x.bottom - srcTop + dstTop, x.right); }catch(e){} });
+}
+function nbClearRows(ws, top, n){
+  Object.values(ws._merges).map(x => x.model || x).filter(x => x.top >= top && x.bottom <= top + n - 1)
+    .forEach(x => { try{ ws.unMergeCells(x.top, x.left, x.bottom, x.right); }catch(e){} });
+  for(let r = top; r < top + n; r++) for(let c = 1; c <= NB_NOUHIN.COLS; c++){ const x = ws.getCell(r, c); x.value = null; x.style = {}; }
+}
 async function nbMakeNouhin(){
+  const N = NB_NOUHIN;
   const site   = document.getElementById("sel-site").value;
   const client = document.getElementById("sel-client").value;
   const month  = document.getElementById("sel-month").value;
@@ -7153,30 +7163,98 @@ async function nbMakeNouhin(){
   const range  = getPeriodRange(month, cutoff);
   const records = getRecordsInPeriod(site, month);
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
-  const lines = nbLinesFor(records).filter(l => l.qty > 0);
-  if(!lines.length){ showToast("❌ 出せる明細がありません"); return; }
-
+  const detail = nbLinesFor(records).filter(l => l.qty > 0);
+  if(!detail.length){ showToast("❌ 出せる明細がありません"); return; }
+  const isCore = activeType === "core";
+  const nDetail = detail.length;
+  const lines = detail.concat(isCore ? [
+    { name: "諸経費", sum: "keihi" }, { name: "搬入費", sum: "hannyu" },
+    { name: "法定福利費", sum: "fukuri" }, { name: "調整金額", sum: "adj" }] : []);
+  const cap = N.PER1 + (N.MAXP - 1) * N.PERN;
+  if(lines.length > cap){
+    alert(`納品書を出せません。\n明細が${lines.length}行あり、${N.MAXP}ページ（${cap}行）に入りきりません。\n期間や現場を分けて出してください。`);
+    return;
+  }
   const wb = await nbOpenWb();
   if(!wb) return;
   const ws = wb.getWorksheet("納品書");
   ws.getCell("A8").value = c["得意先名"];
   ws.getCell("H4").value = nbToday();
-  const MAX = 15;
+
+  // 各行を書く位置（2行で1明細）を決める。続きページは見出し1行＋24明細
+  const tops = [], pageOf = [], pageEnds = [N.END1];
+  let pages = 1;
+  for(let k = 0; k < Math.min(lines.length, N.PER1); k++){ tops.push(N.FIRST + 2 * k); pageOf.push(0); }
+  if(lines.length > N.PER1){
+    let rest = lines.length - N.PER1, start = N.END1 + 1;
+    while(rest > 0){
+      const n = Math.min(rest, N.PERN);
+      nbCopyRows(ws, N.HEAD, 1, start);
+      for(let k = 0; k < n; k++){
+        const t = start + 1 + 2 * k;
+        nbCopyRows(ws, N.FIRST, 2, t);
+        tops.push(t); pageOf.push(pages);
+      }
+      rest -= n;
+      const end = start + 2 * n;          // このページの最後の明細行
+      if(rest > 0){ pageEnds.push(end); start = end + 1; }
+      else{
+        // 合計欄を最後のページへ移す
+        nbCopyRows(ws, N.TOTAL, 3, end + 1);
+        nbClearRows(ws, N.TOTAL, 3);
+        pageEnds.push(end + 3);
+      }
+      pages++;
+    }
+  }
+  const totalRow = pages === 1 ? N.TOTAL : pageEnds[pageEnds.length - 1] - 2;
+
+  // 範囲の式：ページごとにつなぐ
+  const segs = (from, to, endCol) => {
+    const out = [];
+    for(let p = 0; p < pages; p++){
+      const idx = []; for(let i = from; i < to; i++) if(pageOf[i] === p) idx.push(i);
+      if(idx.length) out.push(`SUM(G${tops[idx[0]]}:${endCol}${tops[idx[idx.length - 1]] + (endCol === "H" ? 1 : 0)})`);
+    }
+    return out.join("+") || "0";
+  };
+  const sub = segs(0, nDetail, "G");
   const blank = nbPriceMode() === "blank";
-  lines.slice(0, MAX).forEach((ln, k) => {
-    ws.getCell(`A${21 + 2 * k}`).value = ln.name;
-    ws.getCell(`D${20 + 2 * k}`).value = ln.qty;
-    if(blank) ws.getCell(`F${20 + 2 * k}`).value = null;
-    if(k === 0) ws.getCell(`I${20}`).value = site;
+  const rowOfSum = {};
+  lines.forEach((ln, i) => { if(ln.sum) rowOfSum[ln.sum] = tops[i]; });
+  lines.forEach((ln, i) => {
+    const r = tops[i];
+    ws.getCell(`A${r + 1}`).value = ln.name;
+    if(ln.sum){
+      ws.getCell(`D${r}`).value = 1;
+      ws.getCell(`E${r}`).value = "式";
+      let f = null;
+      if(ln.sum === "keihi")  f = `IF((${sub})=0,"",ROUNDDOWN((${sub})*${UC_RATE_SHOKEIHI},0))`;
+      if(ln.sum === "fukuri") f = `IF((${sub})=0,"",ROUNDDOWN((${sub})*${UC_RATE_FUKURI},0))`;
+      if(ln.sum === "adj"){
+        const t = `(${sub})+N(G${rowOfSum.keihi})+N(G${rowOfSum.hannyu})+N(G${rowOfSum.fukuri})`;
+        f = `IF((${sub})=0,"",IF(MOD(${t},${UC_ADJ_UNIT})=0,"",-MOD(${t},${UC_ADJ_UNIT})))`;
+      }
+      ws.getCell(`F${r}`).value = f ? { formula: f } : null;
+    }else{
+      ws.getCell(`D${r}`).value = ln.qty;
+      if(ln.unit) ws.getCell(`E${r}`).value = ln.unit;
+      if(blank) ws.getCell(`F${r}`).value = null;
+    }
+    if(i === 0) ws.getCell(`I${r}`).value = site;
   });
+  if(pages > 1){
+    const all = segs(0, lines.length, "H");
+    ws.getCell(`C${totalRow}`).value = { formula: `IF((${all})=0,"",${all})` };
+    ws.pageSetup.printArea = `A1:J${pageEnds[pageEnds.length - 1]}`;
+    for(let p = 0; p < pages - 1; p++) ws.getRow(pageEnds[p]).addPageBreak();
+  }
+  wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
+  window.__nbLastWb = wb;
   await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`);
   nbMark(c["得意先名"], site, range, "nouhin", {});
   try{ nbRenderCheck(); }catch(e){}
-  if(lines.length > MAX){
-    showToast(`⚠️ 明細が${lines.length}行あり、納品書に載るのは${MAX}行までです。残り${lines.length-MAX}行は手で足してください`);
-  }else{
-    showToast("📄 納品書を出しました（雛形の体裁）");
-  }
+  showToast(`📄 納品書を出しました（明細${lines.length}行・${pages}ページ）`);
 }
 
 /* ---------- 請求書 ---------- */
@@ -7215,7 +7293,7 @@ async function nbMakeSeikyu(){
     const lines = nbLinesFor(recs).filter(l => l.qty > 0);
     if(!lines.length) return;
     if(sites.length > 1 || unit !== "現場ごと") rows.push({ head: `【${s}】` });
-    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty }));
+    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit }));
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
 
@@ -7233,6 +7311,7 @@ async function nbMakeSeikyu(){
     }else{
       ws.getCell(`D${r}`).value = rw.name;
       ws.getCell(`G${r}`).value = rw.qty;
+      if(rw.unit) ws.getCell(`H${r}`).value = rw.unit;
       if(blank) ws.getCell(`J${r}`).value = null;
     }
   });
@@ -7963,7 +8042,7 @@ function ucLines(records){
   });
   const ln = v => v === "デッキ" ? 1e9 : Number(v);
   const cores = [...map.values()].sort((a, b) => a.phi - b.phi || ln(a.L) - ln(b.L) || a.opt.localeCompare(b.opt, "ja"));
-  const lines = cores.map(c => ({ kind: "core", name: `コア穿孔　φ${c.phi}`,
+  const lines = cores.map(c => ({ kind: "core", phi: c.phi, L: c.L, opt: c.opt, name: `コア穿孔　φ${c.phi}`,
     spec: (c.L === "デッキ" ? "デッキ" : `L=${c.L}`) + (c.opt ? `　${c.opt}` : ""), unit: "本", qty: c.qty }));
   if(yojoQty > 0) lines.push({ name: "水処理養生費", spec: "", unit: "箇所", qty: yojoQty });
   aggregateEquip(records).forEach(e => { if(e.key === "vac") lines.push({ name: "真空パッド", spec: "", unit: "台", qty: e.total }); });
