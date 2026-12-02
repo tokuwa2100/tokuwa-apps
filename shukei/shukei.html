@@ -977,7 +977,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.30.0";
+const APP_VERSION   = "1.30.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7199,8 +7199,9 @@ function nbJoyouLines(records){
   }));
   const lines = [];
   // 常用の単価は帳票を出したあとに手で入れる（price は付けない）
-  if(ninku > 0) lines.push({ name: "常用", unit: "人工", qty: Math.round(ninku * 100) / 100, dec: true });
-  if(ot > 0)    lines.push({ name: "残業", unit: "時間", qty: Math.round(ot * 10) / 10, dec: true });
+  const U = n => { try{ const u = (tkaGet().units || {})[n]; return (u && String(u).trim()) ? String(u).trim() : TKA_JOYOU_BASE[n]; }catch(e){ return TKA_JOYOU_BASE[n]; } };
+  if(ninku > 0) lines.push({ name: "常用", unit: U("常用"), qty: Math.round(ninku * 100) / 100, dec: true });
+  if(ot > 0)    lines.push({ name: "残業", unit: U("残業"), qty: Math.round(ot * 10) / 10, dec: true });
   try{
     const h = aggregateHatsuri(records);
     if(h.total > 0) lines.push({ name: "ハツリ作業", unit: "時間", qty: Math.round(h.total * 10) / 10, dec: true });
@@ -7218,6 +7219,7 @@ function nbJoyouLines(records){
 }
 const NB_TOOL_UNIT = { "切断砥石": "枚", "フィルター": "枚", "セイバーソーブレード": "本", "カップリング": "個", "アセチレンガス": "本" };
 function nbToolUnit(name){
+  try{ const u = (tkaGet().units || {})[name]; if(u != null && String(u).trim()) return String(u).trim(); }catch(e){}   // 単価マスタで直した単位
   const k = Object.keys(NB_TOOL_UNIT).find(x => String(name).indexOf(x) === 0);
   return k ? NB_TOOL_UNIT[k] : "日";
 }
@@ -9167,14 +9169,15 @@ const TKA_ITEMS = [["水処理養生費", "箇所"], ["真空パッド", "台"],
                    ["鉄筋探査工", "日"], ["鉄筋探査 調査面 □300", "箇所"], ["鉄筋探査 調査面 □600", "箇所"], ["ハツリ作業", "時間"]];
 const TKA_PHIS = [25, 32, 40, 50, 65, 75, 80, 100, 110, 125, 130, 150, 160, 180, 200];
 /* 常用の項目（人工・残業と、集計表に出る工具）。ハツリ作業は「そのほかの項目」と共通 */
-const TKA_JOYOU = [["常用", "人工"], ["残業", "時間"]].concat(TOOL_ORDER.map(n => [n, nbToolUnit(n)]));
+const TKA_JOYOU_BASE = { "常用": "人工", "残業": "時間" };
+const TKA_JOYOU = [["常用", "人工"], ["残業", "時間"]].concat(TOOL_ORDER.map(n => [n, (Object.keys(NB_TOOL_UNIT).find(x => n.indexOf(x) === 0) ? NB_TOOL_UNIT[Object.keys(NB_TOOL_UNIT).find(x => n.indexOf(x) === 0)] : "日")]));
 let tkaData = null, tkaTimer = null, tkaPushing = false;
 const TKA_COLS = [["cm", "RC ㎝単価"], ["deck", "デッキ開口"], ["asu", "アスロック"], ["alc100", "ALC 100"], ["alc120", "ALC 120"]];
-function tkaDefault(){ return { cm: {}, deck: {}, asu: {}, alc100: {}, alc120: {}, rate: { tenjo: 50, kosha: 50 }, items: {}, holRate: "", min: { wd: {}, sat: {}, hol: {} } }; }
+function tkaDefault(){ return { cm: {}, deck: {}, asu: {}, alc100: {}, alc120: {}, rate: { tenjo: 50, kosha: 50 }, items: {}, units: {}, holRate: "", min: { wd: {}, sat: {}, hol: {} } }; }
 function tkaFix(d){
   const o = tkaDefault();
   if(d && typeof d === "object"){
-    ["cm", "deck", "asu", "alc100", "alc120", "rate", "items"].forEach(g => Object.assign(o[g], d[g] || {}));
+    ["cm", "deck", "asu", "alc100", "alc120", "rate", "items", "units"].forEach(g => Object.assign(o[g], d[g] || {}));
     if(d.holRate != null) o.holRate = d.holRate;
     ["wd", "sat", "hol"].forEach(k => Object.assign(o.min[k], (d.min || {})[k] || {}));
   }
@@ -9273,6 +9276,13 @@ function tkaSet(group, key, el){
   try{ ucRenderDays(); }catch(e){}
   if(group === "cm"){ const ex = document.getElementById("tka-ex-" + key); if(ex) ex.textContent = tkaExample(key); }
 }
+/* 常用の項目の単位を直す（空にすると元の単位に戻る） */
+function tkaSetUnit(name, el){
+  const T = tkaGet(), v = String(el.value || "").trim();
+  if(!T.units) T.units = {};
+  if(v) T.units[name] = v; else delete T.units[name];
+  tkaSave();
+}
 function tkaExample(phi){
   const cm = tkaByPhi("cm", phi);
   return cm ? `L=170 → ${tkaRound100(cm * 17).toLocaleString()}円` : "";
@@ -9348,7 +9358,7 @@ function tkaRender(){
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">常用の単価</div>
     <div class="hint" style="margin:0 0 6px;">入れておくと、常用の納品書・請求書・内訳書に単価が自動で入ります（空欄の項目は帳票でも空欄＝手入力）。残業が空欄のときは「人工の単価÷8×1.25」を1時間の単価にします。工具は集計表に出る名前と同じです。業者や値上がりで変わるときは、ここの数字を直すだけで次に出す帳票から反映されます（出した帳票は画面で直せます）。</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
-  TKA_JOYOU.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
+  TKA_JOYOU.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td><input type="text" value="${esc((T.units || {})[n] || u)}" oninput="tkaSetUnit('${esc(n)}', this)" style="width:52px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;text-align:center;font-family:inherit;"></td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>
     <div style="margin-top:10px;">
       <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">📂 ファイルから取り込む<input type="file" accept=".json,application/json" style="display:none;" onchange="tkaImport(event)"></label>
