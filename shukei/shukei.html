@@ -446,9 +446,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-to { flex: 1; font-size: 10pt; }
 .dc-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .dc-code { font-size: 9pt; margin-top: 1mm; }
-.dc-from { width: 78mm; font-size: 9pt; line-height: 1.5; }
+.dc-from { margin-left: auto; width: auto; max-width: 90mm; font-size: 9pt; line-height: 1.5; text-align: left; }
 .dc-from b { font-size: 11pt; }
-.dc-stamp { display: flex; gap: 3mm; margin-top: 2mm; }
+.dc-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
 .dc-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
 .dc-lead { margin-top: 4mm; font-size: 10pt; }
 .dc-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; }
@@ -953,10 +953,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     <div id="dc-bar">
       <div id="dc-ttl"></div>
       <span id="dc-warn"></span>
+      <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます。直すと金額もその場で計算し直します。「印刷／PDFで保存」を押すと印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。押した時点の内容がそのまま共有に保管され、あとから「📁 出した帳票」の「印刷したもの」で同じものを開けます。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -968,7 +969,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.26.0";
+const APP_VERSION   = "1.26.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5286,8 +5287,8 @@ function tkFirebaseBackend(cfg){
     setDenpyoFile: (id, data) => db.collection("denpyoFile").doc(id).set({ data, updatedAt: tkNowIso() }),
     getDenpyoFile: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? (d.data().data || "") : ""),
     // 画面で仕上げて印刷したもの（HTML）。Excelの保管と同じ記録に付ける
-    setDenpyoPrint: (id, html) => db.collection("denpyoFile").doc(id).set({ html, printedAt: tkNowIso() }, { merge: true }),
-    getDenpyoPrint: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? (d.data().html || "") : ""),
+    setDenpyoPrint: (id, html, doc) => db.collection("denpyoFile").doc(id).set({ html, doc: doc || "", printedAt: tkNowIso() }, { merge: true }),
+    getDenpyoPrint: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? { html: d.data().html || "", doc: d.data().doc || "" } : { html: "", doc: "" }),
     // 納品書・請求書の連番（年度ごと）。同時に押されても同じ番号にならないよう、トランザクションで1つずつ進める
     nextNumber(name){
       const ref = C.doc("denpyo_" + name);
@@ -9360,19 +9361,19 @@ function dpRender(){
     <tr><th>出した日</th><th>種類</th><th>№</th><th>取引先</th><th>現場</th><th>期間</th><th>金額</th><th>操作</th></tr>`;
   list.forEach(x => {
     const per = (x.start && x.end) ? `${x.start.slice(5).replace("-", "/")}〜${x.end.slice(5).replace("-", "/")}` : "";
-    h += `<tr><td class="row-hd pd-name">${esc(String(x.at || "").slice(0, 10).replace(/-/g, "/"))}${x.edited ? `<div style="font-size:10px;color:var(--orange);">手直しあり</div>` : ""}</td>
+    h += `<tr><td class="row-hd pd-name">${esc(String(x.at || "").slice(0, 10).replace(/-/g, "/"))}${x.edited ? `<div style="font-size:10px;color:var(--orange);">手直しあり</div>` : ""}${(x.saved && !x.printed) ? `<div style="font-size:10px;color:var(--orange);font-weight:800;">未印刷（保存のみ）</div>` : ""}</td>
       <td>${esc(DP_KIND[x.kind] || x.kind)}<div style="font-size:10px;color:var(--text2);">${esc(DP_TYPE[x.type] || "")}</div></td>
       <td>${esc(x.no || "")}</td><td style="text-align:left;">${esc(x.client || "")}</td>
       <td style="text-align:left;">${esc(x.site || "（全現場）")}</td><td style="white-space:nowrap;">${esc(per)}</td>
       <td class="total-col">${yen(x.total)}</td>
       <td style="white-space:nowrap;">
-        ${x.printed ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">印刷したもの</button>` : ""}
+        ${(x.printed || x.saved) ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">開く</button>` : ""}
         ${x.hasFile ? `<button class="btn btn-outline" onclick="dpOpen('${esc(x.id)}')">Excel</button>` : ""}
         <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">差し替え<input type="file" accept=".xlsx" style="display:none;" onchange="dpReplace('${esc(x.id)}', event)"></label>
         <button class="btn btn-outline" onclick="dpDelete('${esc(x.id)}')">消す</button>
       </td></tr>`;
   });
-  body.innerHTML = h + `</table></div><div class="hint">「印刷したもの」は画面で仕上げて印刷した内容をそのまま表示します（もう一度印刷もできます）。「Excel」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
+  body.innerHTML = h + `</table></div><div class="hint">「開く」は画面で仕上げた帳票をそのまま開きます（続きを直すことも、もう一度印刷することもできます）。「未印刷（保存のみ）」はまだ印刷していないので、仕上がったら印刷してください。「Excel」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
 }
 (function(){
   if(typeof nbCloudStart === "function"){
@@ -9389,7 +9390,13 @@ function dpRender(){
    納品書・請求書・内訳書を画面に出し、単価などをその場で直してから印刷する。
    印刷したものはそのまま共有に保管され、あとで「印刷したもの」から同じ内容を開ける。 */
 const DC_TITLE = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書" };
-let dcDoc = null;
+const DC_ROWS  = { nouhin: 20, seikyu: 22, uchiwake: 19 };   // 1枚分の枠（明細＋合計欄の行数）。足りない分は空の行で埋める
+let dcDoc = null, dcDirty = false;
+function dcBlankRow(){ return { name: "", spec: "", unit: "", qty: null, price: null, memo: "" }; }
+function dcPad(d){
+  const want = DC_ROWS[d.kind] || 20;
+  while(d.rows.length + d.sums.length < want) d.rows.push(dcBlankRow());
+}
 
 function dcNum(v){ const n = Number(String(v == null ? "" : v).replace(/[,\s　]/g, "")); return isFinite(n) ? n : null; }
 function dcYen(v){ return (v == null || v === "") ? "" : Number(v).toLocaleString(); }
@@ -9484,10 +9491,12 @@ async function dcBuild(kind){
     ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
     : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }]);
   const no = nbNoOf(nbGet(c["得意先名"], kind === "seikyu" && unit !== "現場ごと" ? null : site, range)[kind === "uchiwake" ? "nouhin" : kind], activeType);
-  return { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
+  const d = { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
     unit, range, month, rows, sums, mc, jisha, no: kind === "uchiwake" ? "" : no,
     date: kind === "seikyu" ? new Date(range.end + "T00:00:00") : nbToday(),
     title: `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
+  dcPad(d);
+  return d;
 }
 /* 金額の計算（画面で直した分をそのまま使う） */
 function dcCalc(d){
@@ -9495,7 +9504,8 @@ function dcCalc(d){
   d.rows.forEach(r => {
     if(r.kind === "head"){ r.amt = null; return; }
     r.amt = (r.qty == null || r.price == null) ? null : Math.round(r.qty * r.price);
-    if(r.amt == null) miss++; else sub += r.amt;
+    if(r.amt == null){ if(String(r.name || "").trim() || r.qty != null) miss++; }   // 空いている枠行は数えない
+    else sub += r.amt;
   });
   d.sub = sub; d.missing = miss;
   const base = sub - d.mc.core;
@@ -9584,6 +9594,7 @@ function dcEdit(el){
   const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
   if(k === "qty" || k === "price") r[k] = el.value.trim() === "" ? null : dcNum(el.value);
   else r[k] = el.value;
+  dcDirty = true;
   dcRefresh();
 }
 function dcEditSum(el){
@@ -9591,6 +9602,7 @@ function dcEditSum(el){
   s.dirty = el.value.trim() !== "";
   s.amt = el.value.trim() === "" ? null : dcNum(el.value);
   if(!s.dirty && s.key === "han") s.amt = null;
+  dcDirty = true;
   dcRefresh();
 }
 function dcRefresh(){
@@ -9606,15 +9618,61 @@ function dcRefresh(){
   const w = document.getElementById("dc-warn");
   if(w) w.textContent = dcDoc.missing ? `単価が入っていない行が ${dcDoc.missing} 行あります。` : "";
 }
-async function dcOpen(kind){
-  const d = await dcBuild(kind);
-  if(!d) return;
-  dcDoc = dcCalc(d);
-  document.getElementById("dc-ttl").textContent = DC_TITLE[kind] + "　" + d.client + (d.site ? " ／ " + d.site : "");
+function dcIdOf(d){ return dpId(d.kind, d.type, d.client, d.site || null, d.range); }
+function dcShowDoc(d, suffix){
+  dcDoc = dcCalc(d); dcDirty = false;
+  document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
+  document.getElementById("dc-save-btn").style.display = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
   dcRefresh();
 }
-function dcClose(){ document.getElementById("dc-overlay").classList.add("hidden"); }
+async function dcOpen(kind){
+  const d = await dcBuild(kind);
+  if(!d) return;
+  // 保存してあるものがあれば、作り直す前に聞く
+  const it = dpItems[dcIdOf(d)];
+  if(it && (it.saved || it.printed)){
+    const when = String(it.at || "").slice(0, 10).replace(/-/g, "/");
+    if(confirm(`この${DC_TITLE[kind]}は ${when} に${it.printed ? "印刷" : "保存"}してあります。\n\n［OK］保存してあるものを開く（直した分はそのまま）\n［キャンセル］今のデータで新しく作る`)){
+      if(await dcShow(it.id)) return;
+    }
+  }
+  dcShowDoc(d);
+}
+function dcClose(){
+  if(dcDoc && dcDirty){
+    if(confirm("保存していない変更があります。保存して閉じますか？\n\n［OK］保存して閉じる\n［キャンセル］画面に戻る")){ dcSave().then(() => dcHide()); return; }
+    if(!confirm("保存せずに閉じますか？（直した分は消えます）")) return;
+  }
+  dcHide();
+}
+function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden"); dcDoc = null; dcDirty = false; }
+/* 共有に保存できる形（取引先マスタや自社情報は開くときに読み直す） */
+function dcPack(d){
+  return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
+    rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title });
+}
+async function dcUnpack(json){
+  const o = JSON.parse(json);
+  const c = nbFindClient(o.client) || (nbClients || []).find(x => String(x["得意先名"] || "").trim() === o.client);
+  if(!c) throw new Error("取引先マスタにありません: " + o.client);
+  const jisha = await dcJisha();
+  if(!jisha) throw new Error("雛形が読み込まれていません");
+  o.c = c; o.jisha = jisha; o.date = new Date(o.date);
+  return o;
+}
+/* 途中でも保存（印刷はしない）。№はまだ付けない */
+async function dcSave(quiet){
+  if(!dcDoc) return false;
+  const d = dcDoc;
+  const html = dcSheetHtml(d, false);
+  try{
+    await dpStorePrint(dcIdOf(d), { kind: d.kind, type: d.type, client: d.client, site: d.site, start: d.range.start, end: d.range.end, no: d.no || "", total: d.total }, html, dcPack(d), false);
+    dcDirty = false;
+    if(!quiet) showToast(`💾 ${DC_TITLE[d.kind]}を保存しました${d.kind !== "uchiwake" && !d.no ? "（№は印刷のときに付きます）" : ""}`);
+    return true;
+  }catch(e){ console.error(e); alert("保存できませんでした。通信の状態を確かめてください。"); return false; }
+}
 /* 印刷（ブラウザの印刷画面から紙にもPDFにも）。印刷した内容はそのまま保管する */
 async function dcPrint(){
   if(!dcDoc) return;
@@ -9632,49 +9690,66 @@ async function dcPrint(){
   p.className = "pr-denpyo";
   p.innerHTML = html;
   const d = dcDoc;
-  const id = dpId(d.kind, d.type, d.client, d.site || null, d.range);
   try{
-    await dpStorePrint(id, {
+    await dpStorePrint(dcIdOf(d), {
       kind: d.kind, type: d.type, client: d.client, site: d.site, start: d.range.start, end: d.range.end,
       no: d.no || "", total: d.total
-    }, html);
+    }, html, dcPack(d), true);
+    dcDirty = false;
   }catch(e){ console.error(e); }
   window.print();
-  setTimeout(() => { p.innerHTML = ""; p.className = ""; }, 500);
+  dcAfterPrint(p);
 }
 /* 印刷した内容（HTML）を共有に保管する。Excelの保管と同じ記録に「印刷したもの」として付ける */
-async function dpStorePrint(id, meta, html){
+async function dpStorePrint(id, meta, html, doc, printed){
   const prev = dpItems[id] || {};
-  const rec = Object.assign({}, prev, meta, { id, at: tkNowIso(), by: tkEditor() || "", printed: true, hasFile: !!prev.hasFile, name: prev.name || "" });
+  const rec = Object.assign({}, prev, meta, { id, at: tkNowIso(), by: tkEditor() || "", saved: true, printed: !!(prev.printed || printed), hasFile: !!prev.hasFile, name: prev.name || "" });
   if(!nbBackend || !nbBackend.setDenpyoPrint){
     dpItems[id] = rec; dpRender();
-    showToast("⚠️ 共有にログインしていないので、印刷したものは保管されません");
+    showToast("⚠️ 共有にログインしていないので、この帳票は保管されません");
     return;
   }
-  await nbBackend.setDenpyoPrint(id, html);
+  await nbBackend.setDenpyoPrint(id, html, doc);
   await nbBackend.setDenpyo(id, rec);
   dpItems[id] = rec; dpRender();
-  showToast(`💾 印刷した${DP_KIND[meta.kind] || "帳票"}を保管しました`);
+  if(printed) showToast(`💾 印刷した${DP_KIND[meta.kind] || "帳票"}を保管しました`);
 }
 /* 保管してある「印刷したもの」を見る */
 async function dcShow(id){
   const it = dpItems[id];
-  if(!it || !nbBackend || !nbBackend.getDenpyoPrint){ alert("印刷したものが保管されていません。"); return; }
-  const html = await nbBackend.getDenpyoPrint(id);
-  if(!html){ alert("印刷したものが保管されていません。"); return; }
-  dcDoc = null;
+  if(!it || !nbBackend || !nbBackend.getDenpyoPrint){ alert("保管してあるものがありません。"); return false; }
+  let got;
+  try{ got = await nbBackend.getDenpyoPrint(id); }catch(e){ console.error(e); alert("取り出せませんでした。"); return false; }
+  if(typeof got === "string") got = { html: got, doc: "" };
+  if(!got || (!got.html && !got.doc)){ alert("保管してあるものがありません。"); return false; }
+  // 直せる形で保存してあれば、そのまま続きができる
+  if(got.doc){
+    try{ dcShowDoc(await dcUnpack(got.doc), it.printed ? "（印刷済み）" : "（保存したもの）"); return true; }
+    catch(e){ console.error(e); showToast("⚠️ " + e.message + "。表示だけします"); }
+  }
+  if(!got.html) return false;
+  dcDoc = null; dcDirty = false;
   document.getElementById("dc-ttl").textContent = (DP_KIND[it.kind] || "帳票") + "　" + (it.client || "") + (it.site ? " ／ " + it.site : "") + "（印刷したもの）";
-  document.getElementById("dc-body").innerHTML = html;
+  document.getElementById("dc-save-btn").style.display = "none";
+  document.getElementById("dc-body").innerHTML = got.html;
   document.getElementById("dc-warn").textContent = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
-  document.getElementById("dc-overlay").dataset.view = "1";
+  return true;
 }
+/* 印刷画面が閉じてから片付ける（スマホなど、print() がすぐ戻る場合も見据えて） */
+function dcAfterPrint(p){
+  let done = false;
+  const clear = () => { if(done) return; done = true; p.innerHTML = ""; p.className = ""; window.removeEventListener("afterprint", clear); };
+  window.addEventListener("afterprint", clear);
+  setTimeout(clear, 60000);
+}
+window.addEventListener("beforeunload", e => { if(dcDoc && dcDirty){ e.preventDefault(); e.returnValue = ""; } });
 function dcPrintView(){
   const p = document.getElementById("cf-print");
   p.className = "pr-denpyo";
   p.innerHTML = document.getElementById("dc-body").innerHTML;
   window.print();
-  setTimeout(() => { p.innerHTML = ""; p.className = ""; }, 500);
+  dcAfterPrint(p);
 }
 </script>
 
