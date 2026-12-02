@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.3";
+const APP_VERSION   = "1.19.5";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7320,6 +7320,14 @@ async function nbMakeNouhin(){
     const tax = (showTax && tot) ? (round === "四捨五入" ? Math.round(tot * taxRate) : (round === "切り上げ" ? Math.ceil(tot * taxRate - 1e-9) : Math.floor(tot * taxRate + 1e-9))) : null;
     ucSetRes(ws, `F${totalRow}`, tax);
     ucSetRes(ws, `I${totalRow}`, (showTax && tot) ? tot + tax : null);
+    // 右下の注記：消費税を表示しない納品書には、必ず「消費税は別途申し受けます。」を入れる
+    if(!showTax){
+      let note = "";
+      try{ note = String(wb.getWorksheet("自社情報").getCell("B24").value || "").trim(); }catch(e){}
+      const nc = ws.getCell(`E${totalRow + 2}`);
+      nc.value = note || "消費税は別途申し受けます。";
+      nc.alignment = Object.assign({}, nc.alignment, { horizontal: "right" });
+    }
   }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
@@ -8192,7 +8200,7 @@ function ucDays(records){
     let sub = 0, missing = 0;
     d.rows.forEach(row => {
       const base = tkaCorePrice(row);
-      row.price = base == null ? null : (rate ? tkaRound10(base * (1 + rate / 100)) : base);
+      row.price = base == null ? null : (rate ? tkaRound100(base * (1 + rate / 100)) : base);
       if(row.price == null) missing++; else sub += Math.round(row.qty * row.price);
     });
     d.missing = missing;
@@ -8501,7 +8509,7 @@ async function ucMake(){
 
 <script>
 /* ===== 単価マスタ（アプリの中で登録・PC間で共有） v1.18.0 =====
-   コア穿孔＝径ごとの㎝単価 × 穿孔長(㎝)。10円単位に四捨五入。
+   コア穿孔＝径ごとの㎝単価 × 穿孔長(㎝)。10円の位を四捨五入して100円単位。
    天井裏・高車は割増率（％）。両方付いていても割増は1回（高いほうの率）。そのほかの項目は1つずつ単価を持つ。
    納品書・請求書・内訳書のすべてがこの単価を使う。 */
 const TKA_KEY = "TOKUWA_SHUKEI_TANKA_V1";
@@ -8526,6 +8534,8 @@ function tkaGet(){
 }
 function tkaNum(v){ const n = Number(v); return (v !== "" && v != null && isFinite(n)) ? n : null; }
 function tkaRound10(v){ return Math.round(v / 10 + 1e-9) * 10; }
+/* コアの1本単価は、10円の位を四捨五入して100円単位にそろえる */
+function tkaRound100(v){ return Math.round(v / 100 + 1e-9) * 100; }
 /* 径の単価を引く。φ25より細い径は φ25 の単価を使う */
 function tkaByPhi(group, phi){
   const T = tkaGet(), g = T[group] || {};
@@ -8545,7 +8555,7 @@ function tkaCorePrice(row){
     base = (t > 0 && t <= 100) ? tkaByPhi("alc100", row.phi) : ((t > 100 && t <= 120) ? tkaByPhi("alc120", row.phi) : null);
   }else{
     const cm = tkaByPhi("cm", row.phi);
-    base = cm ? tkaRound10(cm * Number(row.L) / 10) : null;
+    base = cm ? tkaRound100(cm * Number(row.L) / 10) : null;
   }
   if(base == null) return null;
   // 天井裏と高車の両方が付いていても、割増は1回だけ（高いほうの率）
@@ -8554,7 +8564,7 @@ function tkaCorePrice(row){
     if(o === "天井裏") rate = Math.max(rate, tkaNum(T.rate.tenjo) || 0);
     if(o === "高車")   rate = Math.max(rate, tkaNum(T.rate.kosha) || 0);
   });
-  return rate ? tkaRound10(base * (1 + rate / 100)) : base;
+  return rate ? tkaRound100(base * (1 + rate / 100)) : base;
 }
 /* コア以外の項目の単価 */
 function tkaPrice(l){
@@ -8612,7 +8622,7 @@ function tkaSet(group, key, el){
 }
 function tkaExample(phi){
   const cm = tkaByPhi("cm", phi);
-  return cm ? `L=200 → ${tkaRound10(cm * 20).toLocaleString()}円` : "";
+  return cm ? `L=170 → ${tkaRound100(cm * 17).toLocaleString()}円` : "";
 }
 function tkaAddPhi(){
   const el = document.getElementById("tka-newphi"), v = Math.round(Number(el.value));
@@ -8667,7 +8677,7 @@ function tkaRender(){
   });
   h += `</table></div>
     <div style="margin:6px 0 4px;font-size:12px;">径を追加：φ <input id="tka-newphi" type="number" min="1" style="width:70px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;"> <button class="btn btn-outline" onclick="tkaAddPhi()">追加</button></div>
-    <div class="hint">RC（CBも同じ）は「㎝単価×穿孔長㎝」を10円単位に四捨五入します。L=150以下は15㎝として計算し、φ25より細い径は φ25 の単価を使います。デッキ・アスロックは長さによらず1本の単価、ALCは厚さ100㎜まで／120㎜までの単価です（120㎜を超えるALCは空欄）。</div>`;
+    <div class="hint">RC（CBも同じ）は「㎝単価×穿孔長㎝」の10円の位を四捨五入して、100円単位の1本単価にします（天井裏・高車・休日の割増後も100円単位）。L=150以下は15㎝として計算し、φ25より細い径は φ25 の単価を使います。デッキ・アスロックは長さによらず1本の単価、ALCは厚さ100㎜まで／120㎜までの単価です（120㎜を超えるALCは空欄）。</div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:10px 0 4px;">割増（通常の単価に対して）</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;align-items:center;">
       <label>天井裏 ＋${inp("rate", "tenjo")} ％</label><label>高車 ＋${inp("rate", "kosha")} ％</label></div>
