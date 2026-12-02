@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.2";
+const APP_VERSION   = "1.19.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7167,7 +7167,7 @@ function nbShiftRefs(formula, map){
   // 式の中の行番号（A21 や $A21）を、map にある行だけ付け替える
   return formula.replace(/(\$?[A-Z]{1,2}\$?)(\d+)(?![\d(])/g, (m, col, row) => (map[row] ? col + map[row] : m));
 }
-function nbCopyRows(ws, srcTop, n, dstTop){
+function nbCopyRows(ws, srcTop, n, dstTop, keepResult){
   const map = {};
   for(let k = 0; k < n; k++) map[srcTop + k] = dstTop + k;
   for(let k = 0; k < n; k++){
@@ -7178,7 +7178,7 @@ function nbCopyRows(ws, srcTop, n, dstTop){
       b.style = JSON.parse(JSON.stringify(a.style || {}));
       if(a.isMerged && a.master !== a) continue;
       const v = a.value;
-      if(v && typeof v === "object" && v.formula) b.value = { formula: nbShiftRefs(v.formula, map) };
+      if(v && typeof v === "object" && v.formula) b.value = (keepResult && v.result !== undefined) ? { formula: nbShiftRefs(v.formula, map), result: v.result } : { formula: nbShiftRefs(v.formula, map) };
       else b.value = v;
     }
   }
@@ -7204,6 +7204,7 @@ async function nbMakeNouhin(){
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
   const detail = nbLinesFor(records).filter(l => l.qty > 0);
   if(!detail.length){ showToast("❌ 出せる明細がありません"); return; }
+  { const dl = ucDateLine(records, range); detail.unshift({ kind: "date", name: `${dl.name}　${dl.spec}` }); }   // 1行目は施工日（施工期間）だけの行
   const isCore = activeType === "core";
   const nDetail = detail.length;
   const lines = detail.concat(isCore ? [
@@ -7239,7 +7240,7 @@ async function nbMakeNouhin(){
       if(rest > 0){ pageEnds.push(end); start = end + 1; }
       else{
         // 合計欄を最後のページへ移す
-        nbCopyRows(ws, N.TOTAL, 3, end + 1);
+        nbCopyRows(ws, N.TOTAL, 3, end + 1, true);   // 「合計」などの見出しは計算済みの値ごと写す
         nbClearRows(ws, N.TOTAL, 3);
         pageEnds.push(end + 3);
       }
@@ -7265,7 +7266,9 @@ async function nbMakeNouhin(){
   lines.forEach((ln, i) => {
     const r = tops[i];
     ws.getCell(`A${r + 1}`).value = ln.name;
-    if(ln.sum){
+    if(ln.kind === "date"){
+      ["D", "E", "F", "G"].forEach(col => { ws.getCell(`${col}${r}`).value = null; });
+    }else if(ln.sum){
       ws.getCell(`D${r}`).value = 1;
       ws.getCell(`E${r}`).value = "式";
       let f = null;
@@ -7295,8 +7298,11 @@ async function nbMakeNouhin(){
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     for(let k = lines.length; k < N.PER1; k++) ucSetRes(ws, `G${N.FIRST + 2 * k}`, null);
-    const known = lines.every((ln, i) => ln.sum || blank || ln.price != null);   // Excelの品目マスタ頼みの行があると、ここでは計算できない
-    const amts = lines.map((ln, i) => (ln.sum || blank || ln.price == null) ? null : Math.round(ln.qty * ln.price));
+    // 品番・単位・単価の式に、ひな形の見本の値が残らないようにする
+    const slots = tops.slice(); for(let k = lines.length; k < N.PER1; k++) slots.push(N.FIRST + 2 * k);
+    slots.forEach(r => ["A", "E", "F"].forEach(col => ucSetRes(ws, `${col}${r}`, null)));
+    const known = lines.every((ln, i) => ln.sum || blank || ln.kind === "date" || ln.price != null);   // Excelの品目マスタ頼みの行があると、ここでは計算できない
+    const amts = lines.map((ln, i) => (ln.sum || blank || ln.kind === "date" || ln.price == null) ? null : Math.round(ln.qty * ln.price));
     const cs = (known && !blank) ? ucCalcSum(amts.slice(0, nDetail), MC, 0) : null;
     lines.forEach((ln, i) => {
       const r = tops[i];
@@ -7320,7 +7326,7 @@ async function nbMakeNouhin(){
   await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`);
   nbMark(c["得意先名"], site, range, "nouhin", {});
   try{ nbRenderCheck(); }catch(e){}
-  showToast(`📄 納品書を出しました（明細${lines.length}行・${pages}ページ）`);
+  showToast(`📄 納品書を出しました（明細${lines.length - 1}行・${pages}ページ）`);
 }
 
 /* ---------- 請求書 ---------- */
@@ -8337,6 +8343,13 @@ function ucDayChange(date, key, val){
   nbMark(ucClientKey(recs[0]), getEffectiveSite(recs[0].site), { start: date, end: date }, "day", next);
   ucRenderDays();
 }
+/* 明細の1行目に載せる施工日。作業が1日だけならその日、複数日なら集計期間そのまま */
+function ucDateLine(records, range){
+  const f = d => { const a = d.split("-").map(Number); return `${a[0]}/${a[1]}/${a[2]}`; };
+  const dates = [...new Set(records.map(r => r.date))].sort();
+  if(dates.length === 1) return { kind: "date", name: "施工日", spec: f(dates[0]) };
+  return { kind: "date", name: "施工期間", spec: `${f(range.start)}〜${f(range.end)}` };
+}
 function ucPeriodLabel(range, month, cutoff){
   if(cutoff === -1){
     const f = s => { const a = s.split("-").map(Number); return `${a[0]}/${a[1]}/${a[2]}`; };
@@ -8375,9 +8388,10 @@ async function ucMake(){
     alert(`内訳書を出せません。\n明細のコア本数（${coreSum}本）が、集計表の小計（${rawTotal}本）と合いません。`);
     return;
   }
+  lines.unshift(ucDateLine(records, range));     // 1行目は施工日（施工期間）だけの行
   const lay = ucLayout(lines.length);
   if(!lay){
-    alert(`内訳書を出せません。\n明細が${lines.length}行あり、ひな形（${UC_MAX_PAGES}ページ・明細は最大${UC_MAX_PAGES * 19 - 8}行）に入りきりません。\n期間や現場を分けて出してください。`);
+    alert(`内訳書を出せません。\n明細が${lines.length - 1}行あり、ひな形（${UC_MAX_PAGES}ページ・明細は最大${UC_MAX_PAGES * 19 - 8}行）に入りきりません。\n期間や現場を分けて出してください。`);
     return;
   }
   let buf;
@@ -8411,7 +8425,8 @@ async function ucMake(){
   const restyle = (r, c, fn) => { const x = ws.getCell(r, c); const st = JSON.parse(JSON.stringify(x.style || {})); fn(st); x.style = st; };
   lines.forEach((l, i) => {
     const r = rowOf(i);
-    ws.getCell(r, 1).value = i + 1;
+    if(l.kind === "date"){ ws.getCell(r, 2).value = l.name; ws.getCell(r, 3).value = l.spec; return; }
+    ws.getCell(r, 1).value = i;
     ws.getCell(r, 2).value = l.name;
     ws.getCell(r, 3).value = l.spec || null;
     ws.getCell(r, 4).value = l.unit;
@@ -8460,7 +8475,7 @@ async function ucMake(){
   for(let p = 0; p < lay.pages - 1; p++) ws.getRow(UC_PAGE_END[p]).addPageBreak();
   // 計算済みの値も入れておく（保護ビューでも金額が見えるように）
   {
-    const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return typeof f === "number" ? l.qty * f : null; });
+    const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return (l.kind !== "date" && typeof f === "number") ? l.qty * f : null; });
     lines.forEach((l, i) => ucSetRes(ws, `G${rowOf(i)}`, amts[i]));
     const cs = ucCalcSum(amts, MC, 0);
     ucSetRes(ws, `G${rSub}`, cs && cs.sub);
@@ -8477,9 +8492,10 @@ async function ucMake(){
   a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   a.download = `内訳書_${safe(clientName)}_${safe(site)}_${range.start}〜${range.end}.xlsx`;
   a.click();
-  showToast(ucBlank ? `📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ）。単価を入れると金額が出ます`
-    : (nPriced === lines.length ? `📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ・単価入り）`
-       : `📋 内訳書を出しました。単価マスタにない${lines.length - nPriced}行は単価が空欄です`));
+  const nItem = lines.length - 1;
+  showToast(ucBlank ? `📋 内訳書を出しました（明細${nItem}行・${lay.pages}ページ）。単価を入れると金額が出ます`
+    : (nPriced === nItem ? `📋 内訳書を出しました（明細${nItem}行・${lay.pages}ページ・単価入り）`
+       : `📋 内訳書を出しました。単価マスタにない${nItem - nPriced}行は単価が空欄です`));
 }
 </script>
 
