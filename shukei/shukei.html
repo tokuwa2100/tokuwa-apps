@@ -876,7 +876,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.17.0";
+const APP_VERSION   = "1.17.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8166,12 +8166,9 @@ async function ucMake(){
   ws.getCell(rSub, 7).value = { formula: `IF((${sumExpr})=0,"",${sumExpr})`, result: "" };
   bold(rSub, 2); bold(rSub, 7);
   one(rKei, "諸経費", `IF(G${rSub}="","",ROUNDDOWN(G${rSub}*${UC_RATE_SHOKEIHI},0))`);
-  ws.getCell(rKei, 3).value = `小計×${Math.round(UC_RATE_SHOKEIHI * 100)}%`;
   one(rHan, "搬入費", null);
   one(rFuk, "法定福利費", `IF(G${rSub}="","",ROUNDDOWN(G${rSub}*${UC_RATE_FUKURI},0))`);
-  ws.getCell(rFuk, 3).value = `小計×${Math.round(UC_RATE_FUKURI * 100)}%`;
   one(rAdj, "調整金額", `IF(G${rSub}="","",IF(MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})=0,"",-MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})))`);
-  ws.getCell(rAdj, 3).value = `${UC_ADJ_UNIT.toLocaleString()}円未満切り捨て`;
   ws.getCell(rTot, 2).value = "合　計";
   ws.getCell(rTot, 7).value = { formula: `IF(G${rSub}="","",G${rSub}+SUM(G${rKei}:G${rAdj}))`, result: "" };
   bold(rTot, 2); bold(rTot, 7);
