@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.23.2";
+const APP_VERSION   = "1.24.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7375,6 +7375,27 @@ function nbClearRows(ws, top, n){
     .forEach(x => { try{ ws.unMergeCells(x.top, x.left, x.bottom, x.right); }catch(e){} });
   for(let r = top; r < top + n; r++) for(let c = 1; c <= NB_NOUHIN.COLS; c++){ const x = ws.getCell(r, c); x.value = null; x.style = {}; }
 }
+/* 納品書のページ割り：各ページに明細を何行置くかを返す（入りきらなければ null）。
+   続きがあるときは 85% に縮小して印刷するので、A4縦に入る高さ（余白を除いて784pt）÷0.85 の 94% までを使う。 */
+const NB_NOUHIN_SCALE = 85, NB_NOUHIN_FILL = 0.94, NB_A4_PT = 784;
+const NB_NOUHIN_ONE = 19;      // ここまでは1枚に収める（15行を超えた分は行を足し、印刷時に自動で少し縮む）
+function nbNouhinPlan(ws, n){
+  const N = NB_NOUHIN;
+  if(n <= NB_NOUHIN_ONE) return [n];
+  const hOf = r => Number(ws.getRow(r).height) || 15;
+  let top = 0; for(let r = 1; r <= N.HEAD; r++) top += hOf(r);             // 1ページ目の上（宛名・社名・見出し）
+  const line = hOf(N.FIRST) + hOf(N.FIRST + 1), head = hOf(N.HEAD);
+  const tot = hOf(N.TOTAL) + hOf(N.TOTAL + 1) + hOf(N.TOTAL + 2);
+  const cap = NB_A4_PT / (NB_NOUHIN_SCALE / 100) * NB_NOUHIN_FILL;
+  const cap1 = Math.max(N.PER1, Math.floor((cap - top) / line));           // 1ページ目（合計欄なし）
+  const capN = Math.floor((cap - head) / line);                             // 途中のページ
+  const capL = Math.floor((cap - head - tot) / line);                       // 最後のページ（合計欄あり）
+  const plan = [Math.min(cap1, n - 1)];                                     // 最後のページに明細を1行は残す
+  let rest = n - plan[0];
+  while(rest > capL){ const take = Math.min(capN, rest - 1); plan.push(take); rest -= take; }
+  plan.push(rest);
+  return plan.length <= N.MAXP ? plan : null;
+}
 async function nbMakeNouhin(){
   const N = NB_NOUHIN;
   const site   = document.getElementById("sel-site").value;
@@ -7402,11 +7423,6 @@ async function nbMakeNouhin(){
    : isJoyou ? [
     { name: "諸経費", sum: "keihi" }, { name: "法定福利費", sum: "fukuri" },
     { name: "調整金額", sum: "adj" }, { name: "交通費", sum: "kotsu" }] : []);
-  const cap = N.PER1 + (N.MAXP - 1) * N.PERN;
-  if(lines.length > cap){
-    alert(`納品書を出せません。\n明細が${lines.length}行あり、${N.MAXP}ページ（${cap}行）に入りきりません。\n期間や現場を分けて出してください。`);
-    return;
-  }
   const wb = await nbOpenWb();
   if(!wb) return;
   const ws = wb.getWorksheet("納品書");
@@ -7415,14 +7431,45 @@ async function nbMakeNouhin(){
   const docNo = await nbDocNo("nouhin", c["得意先名"], site, range, nbToday(), activeType);
   ws.getCell("I2").value = docNo || null;
 
-  // 各行を書く位置（2行で1明細）を決める。続きページは見出し1行＋24明細
+  // 各行を書く位置（2行で1明細）を決める。
+  // 1枚で終わるとき（15行まで）はひな形のまま。続きがあるときは、1ページ目も続きページもA4の下まで明細を並べ、
+  // 合計欄は最後のページに置く（ページの途中に空の行を残さない）
   const tops = [], pageOf = [], pageEnds = [N.END1];
   let pages = 1;
-  for(let k = 0; k < Math.min(lines.length, N.PER1); k++){ tops.push(N.FIRST + 2 * k); pageOf.push(0); }
-  if(lines.length > N.PER1){
-    let rest = lines.length - N.PER1, start = N.END1 + 1;
-    while(rest > 0){
-      const n = Math.min(rest, N.PERN);
+  const plan = nbNouhinPlan(ws, lines.length);
+  if(!plan){
+    alert(`納品書を出せません。\n明細が${lines.length}行あり、${N.MAXP}ページに入りきりません。\n期間や現場を分けて出してください。`);
+    return;
+  }
+  let totalRow1 = N.TOTAL;                             // 1枚で終わるときの合計欄の行
+  if(plan.length === 1){
+    if(lines.length > N.PER1){
+      // 15行を少し超えるだけなら、行を足して合計欄を下へずらし、1枚に収める（印刷は「1ページに合わせる」で自動的に縮む）
+      nbCopyRows(ws, N.TOTAL, 3, 5000, true);
+      nbClearRows(ws, N.TOTAL, 3);
+      for(let k = N.PER1; k < lines.length; k++) nbCopyRows(ws, N.FIRST, 2, N.FIRST + 2 * k);
+      totalRow1 = N.FIRST + 2 * lines.length;
+      nbCopyRows(ws, 5000, 3, totalRow1, true);
+      nbClearRows(ws, 5000, 3);
+      for(let r = 5000; r < 5003; r++) ws.getRow(r).height = undefined;
+      pageEnds[0] = totalRow1 + 2;
+      ws.pageSetup.printArea = `A1:J${pageEnds[0]}`;
+    }
+    for(let k = 0; k < lines.length; k++){ tops.push(N.FIRST + 2 * k); pageOf.push(0); }
+  }else{
+    const TMP = 5000;                                  // 合計欄をいったん退避する場所
+    nbCopyRows(ws, N.TOTAL, 3, TMP, true);
+    nbClearRows(ws, N.TOTAL, 3);
+    // 1ページ目：ひな形の15行のあとにも明細の行を足す
+    for(let k = 0; k < plan[0]; k++){
+      const t = N.FIRST + 2 * k;
+      if(k >= N.PER1) nbCopyRows(ws, N.FIRST, 2, t);
+      tops.push(t); pageOf.push(0);
+    }
+    pageEnds[0] = N.FIRST + 2 * plan[0] - 1;
+    let start = pageEnds[0] + 1;
+    for(let p = 1; p < plan.length; p++){
+      const n = plan[p];
       nbCopyRows(ws, N.HEAD, 1, start);
       // 続きページの見出しの上の罫線は消す（前のページの下端に線だけ残るため。外枠は角丸の図形で出す）
       for(let cc = 1; cc <= N.COLS; cc++){
@@ -7432,21 +7479,20 @@ async function nbMakeNouhin(){
       for(let k = 0; k < n; k++){
         const t = start + 1 + 2 * k;
         nbCopyRows(ws, N.FIRST, 2, t);
-        tops.push(t); pageOf.push(pages);
+        tops.push(t); pageOf.push(p);
       }
-      rest -= n;
       const end = start + 2 * n;          // このページの最後の明細行
-      if(rest > 0){ pageEnds.push(end); start = end + 1; }
+      if(p < plan.length - 1){ pageEnds.push(end); start = end + 1; }
       else{
-        // 合計欄を最後のページへ移す
-        nbCopyRows(ws, N.TOTAL, 3, end + 1, true);   // 「合計」などの見出しは計算済みの値ごと写す
-        nbClearRows(ws, N.TOTAL, 3);
+        nbCopyRows(ws, TMP, 3, end + 1, true);   // 合計欄を最後のページへ（「合計」などの見出しは計算済みの値ごと写す）
         pageEnds.push(end + 3);
       }
       pages++;
     }
+    nbClearRows(ws, TMP, 3);
+    for(let r = TMP; r < TMP + 3; r++) ws.getRow(r).height = undefined;
   }
-  const totalRow = pages === 1 ? N.TOTAL : pageEnds[pageEnds.length - 1] - 2;
+  const totalRow = pages === 1 ? totalRow1 : pageEnds[pageEnds.length - 1] - 2;
 
   // 範囲の式：ページごとにつなぐ
   const segs = (from, to, endCol) => {
@@ -7489,9 +7535,12 @@ async function nbMakeNouhin(){
       else if(ln.price != null) ws.getCell(`F${r}`).value = ln.price;   // アプリの単価マスタを優先。なければExcelの品目マスタ
     }
   });
-  if(pages > 1){
+  if(pages > 1 || lines.length > N.PER1){
+    // 行を足したとき・ページが分かれたときは、合計の式の範囲を作り直す
     const all = segs(0, lines.length, "H");
     ws.getCell(`C${totalRow}`).value = { formula: `IF((${all})=0,"",${all})` };
+  }
+  if(pages > 1){
     ws.pageSetup.printArea = `A1:J${pageEnds[pageEnds.length - 1]}`;
     for(let p = 0; p < pages - 1; p++) ws.getRow(pageEnds[p]).addPageBreak();
   }
@@ -7499,13 +7548,13 @@ async function nbMakeNouhin(){
   //（100%のままだと1ページ目がA4からはみ出す）
   ws.pageSetup.horizontalCentered = true;
   if(pages === 1){ ws.pageSetup.fitToPage = true; ws.pageSetup.fitToWidth = 1; ws.pageSetup.fitToHeight = 1; }
-  else{ ws.pageSetup.fitToPage = false; ws.pageSetup.scale = 85; }
+  else{ ws.pageSetup.fitToPage = false; ws.pageSetup.scale = NB_NOUHIN_SCALE; }
   // 角丸の外枠：1ページ目は見出し〜明細（1枚で終わるときは合計まで）、続きページは見出し〜最後の行
   const frames = [];
-  if(pages === 1) frames.push({ top: N.HEAD, bottom: N.TOTAL + 1, botPt: 24.75 });
+  if(pages === 1) frames.push({ top: N.HEAD, bottom: totalRow + 1, botPt: 24.75 });
   else{
-    frames.push({ top: N.HEAD, bottom: N.TOTAL - 1, botPt: 15 });
-    let st = N.END1 + 1;
+    frames.push({ top: N.HEAD, bottom: pageEnds[0], botPt: 15 });
+    let st = pageEnds[0] + 1;
     for(let p = 1; p < pages; p++){
       const last = p === pages - 1;
       frames.push({ top: st, bottom: last ? pageEnds[p] - 1 : pageEnds[p], botPt: last ? 24.75 : 15 });
