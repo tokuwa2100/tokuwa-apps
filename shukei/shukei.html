@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.21.0";
+const APP_VERSION   = "1.22.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1722,7 +1722,7 @@ function renderTable() {
   const nb = document.getElementById("nohinsho-btn");
   if(nb) nb.style.display = activeType === "core" ? "" : "none";
   const ucb = document.getElementById("uc-btn");
-  if(ucb) ucb.style.display = activeType === "core" ? "" : "none";
+  if(ucb) ucb.style.display = (activeType === "core" || activeType === "joyou") ? "" : "none";
   const ucw = document.getElementById("uc-price-wrap");
   if(ucw) ucw.style.display = activeType === "core" ? "" : "none";
   try{ if(typeof ucRenderDays === "function") ucRenderDays(); }catch(e){ console.error(e); }
@@ -7078,11 +7078,12 @@ function nbJoyouLines(records){
     ot += (w.overtime || []).reduce((s, o) => s + (o.hours || 0), 0);
   }));
   const lines = [];
-  if(ninku > 0) lines.push({ name: "常用", qty: Math.round(ninku * 100) / 100 });
-  if(ot > 0)    lines.push({ name: "残業", qty: Math.round(ot * 10) / 10 });
+  // 常用の単価は帳票を出したあとに手で入れる（price は付けない）
+  if(ninku > 0) lines.push({ name: "常用", unit: "人工", qty: Math.round(ninku * 100) / 100, dec: true });
+  if(ot > 0)    lines.push({ name: "残業", unit: "時間", qty: Math.round(ot * 10) / 10, dec: true });
   try{
     const h = aggregateHatsuri(records);
-    if(h.total > 0) lines.push({ name: "ハツリ作業", qty: Math.round(h.total * 10) / 10 });
+    if(h.total > 0) lines.push({ name: "ハツリ作業", unit: "時間", qty: Math.round(h.total * 10) / 10, dec: true });
   }catch(e){}
   return lines;
 }
@@ -7342,11 +7343,15 @@ async function nbMakeNouhin(){
   { const dl = ucDateLine(records, range); detail.unshift({ kind: "date", name: `${dl.name}　${dl.spec}` }); }   // 施工日（施工期間）だけの行
   detail.unshift({ kind: "date", name: site });   // 品名のいちばん上は現場名
   const NHEAD = 2;                                 // 現場名・施工日の2行
-  const isCore = activeType === "core";
+  const isCore = activeType === "core", isJoyou = activeType === "joyou";
   const nDetail = detail.length;
+  // コア：諸経費・搬入費・法定福利費・調整金額／常用：諸経費・法定福利費・調整金額・交通費（交通費は端数調整のあとに足す）
   const lines = detail.concat(isCore ? [
     { name: "諸経費", sum: "keihi" }, { name: "搬入費", sum: "hannyu" },
-    { name: "法定福利費", sum: "fukuri" }, { name: "調整金額", sum: "adj" }] : []);
+    { name: "法定福利費", sum: "fukuri" }, { name: "調整金額", sum: "adj" }]
+   : isJoyou ? [
+    { name: "諸経費", sum: "keihi" }, { name: "法定福利費", sum: "fukuri" },
+    { name: "調整金額", sum: "adj" }, { name: "交通費", sum: "kotsu" }] : []);
   const cap = N.PER1 + (N.MAXP - 1) * N.PERN;
   if(lines.length > cap){
     alert(`納品書を出せません。\n明細が${lines.length}行あり、${N.MAXP}ページ（${cap}行）に入りきりません。\n期間や現場を分けて出してください。`);
@@ -7403,7 +7408,7 @@ async function nbMakeNouhin(){
     return out.join("+") || "0";
   };
   const sub = segs(0, nDetail, "G");
-  const blank = nbPriceMode() === "blank";
+  const blank = nbPriceMode() === "blank" || isJoyou;     // 常用は単価を手で入れるので、いつも空欄で出す
   const MC = blank ? { core: 0, keihi: 0, fukuri: 0, adj: 0 } : ucMinConst(detail);
   const rowOfSum = {};
   lines.forEach((ln, i) => { if(ln.sum) rowOfSum[ln.sum] = tops[i]; });
@@ -7421,7 +7426,8 @@ async function nbMakeNouhin(){
       if(ln.sum === "keihi")  f = `IF((${sub})=0,"",ROUNDDOWN(${subN}*${UC_RATE_SHOKEIHI},0)${plus(MC.keihi)})`;
       if(ln.sum === "fukuri") f = `IF((${sub})=0,"",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`;
       if(ln.sum === "adj"){
-        const t = `((${sub})+N(G${rowOfSum.keihi})+N(G${rowOfSum.hannyu})+N(G${rowOfSum.fukuri})-${MC.core + MC.keihi + MC.fukuri})`;
+        const han = rowOfSum.hannyu ? `+N(G${rowOfSum.hannyu})` : "";
+        const t = `((${sub})+N(G${rowOfSum.keihi})${han}+N(G${rowOfSum.fukuri})-${MC.core + MC.keihi + MC.fukuri})`;
         f = `IF((${sub})=0,"",IF(MOD(${t},${UC_ADJ_UNIT})+${MC.adj}=0,"",-(MOD(${t},${UC_ADJ_UNIT})+${MC.adj})))`;
       }
       ws.getCell(`F${r}`).value = f ? { formula: f } : null;
@@ -7473,7 +7479,7 @@ async function nbMakeNouhin(){
       }
       ucSetRes(ws, `G${r}`, v);
     });
-    const tot = cs ? (isCore ? cs.total : cs.sub) : null;
+    const tot = cs ? ((isCore || isJoyou) ? cs.total : cs.sub) : null;
     ucSetRes(ws, `C${totalRow}`, tot);
     let showTax = false, taxRate = 0.1, round = "切り捨て";
     try{ const js = wb.getWorksheet("自社情報"); showTax = String(js.getCell("B15").value || "") === "表示する"; taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
@@ -7531,23 +7537,26 @@ async function nbMakeSeikyu(){
   const skSel = document.getElementById("nb-seikyu-style");
   const skStyle = skSel ? skSel.value : "auto";
   const skMissing = [];
-  let nIsshiki = 0;
+  let nIsshiki = 0, skHand = 0;
   sites.forEach(s => {
     const recs = getRecordsInPeriod(s, month);
     const lines = nbLinesFor(recs).filter(l => l.qty > 0);
     if(!lines.length) return;
     // 一式請求：コアで、納品書を出してある現場（または「すべて一式」）は、納品書と同じ計算の合計を1行で載せる
-    const isshiki = activeType === "core" && (skStyle === "isshiki" ||
+    const isJoyouSk = activeType === "joyou";
+    const isshiki = (activeType === "core" || isJoyouSk) && (skStyle === "isshiki" ||
       (skStyle === "auto" && !!nbGet(c["得意先名"], s, range).nouhin));
     if(isshiki){
-      const t = tkaTotal(lines);
+      // 常用は単価を手で入れるので、一式の金額は空欄で出す（納品書の合計を見て入れる）
+      const t = isJoyouSk ? { missing: 0, total: null } : tkaTotal(lines);
       if(t.missing) skMissing.push(s);
-      rows.push({ name: `${s}　コア・探査工事`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true });
+      if(isJoyouSk) skHand++;
+      rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true });
       nIsshiki++;
       return;
     }
     if(sites.length > 1 || unit !== "現場ごと") rows.push({ head: `【${s}】` });
-    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: ln.price }));
+    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: isJoyouSk ? null : ln.price, hand: isJoyouSk }));
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
 
@@ -7568,7 +7577,7 @@ async function nbMakeSeikyu(){
       ws.getCell(`D${r}`).value = rw.name;
       ws.getCell(`G${r}`).value = rw.qty;
       if(rw.unit) ws.getCell(`H${r}`).value = rw.unit;
-      if(blank && !rw.isshiki) ws.getCell(`J${r}`).value = null;
+      if((blank && !rw.isshiki) || rw.hand) ws.getCell(`J${r}`).value = null;
       else if(rw.price != null) ws.getCell(`J${r}`).value = rw.price;
       else if(rw.isshiki) ws.getCell(`J${r}`).value = null;
     }
@@ -7618,7 +7627,7 @@ async function nbMakeSeikyu(){
   }else{
     showToast(skMissing.length
       ? `⚠️ 請求書を出しました。単価マスタにない項目があるため、${skMissing.join("・")} の一式金額は空欄です`
-      : `📑 請求書を出しました（${skNo ? "№" + skNo + "・" : ""}${unit}${nIsshiki ? "・一式" + nIsshiki + "件" : ""}）`);
+      : `📑 請求書を出しました（${skNo ? "№" + skNo + "・" : ""}${unit}${nIsshiki ? "・一式" + nIsshiki + "件" : ""}）${skHand ? "。常用の一式金額は空欄です。納品書の合計を入れてください" : ""}`);
   }
 }
 
@@ -8550,17 +8559,21 @@ async function ucMake(){
   const client = document.getElementById("sel-client").value;
   const month  = document.getElementById("sel-month").value;
   if(!site || !month){ showToast("❌ 現場と期間を選んでください"); return; }
-  if(activeType !== "core"){ showToast("❌ 内訳書はコア日報の集計表から出します"); return; }
+  const isJoyou = activeType === "joyou";
+  if(activeType !== "core" && !isJoyou){ showToast("❌ 内訳書はコア・常用の集計表から出します"); return; }
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
   const range  = getPeriodRange(month, cutoff);
   const records = getRecordsInPeriod(site, month);
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
-  const { lines, rawTotal, hasSurvey } = ucLines(records);
+  // 常用：常用（人工）・残業・ハツリの数量だけを載せ、単価は手で入れる
+  const { lines, rawTotal, hasSurvey } = isJoyou
+    ? { lines: nbJoyouLines(records).filter(l => l.qty > 0).map(l => Object.assign({ spec: "", price: null }, l)), rawTotal: 0, hasSurvey: false }
+    : ucLines(records);
   if(!lines.length){ showToast("❌ 出せる明細がありません"); return; }
 
   // 検証：明細のコア本数＝集計表の小計（コア本数）
   const coreSum = lines.filter(l => l.kind === "core" || l.kind === "min").reduce((s, l) => s + l.qty, 0);
-  if(coreSum !== rawTotal){
+  if(!isJoyou && coreSum !== rawTotal){
     alert(`内訳書を出せません。\n明細のコア本数（${coreSum}本）が、集計表の小計（${rawTotal}本）と合いません。`);
     return;
   }
@@ -8584,7 +8597,7 @@ async function ucMake(){
   const ws = wb.worksheets[0];
   const m = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
   const clientName = m ? m["得意先名"] : client;
-  const title = `${site}　コア・探査工事（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
+  const title = `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
   const titleStyle = JSON.stringify(ws.getCell(1, 1).style || {});
   for(let p = 0; p < lay.pages; p++){
     const tc = ws.getCell(UC_TITLE_ROWS[p], 1);
@@ -8594,7 +8607,7 @@ async function ucMake(){
 
   const QFMT = "#,##0;[RED]-#,##0";
   const ucSel = document.getElementById("uc-price-mode");
-  const ucBlank = !!ucSel && ucSel.value === "blank";
+  const ucBlank = isJoyou || (!!ucSel && ucSel.value === "blank");
   let nPriced = 0;
   const rowOf = i => lay.slots[i].row;
   // ひな形のセルは書式を共有しているので、変えるセルだけ写しを作ってから変える
@@ -8607,7 +8620,7 @@ async function ucMake(){
     ws.getCell(r, 3).value = l.spec || null;
     ws.getCell(r, 4).value = l.unit;
     ws.getCell(r, 5).value = l.qty;
-    restyle(r, 5, st => { st.numFmt = l.dec ? "#,##0.0;[RED]-#,##0.0" : QFMT; });
+    restyle(r, 5, st => { st.numFmt = l.dec ? "#,##0.0#;[RED]-#,##0.0#" : QFMT; });
     const price = ucBlank ? null : l.price;
     if(price != null){ ws.getCell(r, 6).value = price; nPriced++; }
     ws.getCell(r, 7).value = { formula: `IF(F${r}="","",E${r}*F${r})`, result: "" };
@@ -8620,7 +8633,8 @@ async function ucMake(){
   }
   const sumExpr = parts.join("+");
   const R = k => rowOf(lay.sumStart + k);
-  const rSub = R(0), rKei = R(1), rHan = R(2), rFuk = R(3), rAdj = R(4), rTot = R(6);
+  // コア：小計・諸経費・搬入費・法定福利費・調整金額／常用：小計・諸経費・法定福利費・調整金額・交通費（端数調整のあとに足す）
+  const rSub = R(0), rKei = R(1), rHan = isJoyou ? R(4) : R(2), rFuk = isJoyou ? R(2) : R(3), rAdj = isJoyou ? R(3) : R(4), rTot = R(6);
   const bold = (r, c) => restyle(r, c, st => { st.font = Object.assign({}, st.font, { bold: true }); });
   const one = (r, name, fFormula) => {
     ws.getCell(r, 2).value = name;
@@ -8636,12 +8650,12 @@ async function ucMake(){
   const subN = MC.core ? `(G${rSub}-${MC.core})` : `G${rSub}`;
   const plus = v => v ? `+${v}` : "";
   one(rKei, "諸経費", `IF(G${rSub}="","",ROUNDDOWN(${subN}*${UC_RATE_SHOKEIHI},0)${plus(MC.keihi)})`);
-  one(rHan, "搬入費", null);
+  one(rHan, isJoyou ? "交通費" : "搬入費", null);
   one(rFuk, "法定福利費", `IF(G${rSub}="","",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`);
   const rest = `(G${rSub}+SUM(G${rKei}:G${rFuk})-${MC.core + MC.keihi + MC.fukuri})`;
   one(rAdj, "調整金額", `IF(G${rSub}="","",IF(MOD(${rest},${UC_ADJ_UNIT})+${MC.adj}=0,"",-(MOD(${rest},${UC_ADJ_UNIT})+${MC.adj})))`);
   ws.getCell(rTot, 2).value = "合　計";
-  ws.getCell(rTot, 7).value = { formula: `IF(G${rSub}="","",G${rSub}+SUM(G${rKei}:G${rAdj}))`, result: "" };
+  ws.getCell(rTot, 7).value = { formula: `IF(G${rSub}="","",G${rSub}+SUM(G${rKei}:G${R(4)}))`, result: "" };
   bold(rTot, 2); bold(rTot, 7);
 
   // 印刷：使うページまで。ページの切れ目は手動改ページ
