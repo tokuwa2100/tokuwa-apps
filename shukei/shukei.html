@@ -324,7 +324,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 /* Misc */
 .empty { text-align: center; padding: 40px 20px; color: var(--text2); }
 .empty .ei { font-size: 52px; margin-bottom: 12px; }
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: #fff; padding: 12px 22px; border-radius: 30px; font-size: 14px; font-weight: 700; opacity: 0; transition: all 0.3s; z-index: 200; white-space: nowrap; pointer-events: none; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: #fff; padding: 12px 22px; border-radius: 30px; font-size: 14px; font-weight: 700; opacity: 0; transition: all 0.3s; z-index: 400; white-space: nowrap; pointer-events: none; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .hint { font-size: 12px; color: var(--text2); margin-top: 6px; }
 .hidden { display: none !important; }
@@ -956,6 +956,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     <div id="dc-bar">
       <div id="dc-ttl"></div>
       <span id="dc-warn"></span>
+      <span id="dc-saved" style="font-size:12px;color:var(--green);font-weight:800;"></span>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
@@ -972,7 +973,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.5";
+const APP_VERSION   = "1.27.6";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9665,6 +9666,12 @@ function dcSheetHtml(d, edit){
   d.rows.forEach((r, i) => {
     const head = r.kind === "head";
     const nm = isUchi ? r.name : [r.name, r.spec].filter(Boolean).join("　");
+    // 見出しの行（現場名・施工日・断り書き）は、品名の欄が狭くて切れないよう、行をまたいで1つの欄にする
+    if(head && !(isUchi && String(r.spec || "").trim())){
+      const ncol = isUchi ? 8 : isSk ? 8 : 6;
+      h += `<tr class="dc-h"><td class="l" colspan="${ncol}">${inp(nm, "nm", `data-i="${i}" data-k="name"`)}</td></tr>`;
+      return;
+    }
     h += `<tr${head ? ' class="dc-h"' : ""}>`
       + (isUchi ? `<td class="c">${head ? "" : ++no}</td>` : "")
       + (isSk ? `<td class="c">${inp(r.ddate || "", "dd", `data-i="${i}" data-k="ddate"`)}</td><td class="c">${inp(r.dno || "", "dn", `data-i="${i}" data-k="dno"`)}</td>` : "")
@@ -9701,13 +9708,14 @@ function dcTidy(el){
 function dcHead(el){
   if(!dcDoc) return;
   dcDoc[el.dataset.h] = el.value;
-  dcDirty = true;
+  dcDirty = true; dcSavedNote("");
 }
 function dcEdit(el){
   const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
   if(k === "qty" || k === "price") r[k] = el.value.trim() === "" ? null : dcNum(el.value);
   else r[k] = el.value;
-  dcDirty = true;
+  if(k === "name" && dcDoc.kind !== "uchiwake") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
+  dcDirty = true; dcSavedNote("");
   dcUpdate();
 }
 function dcEditSum(el){
@@ -9715,7 +9723,7 @@ function dcEditSum(el){
   s.dirty = el.value.trim() !== "";
   s.amt = el.value.trim() === "" ? null : dcNum(el.value);
   if(!s.dirty && s.key === "han") s.amt = null;
-  dcDirty = true;
+  dcDirty = true; dcSavedNote("");
   dcUpdate();
 }
 /* 金額・合計だけを書き換える（入力欄は作り直さない。作り直すと日本語入力の途中で切れる） */
@@ -9751,7 +9759,7 @@ function dcRefresh(){
 }
 function dcIdOf(d){ return dpId(d.kind, d.type, d.client, d.site || null, d.range); }
 function dcShowDoc(d, suffix){
-  dcDoc = dcCalc(d); dcDirty = false;
+  dcDoc = dcCalc(d); dcDirty = false; dcSavedNote("");
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-save-btn").style.display = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
@@ -9795,6 +9803,13 @@ async function dcUnpack(json){
   if(o.toPerson == null) o.toPerson = "";
   return o;
 }
+/* 画面の上に「保存しました 12:34」と出す。直すと消える */
+function dcSavedNote(msg){
+  const el = document.getElementById("dc-saved");
+  if(!el) return;
+  const d = new Date();
+  el.textContent = msg ? `✅ ${msg} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+}
 /* 途中でも保存（印刷はしない）。№はまだ付けない */
 async function dcSave(quiet){
   if(!dcDoc) return false;
@@ -9803,6 +9818,7 @@ async function dcSave(quiet){
   try{
     await dpStorePrint(dcIdOf(d), { kind: d.kind, type: d.type, client: d.client, site: d.site, start: d.range.start, end: d.range.end, no: d.no || "", total: d.total }, html, dcPack(d), false);
     dcDirty = false;
+    dcSavedNote("保存しました");
     if(!quiet) showToast(`💾 ${DC_TITLE[d.kind]}を保存しました${d.kind !== "uchiwake" && !d.no ? "（№は印刷のときに付きます）" : ""}`);
     return true;
   }catch(e){ console.error(e); alert("保存できませんでした。通信の状態を確かめてください。"); return false; }
@@ -9829,7 +9845,7 @@ async function dcPrint(){
       kind: d.kind, type: d.type, client: d.client, site: d.site, start: d.range.start, end: d.range.end,
       no: d.no || "", total: d.total
     }, html, dcPack(d), true);
-    dcDirty = false;
+    dcDirty = false; dcSavedNote("保存して印刷しました");
   }catch(e){ console.error(e); }
   window.print();
   dcAfterPrint(p);
