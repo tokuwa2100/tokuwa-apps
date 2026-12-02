@@ -968,7 +968,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.3";
+const APP_VERSION   = "1.27.4";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9055,7 +9055,8 @@ async function ucMake(){
   const bold = (r, c) => restyle(r, c, st => { st.font = Object.assign({}, st.font, { bold: true }); });
   const one = (r, name, fFormula) => {
     ws.getCell(r, 2).value = name;
-    ws.getCell(r, 4).value = "一式";
+    ws.getCell(r, 4).value = "式";
+    ws.getCell(r, 5).value = 1;
     if(fFormula) ws.getCell(r, 6).value = { formula: fFormula, result: "" };
     ws.getCell(r, 7).value = { formula: `IF(F${r}="","",IF(E${r}="",F${r},E${r}*F${r}))`, result: "" };
   };
@@ -9670,7 +9671,7 @@ function dcSheetHtml(d, edit){
   d.sums.forEach((s, k) => {
     h += `<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
       + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
-      + `<td class="r"></td><td class="c">一式</td>`
+      + `<td class="r">1</td><td class="c">式</td>`
       + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td></td></tr>`;
   });
