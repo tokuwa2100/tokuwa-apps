@@ -476,7 +476,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-page { break-before: page; page-break-before: always; margin-top: 8mm; }
 .dc-ttl-sub { font-size: 11pt; font-weight: 700; letter-spacing: 0; margin-left: 3mm; }
 .dc-pageno { font-weight: 800; }
-.dc-lead2 { margin-top: 3mm; font-size: 11pt; font-weight: 700; }
+.dc-top2 { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 3mm; text-align: right; font-size: 10pt; }
 .dc-cont-note { text-align: right; font-size: 9pt; margin-top: 2mm; }
 @media print {
   #dc-overlay { display: none !important; }
@@ -988,7 +988,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.31.0";
+const APP_VERSION   = "1.31.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9788,12 +9788,9 @@ function dcSheetHtml(d, edit){
   const n = pages.length;
   let out = h + tblOpen + pages[0].join("") + `</table><div class="dc-cont-note">（次のページへ続く）</div></div>`;
   for(let p = 1; p < n; p++){
+    // 2枚目以降は、見出し・№・日付は付けず、線とページ数だけ
     out += `<div class="dc-sheet dc-page">
-      <div class="dc-top">
-        <div class="dc-ttl">${isUchi ? "内　訳　書" : DC_TITLE[d.kind]}<span class="dc-ttl-sub">（続き）</span></div>
-        <div class="dc-meta">No.　${esc(d.no || "")}<br>${esc(ymd)}${d.kind === "seikyu" ? " 締切分" : ""}<br><span class="dc-pageno">${p + 1}／${n} ページ</span></div>
-      </div>
-      <div class="dc-lead2">${esc(d.toName || d.client)}　${esc(keisho)}${String(d.toPerson || "").trim() ? "　" + esc(d.toPerson) + " 様" : ""}</div>`
+      <div class="dc-top2"><span class="dc-pageno">${p + 1}／${n} ページ</span></div>`
       + tblOpen + pages[p].join("") + `</table>` + (p === n - 1 ? foot : `<div class="dc-cont-note">（次のページへ続く）</div>`) + `</div>`;
   }
   return out;
