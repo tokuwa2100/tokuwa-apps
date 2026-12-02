@@ -975,7 +975,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.28.1";
+const APP_VERSION   = "1.29.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7208,6 +7208,9 @@ function nbJoyouLines(records){
   sortTools(Object.keys(tools)).forEach(n => { if(tools[n] > 0) lines.push({ name: n, unit: nbToolUnit(n), qty: tools[n] }); });
   // 単価マスタ（常用の単価）に入っている項目は自動で単価を付ける。無ければ空欄＝手入力
   lines.forEach(l => { try{ const p = tkaNum(tkaGet().items[l.name]); l.price = p ? p : null; }catch(e){ l.price = null; } });
+  // 残業の単価がマスタに無ければ、人工の単価÷8×1.25（1時間あたり）
+  const nkL = lines.find(l => jyIsNinku(l)), otL = lines.find(l => jyIsOt(l));
+  if(otL && otL.price == null && nkL && nkL.price) otL.price = Math.round(nkL.price / 8 * 1.25);
   return lines;
 }
 const NB_TOOL_UNIT = { "切断砥石": "枚", "フィルター": "枚", "セイバーソーブレード": "本", "カップリング": "個", "アセチレンガス": "本" };
@@ -7667,7 +7670,7 @@ async function nbMakeNouhin(){
     return out.join("+") || "0";
   };
   const sub = segs(0, nDetail, "G");
-  const blank = nbPriceMode() === "blank" || isJoyou;     // 常用は単価を手で入れるので、いつも空欄で出す
+  const blank = nbPriceMode() === "blank";     // 常用も単価マスタにあれば入れる（無い項目は空欄＝手入力）
   const MC = blank ? { core: 0, keihi: 0, fukuri: 0, adj: 0 } : ucMinConst(detail);
   const rowOfSum = {};
   lines.forEach((ln, i) => { if(ln.sum) rowOfSum[ln.sum] = tops[i]; });
@@ -7684,7 +7687,9 @@ async function nbMakeNouhin(){
       const plus = v => v ? `+${v}` : "";
       const subN = MC.core ? `((${sub})-${MC.core})` : `(${sub})`;
       if(ln.sum === "keihi")  f = `IF((${sub})=0,"",ROUNDDOWN(${subN}*${UC_RATE_SHOKEIHI},0)${plus(MC.keihi)})`;
-      if(ln.sum === "fukuri") f = `IF((${sub})=0,"",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`;
+      if(ln.sum === "fukuri") f = isJoyou
+        ? jyFukuriFormula(detail, detail.map((d, k) => `G${tops[k]}`), sub)
+        : `IF((${sub})=0,"",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`;
       if(ln.sum === "adj"){
         const han = rowOfSum.hannyu ? `+N(G${rowOfSum.hannyu})` : "";
         const t = `((${sub})+N(G${rowOfSum.keihi})${han}+N(G${rowOfSum.fukuri})-${MC.core + MC.keihi + MC.fukuri})`;
@@ -7740,7 +7745,7 @@ async function nbMakeNouhin(){
     slots.forEach(r => ["A", "E", "F"].forEach(col => ucSetRes(ws, `${col}${r}`, null)));   // 式のセルだけが対象（断り書きの文字は残る）
     const known = lines.every((ln, i) => ln.sum || blank || ln.kind === "date" || ln.price != null);   // Excelの品目マスタ頼みの行があると、ここでは計算できない
     const amts = lines.map((ln, i) => (ln.sum || blank || ln.kind === "date" || ln.price == null) ? null : Math.round(ln.qty * ln.price));
-    const cs = (known && !blank) ? ucCalcSum(amts.slice(0, nDetail), MC, 0) : null;
+    const cs = (known && !blank) ? ucCalcSum(amts.slice(0, nDetail), MC, 0, isJoyou ? jyFukuri(detail, amts.slice(0, nDetail)) : null) : null;
     lines.forEach((ln, i) => {
       const r = tops[i];
       let v = amts[i];
@@ -8840,13 +8845,37 @@ function ucSetRes(ws, addr, result){
   if(v && typeof v === "object" && v.formula) c.value = { formula: v.formula, result: (result == null ? "" : result) };
 }
 /* 小計→諸経費・法定福利費・調整金額・合計（amounts＝各明細行の金額。単価のない行は null） */
-function ucCalcSum(amounts, MC, hannyu){
+/* 常用の法定福利費：人工の行があれば（人工＋残業の金額）×16％、人工がなければ小計×8.5％ */
+const JY_RATE_FUKURI_NINKU = 0.16, JY_RATE_FUKURI_OTHER = 0.085;
+/* 人工の行＝単位が「人工」か品名が「常用」。残業の行＝品名が「残業」で始まる。見出しの行（現場名など）は除く */
+function jyIsLine(l){ return l && l.kind !== "date" && l.kind !== "head"; }
+function jyIsNinku(l){ return jyIsLine(l) && (String(l.unit || "").trim() === "人工" || String(l.name || "").trim() === "常用"); }
+function jyIsOt(l){ return jyIsLine(l) && /^残業/.test(String(l.name || "").trim()); }
+function jyFukuri(lines, amts){
+  const hasN = lines.some((l, i) => jyIsNinku(l) && amts[i] != null);
+  if(hasN){
+    let b = 0;
+    lines.forEach((l, i) => { if((jyIsNinku(l) || jyIsOt(l)) && amts[i] != null) b += amts[i]; });
+    return Math.floor(b * JY_RATE_FUKURI_NINKU + 1e-9);
+  }
+  const sub = amts.reduce((s, a) => s + (a || 0), 0);
+  return Math.floor(sub * JY_RATE_FUKURI_OTHER + 1e-9);
+}
+/* 同じ決まりをExcelの式で。cells は各行の金額セル（G12 など）、lines と同じ並び */
+function jyFukuriFormula(lines, cells, subExpr){
+  const nk = lines.map((l, i) => jyIsNinku(l) ? cells[i] : null).filter(Boolean);
+  const ot = lines.map((l, i) => jyIsOt(l) ? cells[i] : null).filter(Boolean);
+  if(nk.length) return `IF((${subExpr})=0,"",ROUNDDOWN((${nk.concat(ot).map(c => `N(${c})`).join("+")})*${JY_RATE_FUKURI_NINKU},0))`;
+  return `IF((${subExpr})=0,"",ROUNDDOWN((${subExpr})*${JY_RATE_FUKURI_OTHER},0))`;
+}
+function ucCalcSum(amounts, MC, hannyu, fukuriFixed){
   const priced = amounts.filter(a => a != null);
   if(!priced.length) return null;
   const sub = priced.reduce((s, a) => s + a, 0);
   if(sub === 0) return null;
   const subN = sub - MC.core;
-  const keihi = Math.floor(subN * UC_RATE_SHOKEIHI + 1e-9) + MC.keihi, fukuri = Math.floor(subN * UC_RATE_FUKURI + 1e-9) + MC.fukuri;
+  const keihi = Math.floor(subN * UC_RATE_SHOKEIHI + 1e-9) + MC.keihi;
+  const fukuri = (fukuriFixed != null) ? fukuriFixed : Math.floor(subN * UC_RATE_FUKURI + 1e-9) + MC.fukuri;
   const rest = sub + keihi + (hannyu || 0) + fukuri - (MC.core + MC.keihi + MC.fukuri);
   const m = (((rest % UC_ADJ_UNIT) + UC_ADJ_UNIT) % UC_ADJ_UNIT) + MC.adj;
   const adj = m === 0 ? null : -m;
@@ -9078,7 +9107,9 @@ async function ucMake(){
   const plus = v => v ? `+${v}` : "";
   one(rKei, "諸経費", `IF(G${rSub}="","",ROUNDDOWN(${subN}*${UC_RATE_SHOKEIHI},0)${plus(MC.keihi)})`);
   one(rHan, isJoyou ? "交通費" : "搬入費", null);
-  one(rFuk, "法定福利費", `IF(G${rSub}="","",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`);
+  one(rFuk, "法定福利費", isJoyou
+    ? jyFukuriFormula(lines, lines.map((l, i) => `G${rowOf(i)}`), `N(G${rSub})`)
+    : `IF(G${rSub}="","",ROUNDDOWN(${subN}*${UC_RATE_FUKURI},0)${plus(MC.fukuri)})`);
   const rest = `(G${rSub}+SUM(G${rKei}:G${rFuk})-${MC.core + MC.keihi + MC.fukuri})`;
   one(rAdj, "調整金額", `IF(G${rSub}="","",IF(MOD(${rest},${UC_ADJ_UNIT})+${MC.adj}=0,"",-(MOD(${rest},${UC_ADJ_UNIT})+${MC.adj})))`);
   ws.getCell(rTot, 2).value = "合　計";
@@ -9097,7 +9128,7 @@ async function ucMake(){
   {
     const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return (l.kind !== "date" && typeof f === "number") ? l.qty * f : null; });
     lines.forEach((l, i) => ucSetRes(ws, `G${rowOf(i)}`, amts[i]));
-    const cs = ucCalcSum(amts, MC, 0);
+    const cs = ucCalcSum(amts, MC, 0, isJoyou ? jyFukuri(lines, amts) : null);
     ucTotal = cs && cs.total;
     ucSetRes(ws, `G${rSub}`, cs && cs.sub);
     [[rKei, cs && cs.keihi], [rFuk, cs && cs.fukuri], [rAdj, cs && cs.adj]].forEach(([r, v]) => { ucSetRes(ws, `F${r}`, v); ucSetRes(ws, `G${r}`, v); });
@@ -9195,9 +9226,10 @@ function tkaPrice(l){
 /* 納品書・内訳書と同じ計算で合計を出す（一式請求・画面の確認用）。単価のない行があれば missing に数える */
 function tkaTotal(lines){
   let sub = 0, missing = 0;
-  lines.forEach(l => { if(l.price == null) missing++; else sub += Math.round(l.qty * l.price); });
+  const amts = lines.map(l => { if(l.price == null){ missing++; return null; } const a = Math.round(l.qty * l.price); sub += a; return a; });
   const MC = ucMinConst(lines), subN = sub - MC.core;
-  const keihi = Math.floor(subN * UC_RATE_SHOKEIHI + 1e-9) + MC.keihi, fukuri = Math.floor(subN * UC_RATE_FUKURI + 1e-9) + MC.fukuri;
+  const keihi = Math.floor(subN * UC_RATE_SHOKEIHI + 1e-9) + MC.keihi;
+  const fukuri = (activeType === "joyou") ? jyFukuri(lines, amts) : Math.floor(subN * UC_RATE_FUKURI + 1e-9) + MC.fukuri;
   const rest = sub + keihi + fukuri - (MC.core + MC.keihi + MC.fukuri);
   const adj = -((rest % UC_ADJ_UNIT) + MC.adj);
   return { sub, keihi, fukuri, adj, total: sub + keihi + fukuri + adj, missing };
@@ -9311,7 +9343,7 @@ function tkaRender(){
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">常用の単価</div>
-    <div class="hint" style="margin:0 0 6px;">入れておくと、常用の納品書・請求書・内訳書に単価が自動で入ります（空欄の項目は帳票でも空欄＝手入力）。工具は集計表に出る名前と同じです。</div>
+    <div class="hint" style="margin:0 0 6px;">入れておくと、常用の納品書・請求書・内訳書に単価が自動で入ります（空欄の項目は帳票でも空欄＝手入力）。残業が空欄のときは「人工の単価÷8×1.25」を1時間の単価にします。工具は集計表に出る名前と同じです。業者や値上がりで変わるときは、ここの数字を直すだけで次に出す帳票から反映されます（出した帳票は画面で直せます）。</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
   TKA_JOYOU.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>
@@ -9319,7 +9351,7 @@ function tkaRender(){
       <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">📂 ファイルから取り込む<input type="file" accept=".json,application/json" style="display:none;" onchange="tkaImport(event)"></label>
       <button class="btn btn-outline" onclick="tkaExport()">⬇️ ファイルに書き出す</button>
     </div>
-    <div class="hint">諸経費は小計の10％、法定福利費は小計の5％、調整金額は1,000円未満の切り捨てで、帳票の中で自動計算します。</div>`;
+    <div class="hint">コア：諸経費は小計の10％、法定福利費は小計の5％。常用：諸経費は小計の10％、法定福利費は人工の行があれば（人工＋残業の金額）の16％、人工がなければ小計の8.5％。調整金額は1,000円未満の切り捨てで、帳票の中で自動計算します。</div>`;
   body.innerHTML = h;
 }
 (function(){
@@ -9629,7 +9661,9 @@ function dcCalc(d){
   d.sums.forEach(s => {
     if(s.dirty) return;
     if(s.key === "keihi")  s.amt = sub ? Math.floor(base * UC_RATE_SHOKEIHI + 1e-9) + d.mc.keihi : null;
-    if(s.key === "fukuri") s.amt = sub ? Math.floor(base * UC_RATE_FUKURI + 1e-9) + d.mc.fukuri : null;
+    if(s.key === "fukuri") s.amt = !sub ? null : (d.type === "joyou"
+      ? jyFukuri(d.rows.filter(r => r.kind !== "head"), d.rows.filter(r => r.kind !== "head").map(r => r.amt))
+      : Math.floor(base * UC_RATE_FUKURI + 1e-9) + d.mc.fukuri);
     if(s.key === "han" && s.amt === undefined) s.amt = null;
   });
   const g = k => { const s = d.sums.find(x => x.key === k); return s && s.amt ? s.amt : 0; };
