@@ -889,7 +889,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <!-- 請求もれチェック -->
   <div class="card hidden" id="nb-check">
     <div class="card-title amber" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">🧾 請求もれチェック <span id="nb-check-badge" class="tk-badge"></span></div>
-    <p class="tk-p">取引先ごとの締日で期間を区切って、日報がある現場の請求書を<b>お客様に提出したか</b>を一覧にします。請求書を作っただけでは消えません。提出したら「送付済み」を押してください。繰越にするときは「保留」にすると、送付済みにするまで翌月以降も出続けます。記録は共有している全PCで同じになります。</p>
+    <p class="tk-p">取引先ごとの締日で期間を区切って、<b>お客様と現場ごと</b>に、請求書を<b>お客様に提出したか</b>を一覧にします。請求書を作っただけでは消えません。提出したら「送付済み」を押してください。繰越にするときは「保留」にすると、送付済みにするまで翌月以降も出続けます。記録は共有している全PCで同じになります。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
       <label style="font-size:12px;">対象月
         <input type="month" id="nb-check-month" onchange="nbRenderCheck()">
@@ -999,7 +999,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.32.0";
+const APP_VERSION   = "1.33.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8069,19 +8069,16 @@ function nbCheckData(month){
       (sites[s] = sites[s] || []).push(r);
     });
     const unit = String((m && m["請求書の単位"]) || "").trim() || "取引先ごと";
-    rows.push({
-      client: cl,
+    // 同じお客様でも現場ごとに請求・繰越が違うので、1行＝1現場
+    Object.keys(sites).sort().forEach(sn => rows.push({
+      client: cl, site: sn, count: sites[sn].length,
       raws: [...(rawNames[cl] || new Set([cl]))],
       master: m,
       cutoffLabel: cutoff === 0 ? "月末" : cutoff + "日",
       range, unit,
-      sites: Object.keys(sites).sort().map(s => ({
-        site: s,
-        count: sites[s].length,
-        issued: nbGet(cl, s, range),
-      })),
-      issued: nbGet(cl, null, range),
-    });
+      issued: nbGet(cl, sn, range),          // この現場の記録（送付済み・保留・確認済み・請求書作成）
+      clientIssued: nbGet(cl, null, range),  // 取引先ごとの記録（以前の一括の記録や、取引先ごとの請求書）
+    }));
   });
 
   // 保留（繰越）にしたまま送付していない前の期間は、この月にも出す
@@ -8090,20 +8087,25 @@ function nbCheckData(month){
     const v = nbIssued[k] || {};
     if(!v.hold || v.sent) return;
     const [cl, site, start, end] = k.split("\u0001");
-    if(site !== "*" || !end || end >= curEnd) return;
-    if(rows.some(r => r.client === cl && r.range.start === start && r.range.end === end)) return;
-    const m = nbFindClient(cl);
-    const inP = (byClient[cl] || []).filter(r => r.date >= start && r.date <= end);
-    const sites = {};
-    inP.forEach(r => { const sn = getEffectiveSite(r.site) || "（現場名なし）"; (sites[sn] = sites[sn] || []).push(r); });
+    if(!end || end >= curEnd) return;
     const range = { start, end };
-    rows.push({
-      client: cl, raws: [...(rawNames[cl] || new Set([cl]))], master: m,
-      cutoffLabel: nbCutoffOf(m) === 0 ? "月末" : nbCutoffOf(m) + "日",
-      range, unit: String((m && m["請求書の単位"]) || "").trim() || "取引先ごと", carried: true,
-      sites: Object.keys(sites).sort().map(sn => ({ site: sn, count: sites[sn].length, issued: nbGet(cl, sn, range) })),
-      issued: v,
-    });
+    const m = nbFindClient(cl);
+    const unit = String((m && m["請求書の単位"]) || "").trim() || "取引先ごと";
+    const inP = (byClient[cl] || []).filter(r => r.date >= start && r.date <= end);
+    const add = (sn, count, issued) => {
+      if(rows.some(r => r.client === cl && r.site === sn && r.range.start === start && r.range.end === end)) return;
+      rows.push({ client: cl, site: sn, count, raws: [...(rawNames[cl] || new Set([cl]))], master: m,
+        cutoffLabel: nbCutoffOf(m) === 0 ? "月末" : nbCutoffOf(m) + "日", range, unit, carried: true,
+        issued, clientIssued: nbGet(cl, null, range) });
+    };
+    if(site === "*"){
+      // 以前の取引先ごとの保留は、その期間の現場ごとに分けて出す
+      const sites = {};
+      inP.forEach(r => { const sn = getEffectiveSite(r.site) || "（現場名なし）"; (sites[sn] = sites[sn] || []).push(r); });
+      Object.keys(sites).sort().forEach(sn => { const own = nbGet(cl, sn, range); if(!own.sent) add(sn, sites[sn].length, Object.assign({}, v, own)); });
+    }else{
+      add(site, inP.filter(r => (getEffectiveSite(r.site) || "（現場名なし）") === site).length, v);
+    }
   });
 
   // 先月は日報があったのに、今月まだ無い取引先（現場ごと忘れの早期発見）
@@ -8126,15 +8128,15 @@ function nbCheckData(month){
 /* none＝請求不要／sent＝送付済み／skip＝確認して消した／hold＝保留（繰越）／made＝請求書は作ったが未提出／part＝一部の現場だけ作成／miss＝未作成 */
 function nbCheckState(row){
   if(row.master && String(row.master["請求不要"] || "") === "○") return "none";
-  if(row.issued.sent) return "sent";
-  if(row.issued.skip) return "skip";
+  const ci = row.clientIssued || {};
+  if(row.issued.sent || ci.sent) return "sent";       // 取引先ごとに付けた古い記録も効かせる
+  if(row.issued.skip || ci.skip) return "skip";
   if(row.issued.hold) return "hold";
-  if(row.unit === "現場ごと"){
-    if(row.sites.every(s => s.issued.seikyu)) return "made";
-    return row.sites.some(s => s.issued.seikyu) ? "part" : "miss";
-  }
-  return row.issued.seikyu ? "made" : "miss";
+  return (row.issued.seikyu || ci.seikyu) ? "made" : "miss";
 }
+function nbCheckSent_(row){ return row.issued.sent || (row.clientIssued || {}).sent; }
+function nbCheckSkip_(row){ return row.issued.skip || (row.clientIssued || {}).skip; }
+function nbCheckMade_(row){ return row.issued.seikyu || (row.clientIssued || {}).seikyu; }
 const NB_CHECK_OPEN = ["miss", "part", "made", "hold"];   // 未提出として上に出すもの
 
 /* ---------- 画面 ---------- */
@@ -8169,29 +8171,26 @@ function nbRenderCheck(){
   const tableOf = (list) => {
     let h = `<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr style="background:#f5f5f5;">
-        ${["取引先","締日","期間","現場（日報件数）","納品書","請求書","操作"]
+        ${["取引先","現場（日報件数）","締日","期間","納品書","請求書","操作"]
           .map(x => `<th style="border:1px solid #ddd;padding:6px;white-space:nowrap;">${x}</th>`).join("")}
       </tr></thead><tbody>`;
     list.forEach(r => {
       const st = nbCheckState(r);
       const bg = st === "sent" ? "#f1f8e9" : (st === "skip" || st === "none") ? "#eeeeee" : st === "hold" ? "#e3f2fd" : st === "made" ? "#fffde7" : st === "part" ? "#fff8e1" : "#fff3e0";
       const idx = rows.indexOf(r);
-      const sitesHtml = r.sites.map(s =>
-        `<div>${esc(s.site)} <span style="color:var(--text2)">(${s.count})</span></div>`).join("");
-      const nouhinHtml = r.sites.map(s =>
-        s.issued.nouhin ? `<div style="color:var(--green)">済 ${nbFmt(s.issued.nouhin.at)}</div>` : `<div style="color:#e65100">未</div>`).join("");
+      const sitesHtml = `${esc(r.site)} <span style="color:var(--text2)">(${r.count})</span>`;
+      const nouhinHtml = r.issued.nouhin ? `<div style="color:var(--green)">済 ${nbFmt(r.issued.nouhin.at)}</div>` : `<div style="color:#e65100">未</div>`;
       let seikyuHtml;
       const BTN = 'class="btn btn-outline" style="font-size:11px;padding:4px 8px;"';
       if(st === "none"){
         seikyuHtml = `<span style="color:#666">請求不要</span>`;
       }else if(st === "skip"){
-        const sk = r.issued.skip;
+        const sk = nbCheckSkip_(r);
         seikyuHtml = `<span style="color:#666">確認済み<br>${esc(sk.reason || "")}${sk.note ? "<br>" + esc(sk.note) : ""}<br>${nbFmt(sk.at)}</span>`;
       }else{
-        const made = r.unit === "現場ごと"
-          ? r.sites.map(s => s.issued.seikyu ? `<div style="color:var(--green)">作成 ${nbFmt(s.issued.seikyu.at)}</div>` : `<div style="color:#e65100">未作成</div>`).join("")
-          : (r.issued.seikyu ? `<div style="color:var(--green)">作成 ${nbFmt(r.issued.seikyu.at)}</div>` : `<div style="color:#e65100">未作成</div>`);
-        const stat = st === "sent" ? `<div style="color:var(--green);font-weight:800">送付済み ${nbFmt(r.issued.sent.at)}</div>`
+        const mk = nbCheckMade_(r);
+        const made = mk ? `<div style="color:var(--green)">作成 ${nbFmt(mk.at)}</div>` : `<div style="color:#e65100">未作成</div>`;
+        const stat = st === "sent" ? `<div style="color:var(--green);font-weight:800">送付済み ${nbFmt(nbCheckSent_(r).at)}</div>`
           : st === "hold" ? `<div style="color:#1565c0;font-weight:800">保留${r.carried ? "（繰越）" : ""} ${nbFmt(r.issued.hold.at)}${r.issued.hold.note ? "<br><span style='font-weight:400'>" + esc(r.issued.hold.note) + "</span>" : ""}</div>`
           : `<div style="color:#e65100;font-weight:800">未提出</div>`;
         seikyuHtml = made + stat;
@@ -8206,7 +8205,7 @@ function nbRenderCheck(){
       }else{
         ops = `<button ${BTN} style="font-size:11px;padding:4px 8px;background:var(--green);color:#fff;border-color:var(--green);" onclick="nbCheckSent(${idx})">✅ 送付済み</button>
           ${st === "hold" ? `<button ${BTN} onclick="nbCheckUnhold(${idx})">保留を解除</button>` : `<button ${BTN} onclick="nbCheckHold(${idx})">保留（繰越）</button>`}
-          <button ${BTN} onclick="nbCheckGo(${idx})">この取引先を集計</button>
+          <button ${BTN} onclick="nbCheckGo(${idx})">この現場を集計</button>
           <button ${BTN} onclick="nbCheckClearOpen(${idx})">確認して消す</button>
           <button ${BTN} onclick="nbCheckNoBill(${idx})">今後ずっと請求不要</button>
           <div id="nb-clr-${idx}" style="display:none;margin-top:6px;padding:6px;background:#fff;border:1.5px solid var(--border);border-radius:8px;">
@@ -8223,9 +8222,9 @@ function nbRenderCheck(){
       }
       h += `<tr style="background:${bg};">
         <td style="border:1px solid #ddd;padding:6px;font-weight:800;">${esc(r.client)}${r.master ? "" : ' <span style="color:#c62828;font-weight:400;">※マスタ未登録</span>'}</td>
+        <td style="border:1px solid #ddd;padding:6px;">${sitesHtml}</td>
         <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;text-align:center;">${esc(r.cutoffLabel)}</td>
         <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;">${r.carried ? r.range.start.slice(2) : r.range.start.slice(5)}〜${r.range.end.slice(5)}${r.carried ? `<div style="color:#1565c0;font-size:10px;">前の期間から繰越</div>` : ""}</td>
-        <td style="border:1px solid #ddd;padding:6px;">${sitesHtml}</td>
         <td style="border:1px solid #ddd;padding:6px;text-align:center;">${nouhinHtml}</td>
         <td style="border:1px solid #ddd;padding:6px;text-align:center;white-space:nowrap;">${seikyuHtml}</td>
         <td style="border:1px solid #ddd;padding:6px;min-width:280px;line-height:2.2;">${ops}</td>
@@ -8267,7 +8266,10 @@ function nbCheckGo(i){
     const hit = [...sel.options].find(o => cand.includes(o.value));
     if(hit){
       sel.value = hit.value;
-      updateSites(); updateMonths(); renderTable();
+      updateSites(); updateMonths();
+      const ss = document.getElementById("sel-site");
+      if(ss && r.site){ const so = [...ss.options].find(o => o.value === r.site); if(so){ ss.value = so.value; ss.dispatchEvent(new Event("change")); } }
+      renderTable();
       document.getElementById("step2-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -8277,18 +8279,17 @@ function nbCheckGo(i){
 function nbCheckManual(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  if(!confirm(`${r.client}（${r.range.start}〜${r.range.end}）を請求済みにします。\nよろしいですか？`)) return;
-  if(r.unit === "現場ごと") r.sites.forEach(s => nbMark(r.client, s.site, r.range, "seikyu", { manual: true }));
-  else nbMark(r.client, null, r.range, "seikyu", { manual: true });
+  if(!confirm(`${r.client}／${r.site}（${r.range.start}〜${r.range.end}）を請求済みにします。\nよろしいですか？`)) return;
+  nbMark(r.client, r.site, r.range, "seikyu", { manual: true });
   nbRenderCheck();
   showToast("✅ 請求済みにしました");
 }
 function nbCheckSkip(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const note = prompt(`${r.client} をこの期間の請求対象外にします。理由があれば書いてください（空欄でも可）`, "");
+  const note = prompt(`${r.client}／${r.site} をこの期間の請求対象外にします。理由があれば書いてください（空欄でも可）`, "");
   if(note === null) return;
-  nbMark(r.client, null, r.range, "skip", { note: String(note || "").trim() });
+  nbMark(r.client, r.site, r.range, "skip", { note: String(note || "").trim() });
   nbRenderCheck();
   showToast("対象外にしました");
 }
@@ -8301,7 +8302,7 @@ function nbCheckClearDo(i){
   if(!r) return;
   const reason = document.getElementById(`nb-clr-r-${i}`)?.value || "その他";
   const note   = (document.getElementById(`nb-clr-m-${i}`)?.value || "").trim();
-  nbMark(r.client, null, r.range, "skip", { reason, note });
+  nbMark(r.client, r.site, r.range, "skip", { reason, note });
   nbRenderCheck();
   showToast("✅ この期間の知らせを消しました");
 }
@@ -8327,9 +8328,9 @@ function nbCheckNeedBill(i){
 function nbCheckSent(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const made = r.unit === "現場ごと" ? r.sites.every(s => s.issued.seikyu) : !!r.issued.seikyu;
-  if(!made && !confirm(`${r.client}（${r.range.start}〜${r.range.end}）は、このアプリで請求書を作った記録がありません。\n送付済みにしてよいですか？`)) return;
-  const k = nbKey(r.client, null, r.range);
+  const made = !!nbCheckMade_(r);
+  if(!made && !confirm(`${r.client}／${r.site}（${r.range.start}〜${r.range.end}）は、このアプリで請求書を作った記録がありません。\n送付済みにしてよいですか？`)) return;
+  const k = nbKey(r.client, r.site, r.range);
   const cur = nbIssued[k] || {};
   delete cur.hold;
   cur.sent = { at: new Date().toISOString(), by: (typeof tkEditor === "function" && tkEditor()) || "" };
@@ -8340,17 +8341,16 @@ function nbCheckSent(i){
 function nbCheckUnsent(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const k = nbKey(r.client, null, r.range);
-  if(nbIssued[k]){ delete nbIssued[k].sent; nbIssuedSave(k); }
+  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].sent){ delete nbIssued[k].sent; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 /* 保留（繰越）。送付済みにするまで翌月以降も出続ける */
 function nbCheckHold(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const note = prompt(`${r.client}（${r.range.start}〜${r.range.end}）を保留（繰越）にします。送付済みにするまで翌月以降も出続けます。\nメモがあれば書いてください（空欄でも可）`, "");
+  const note = prompt(`${r.client}／${r.site}（${r.range.start}〜${r.range.end}）を保留（繰越）にします。送付済みにするまで翌月以降も出続けます。\nメモがあれば書いてください（空欄でも可）`, "");
   if(note === null) return;
-  const k = nbKey(r.client, null, r.range);
+  const k = nbKey(r.client, r.site, r.range);
   const cur = nbIssued[k] || {};
   cur.hold = { at: new Date().toISOString(), note: String(note || "").trim() };
   nbIssued[k] = cur; nbIssuedSave(k);
@@ -8360,15 +8360,13 @@ function nbCheckHold(i){
 function nbCheckUnhold(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const k = nbKey(r.client, null, r.range);
-  if(nbIssued[k]){ delete nbIssued[k].hold; nbIssuedSave(k); }
+  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].hold){ delete nbIssued[k].hold; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 function nbCheckUnskip(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  const k = nbKey(r.client, null, r.range);
-  if(nbIssued[k]) { delete nbIssued[k].skip; nbIssuedSave(k); }
+  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].skip){ delete nbIssued[k].skip; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 function nbPrintCheck(){
