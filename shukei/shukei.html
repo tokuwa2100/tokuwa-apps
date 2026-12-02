@@ -446,6 +446,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-to { flex: 1; font-size: 10pt; }
 .dc-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .dc-code { font-size: 9pt; margin-top: 1mm; }
+.dc-pname { font-size: 12pt; font-weight: 700; margin-top: 1mm; }
+.dc-toedit { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
+.dc-toedit input.dc-cname { width: 70mm; text-decoration: none; }
+.dc-toedit input.dc-pname { width: 70mm; }
 .dc-from { margin-left: auto; width: auto; max-width: 90mm; font-size: 9pt; line-height: 1.5; text-align: left; }
 .dc-from b { font-size: 11pt; }
 .dc-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
@@ -968,7 +972,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.4";
+const APP_VERSION   = "1.27.5";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9586,6 +9590,7 @@ async function dcBuild(kind){
     : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }]);
   const no = nbNoOf(nbGet(c["得意先名"], kind === "seikyu" && unit !== "現場ごと" ? null : site, range)[kind === "uchiwake" ? "nouhin" : kind], activeType);
   const d = { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
+    toName: c["得意先名"], toPerson: "",   // 宛名の会社名と担当者（担当者は必要なときだけ画面で入れる）
     unit, range, month, rows, sums, mc, jisha, no: kind === "uchiwake" ? "" : no,
     date: kind === "seikyu" ? new Date(range.end + "T00:00:00") : nbToday(),
     title: `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
@@ -9642,7 +9647,10 @@ function dcSheetHtml(d, edit){
       <div class="dc-to">
         ${f("郵便番号") ? "〒" + esc(f("郵便番号")) + "<br>" : ""}${esc([f("住所1"), f("住所2")].filter(Boolean).join("　"))}<br>
         ${f("TEL") ? "Tel : " + esc(f("TEL")) + (f("FAX") ? "　Fax : " + esc(f("FAX")) : "") + "<br>" : ""}
-        <span class="dc-cname">${esc(d.client)}</span>　${esc(keisho)}
+        ${edit
+          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)">　${esc(keisho)}</div>
+             <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
+          : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
         ${f("お客様コード") ? `<div class="dc-code">お客様コードNo. ${esc(f("お客様コード"))}</div>` : ""}
       </div>
       <div class="dc-from">
@@ -9689,6 +9697,11 @@ function dcTidy(el){
   if(el.value.trim() === "") return;
   const n = dcNum(el.value);
   if(n != null) el.value = String(n);
+}
+function dcHead(el){
+  if(!dcDoc) return;
+  dcDoc[el.dataset.h] = el.value;
+  dcDirty = true;
 }
 function dcEdit(el){
   const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
@@ -9768,7 +9781,8 @@ function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden")
 /* 共有に保存できる形（取引先マスタや自社情報は開くときに読み直す） */
 function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
-    rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title });
+    rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
+    toName: d.toName, toPerson: d.toPerson });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
@@ -9777,6 +9791,8 @@ async function dcUnpack(json){
   const jisha = await dcJisha();
   if(!jisha) throw new Error("雛形が読み込まれていません");
   o.c = c; o.jisha = jisha; o.date = new Date(o.date);
+  if(o.toName == null) o.toName = o.client;
+  if(o.toPerson == null) o.toPerson = "";
   return o;
 }
 /* 途中でも保存（印刷はしない）。№はまだ付けない */
