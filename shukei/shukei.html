@@ -976,7 +976,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.29.3";
+const APP_VERSION   = "1.29.4";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -2565,7 +2565,7 @@ function renderJoyouTable(records, site, month, range, statsGrid, tableArea) {
   let totalOT=0;
   records.forEach(r=>{
     (r.workers||[]).forEach(w=>{
-      const ninku=joyouNinku(r,w).total;
+      const ninku=joyouNinku(r,w).base;   // 集計表は実質の人工（0.25刻み）。上乗せは納品書・請求書・内訳書で
       ninkuByKey[r.date]=Math.round(((ninkuByKey[r.date]||0)+ninku)*100)/100;
       totalNinku=Math.round((totalNinku+ninku)*100)/100;
       // 残業
@@ -3413,7 +3413,7 @@ async function downloadExcelJoyou() {
   let totalOTEx=0;
   records.forEach(r=>{
     (r.workers||[]).forEach(w=>{
-      const ninku=joyouNinku(r,w).total;
+      const ninku=joyouNinku(r,w).base;   // 集計表は実質の人工（0.25刻み）。上乗せは納品書・請求書・内訳書で
       ninkuByKey[r.date]=Math.round(((ninkuByKey[r.date]||0)+ninku)*100)/100;
       totalNinku=Math.round((totalNinku+ninku)*100)/100;
       (w.overtime||[]).forEach(ot=>{
@@ -3563,7 +3563,7 @@ async function downloadExcelJoyou() {
     const rowClr=dayBgD(dt,WHITE);
     (r.workers||[]).forEach(wk=>{
       ws2.getRow(dataRow).height=18;
-      const ninku=joyouNinku(r,wk).total;
+      const ninku=joyouNinku(r,wk).base;   // 集計表は実質の人工
       const otH=(wk.overtime||[]).reduce((s,o)=>s+o.hours,0)||null;
       [`${dt.m}/${dt.d}`,WD[dt.wd],wk.name,wk.start,wk.end,wk.hours,ninku,otH].forEach((v,i)=>{
         const c=ws2.getCell(dataRow,i+1);
@@ -8942,7 +8942,7 @@ function jyRenderDays(box){
   if(!recs.length){ box.innerHTML = ""; return; }
   let h = `<details id="uc-days-det" ${box.dataset.open === "1" ? "open" : ""} ontoggle="document.getElementById('uc-days').dataset.open=this.open?'1':''">
     <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--primary);">👷 人工の確認（1日未満の上乗せを決める）　<span style="font-weight:400;color:var(--text2);">合計 ${Math.round(total * 100) / 100}人工・上乗せ ${nBump}件</span></summary>
-    <div class="hint" style="margin:6px 0;">人工は2時間ごとに0.25で数えます（2時間まで0.25、4時間まで0.5、6時間まで0.75、8時間まで1.0）。1日未満の人には、最初から0.25人工の上乗せが入っています。上乗せしない場合は外してください。ここで決めた内容が、集計表・納品書・請求書・内訳書に共通で入ります。</div>`;
+    <div class="hint" style="margin:6px 0;">人工は2時間ごとに0.25で数えます（2時間まで0.25、4時間まで0.5、6時間まで0.75、8時間まで1.0）。集計表には実質の人工だけを載せます。1日未満の人には、納品書・請求書・内訳書に出すときに0.25人工の上乗せが入ります（最初から入っています）。同じ現場でほかの作業があるなど、上乗せしない場合はここで外してください。</div>`;
   if(!rows.length) h += `<div class="hint">この期間に、1日未満の作業はありません。</div>`;
   else{
     h += `<div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;"><tr><th>日付</th><th>作業員</th><th>時間</th><th>人工</th><th>上乗せ</th><th>計上する人工</th></tr>`;
