@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.24.1";
+const APP_VERSION   = "1.24.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7547,10 +7547,14 @@ async function nbMakeNouhin(){
       else if(ln.price != null) ws.getCell(`F${r}`).value = ln.price;   // アプリの単価マスタを優先。なければExcelの品目マスタ
     }
   });
-  if(pages > 1 || lines.length > N.PER1){
-    // 行を足したとき・ページが分かれたときは、合計の式の範囲を作り直す
+  // 合計金額は右下の枠（太字の大きい欄）に入れる。
+  // 消費税を表示するときだけ、左の枠が「小計」・真ん中が「消費税」になる
+  {
     const all = segs(0, lines.length, "H");
-    ws.getCell(`C${totalRow}`).value = { formula: `IF((${all})=0,"",${all})` };
+    ws.getCell(`B${totalRow}`).value = { formula: `IF(自社_納品税="表示する","小計","")` };
+    ws.getCell(`C${totalRow}`).value = { formula: `IF(自社_納品税="表示する",IF((${all})=0,"",${all}),"")` };
+    ws.getCell(`H${totalRow}`).value = "合計";
+    ws.getCell(`I${totalRow}`).value = { formula: `IF((${all})=0,"",(${all})+N(F${totalRow}))` };
   }
   if(pages > 1){
     ws.pageSetup.printArea = `A1:J${pageEnds[pageEnds.length - 1]}`;
@@ -7576,7 +7580,7 @@ async function nbMakeNouhin(){
   // 単価・金額・合計の欄は、マイナスをマイナス記号で出す
   tops.forEach(r => { nbMinusFmt(ws, `F${r}`); nbMinusFmt(ws, `G${r}`); });
   for(let k = lines.length; k < N.PER1; k++){ nbMinusFmt(ws, `F${N.FIRST + 2 * k}`); nbMinusFmt(ws, `G${N.FIRST + 2 * k}`); }
-  nbMinusFmt(ws, `C${totalRow}`);
+  [`C${totalRow}`, `F${totalRow}`, `I${totalRow}`].forEach(a => nbMinusFmt(ws, a));
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     for(let k = lines.length; k < N.PER1; k++) ucSetRes(ws, `G${N.FIRST + 2 * k}`, null);
@@ -7596,12 +7600,13 @@ async function nbMakeNouhin(){
       ucSetRes(ws, `G${r}`, v);
     });
     const tot = cs ? ((isCore || isJoyou) ? cs.total : cs.sub) : null;
-    ucSetRes(ws, `C${totalRow}`, tot);
     let showTax = false, taxRate = 0.1, round = "切り捨て";
     try{ const js = wb.getWorksheet("自社情報"); showTax = String(js.getCell("B15").value || "") === "表示する"; taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
     const tax = (showTax && tot) ? (round === "四捨五入" ? Math.round(tot * taxRate) : (round === "切り上げ" ? Math.ceil(tot * taxRate - 1e-9) : Math.floor(tot * taxRate + 1e-9))) : null;
+    ucSetRes(ws, `B${totalRow}`, showTax ? "小計" : "");
+    ucSetRes(ws, `C${totalRow}`, showTax ? tot : "");
     ucSetRes(ws, `F${totalRow}`, tax);
-    ucSetRes(ws, `I${totalRow}`, (showTax && tot) ? tot + tax : null);
+    ucSetRes(ws, `I${totalRow}`, tot == null ? "" : tot + (tax || 0));
     // 右下の注記：消費税を表示しない納品書には、必ず「消費税は別途申し受けます。」を入れる
     if(!showTax){
       let note = "";
