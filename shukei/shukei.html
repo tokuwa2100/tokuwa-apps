@@ -976,7 +976,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.29.2";
+const APP_VERSION   = "1.29.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9770,6 +9770,14 @@ function dcEdit(el){
   else r[k] = el.value;
   if(k === "name" && dcDoc.kind !== "uchiwake") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
   dcDirty = true; dcSavedNote("");
+  // 見出しの行（現場名・施工日・断り書き）の文字を消したら、ふつうの明細の行に戻す（数量・単価が打てるように）
+  if(r.kind === "head" && k === "name" && el.value.trim() === "" && !String(r.spec || "").trim()){
+    delete r.kind; r.spec = ""; r.unit = ""; r.qty = null; r.price = null; r.memo = "";
+    dcRefresh();
+    const again = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="name"]`);
+    if(again) again.focus();
+    return;
+  }
   dcUpdate();
 }
 /* 合計欄の金額を手で直す。空にすると「請求しない」＝空欄のまま（自動計算には戻らない）。戻したいときは「自動」ボタン */
