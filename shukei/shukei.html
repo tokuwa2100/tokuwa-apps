@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.6";
+const APP_VERSION   = "1.20.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7140,8 +7140,106 @@ function nbSyncMasterInto(wb){
     });
   }
 }
-function nbSaveWb(wb, filename){
-  return wb.xlsx.writeBuffer().then(buf => {
+/* ---------- 角丸の枠（図形）を入れ直す ----------
+   ExcelJS は読み書きのときに図形（角丸の枠・検印欄の線）を落としてしまうので、
+   書き出したあとのファイルに、元のひな形と同じ図形を差し込む。 */
+const NB_SHAPE_FRAME = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>__TOP__</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>9</xdr:col><xdr:colOff>492840</xdr:colOff><xdr:row>__BOT__</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"__ID__\" name=\"角丸枠 __ID__\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"6688080\" cy=\"6724440\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 1690\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
+const NB_SHAPE_STAMP = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>6</xdr:col><xdr:colOff>366840</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>9</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272520</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"601\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5194800\" y=\"3152880\"/><a:ext cx=\"1473480\" cy=\"548640\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>479880</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>7</xdr:col><xdr:colOff>479880</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272880</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"602\" name=\"角丸枠 503\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5681160\" y=\"3152880\"/><a:ext cx=\"0\" cy=\"549000\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>473040</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>272880</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"603\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6174720\" y=\"3152880\"/><a:ext cx=\"0\" cy=\"549000\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
+const NB_SHAPE_SEIKYU = "<xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>323280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"701\" name=\"角丸枠 501\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"3607920\" y=\"76320\"/><a:ext cx=\"2058480\" cy=\"323280\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25961\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>11</xdr:col><xdr:colOff>389520</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>495720</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107280</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"702\" name=\"角丸枠 502\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5274000\" y=\"2485800\"/><a:ext cx=\"1473120\" cy=\"536040\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 10344\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>12</xdr:col><xdr:colOff>115920</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>12</xdr:col><xdr:colOff>115920</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107640</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"703\" name=\"角丸枠 503\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5782680\" y=\"2485800\"/><a:ext cx=\"0\" cy=\"536400\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>114120</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>5760</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>107640</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"704\" name=\"角丸枠 504\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"6257160\" y=\"2485800\"/><a:ext cx=\"0\" cy=\"536400\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>781920</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"705\" name=\"角丸枠 505\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3200400\"/><a:ext cx=\"5666400\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"706\" name=\"角丸枠 506\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"171000\"/></a:xfrm><a:prstGeom prst=\"round2SameRect\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 42857\"/><a:gd name=\"adj2\" fmla=\"val 0\"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"e6e6e6\"/></a:solidFill><a:ln w=\"0\"><a:noFill/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style><xdr:txBody><a:bodyPr wrap=\"none\" vertOverflow=\"clip\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\"><a:noAutofit/></a:bodyPr><a:p><a:pPr algn=\"ctr\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc></a:pPr><a:r><a:rPr b=\"0\" lang=\"ja-JP\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"游ゴシック\"/><a:ea typeface=\"游ゴシック\"/></a:rPr><a:t>今回御請求額</a:t></a:r><a:endParaRPr b=\"0\" lang=\"en-US\" sz=\"950\" spc=\"-1\" strike=\"noStrike\"><a:latin typeface=\"Times New Roman\"/></a:endParaRPr></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>342720</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"707\" name=\"角丸枠 507\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"5807880\" y=\"3200400\"/><a:ext cx=\"979200\" cy=\"514080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 14634\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor><xdr:twoCellAnchor editAs=\"twoCell\"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>535680</xdr:colOff><xdr:row>60</xdr:row><xdr:rowOff>171000</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"708\" name=\"角丸枠 508\"></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"3800520\"/><a:ext cx=\"6787080\" cy=\"7048080\"/></a:xfrm><a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 1351\"/></a:avLst></a:prstGeom><a:noFill/><a:ln w=\"7620\"><a:solidFill><a:srgbClr val=\"4d4d4d\"/></a:solidFill><a:round/></a:ln></xdr:spPr><xdr:style><a:lnRef idx=\"0\"/><a:fillRef idx=\"0\"/><a:effectRef idx=\"0\"/><a:fontRef idx=\"minor\"/></xdr:style></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>";
+/* frames = [{ top, bottom, botPt }]（Excelの行番号。botPt は一番下の行の高さpt）
+   枠の線がページの境目ちょうどに乗ると隣のページにも線が出るので、続きページの上端と下端は1ptだけ内側に入れる */
+function nbFrameXml(frames){
+  return frames.map((f, i) => {
+    const botOff = Math.round(((f.botPt || 15) - 1) * 12700);
+    let x = NB_SHAPE_FRAME.replace(/__ID__/g, 501 + i);
+    x = x.replace("<xdr:row>__TOP__</xdr:row><xdr:rowOff>0</xdr:rowOff>", `<xdr:row>${f.top - 1}</xdr:row><xdr:rowOff>${i === 0 ? 0 : 12700}</xdr:rowOff>`);
+    x = x.replace("<xdr:row>__BOT__</xdr:row><xdr:rowOff>0</xdr:rowOff>", `<xdr:row>${f.bottom - 1}</xdr:row><xdr:rowOff>${botOff}</xdr:rowOff>`);
+    return x;
+  }).join("");
+}
+/* zip を扱う部品（jszip.min.js）は、必要になったときに同じ場所から読み込む */
+let nbZipLoading = null;
+function nbLoadZip(){
+  if(typeof JSZip !== "undefined") return Promise.resolve(true);
+  if(!nbZipLoading){
+    nbZipLoading = new Promise(res => {
+      const sc = document.createElement("script");
+      sc.src = "jszip.min.js?v=3.10.1";
+      sc.onload = () => res(true);
+      sc.onerror = () => { nbZipLoading = null; res(false); };
+      document.head.appendChild(sc);
+    });
+  }
+  return nbZipLoading;
+}
+async function nbInjectShapes(buf, opt){
+  if(!(await nbLoadZip()) || typeof JSZip === "undefined") return buf;
+  const zip = await JSZip.loadAsync(buf);
+  const read = async p => { const f = zip.file(p); return f ? await f.async("string") : null; };
+  const wbXml = await read("xl/workbook.xml"), wbRels = await read("xl/_rels/workbook.xml.rels");
+  if(!wbXml || !wbRels) return buf;
+  const drawingOf = async name => {
+    const m = new RegExp('<sheet\\b[^>]*\\bname="' + name + '"[^>]*>').exec(wbXml);
+    if(!m) return null;
+    const rid = /r:id="([^"]+)"/.exec(m[0]);
+    if(!rid) return null;
+    const rel = wbRels.split("<Relationship ").find(x => x.indexOf('Id="' + rid[1] + '"') >= 0);
+    const tg = rel && /Target="([^"]+)"/.exec(rel);
+    if(!tg) return null;
+    const sheetPath = "xl/" + tg[1].replace(/^\/?xl\//, "").replace(/^\//, "");
+    const relPath = sheetPath.replace(/worksheets\/([^/]+)$/, "worksheets/_rels/$1.rels");
+    const sRels = await read(relPath);
+    if(!sRels) return null;
+    const dr = sRels.split("<Relationship ").find(x => /relationships\/drawing"/.test(x));
+    const dt = dr && /Target="([^"]+)"/.exec(dr);
+    return dt ? "xl/" + dt[1].replace(/^\.\.\//, "").replace(/^\/?xl\//, "") : null;
+  };
+  const add = async (name, xml) => {
+    const p = await drawingOf(name);
+    if(!p) return;
+    const cur = await read(p);
+    if(!cur || cur.indexOf("角丸枠") >= 0 || cur.indexOf("</xdr:wsDr>") < 0) return;   // すでに図形があるひな形はそのまま
+    zip.file(p, cur.replace("</xdr:wsDr>", xml + "</xdr:wsDr>"));
+  };
+  await add("納品書", nbFrameXml((opt && opt.frames) || [{ top: 19, bottom: 51, botPt: 24.75 }]) + NB_SHAPE_STAMP);
+  await add("請求書", NB_SHAPE_SEIKYU);
+  return await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+}
+/* 太く見える書体（Noto Sans CJK SC）を、数量などと同じ 游ゴシック にそろえる */
+function nbFixFonts(wb){
+  ["納品書", "請求書"].forEach(n => {
+    const ws = wb.getWorksheet(n);
+    if(!ws) return;
+    ws.eachRow({ includeEmpty: true }, row => row.eachCell({ includeEmpty: true }, c => {
+      const f = c.font;
+      if(f && f.name && /Noto Sans CJK/i.test(f.name)){
+        const st = JSON.parse(JSON.stringify(c.style || {}));
+        st.font = Object.assign({}, st.font, { name: "游ゴシック", bold: false });
+        delete st.font.charset; delete st.font.family;
+        c.style = st;
+      }
+    }));
+  });
+}
+/* 印刷設定：元のひな形どおり「A4縦1ページに合わせる・左右中央」に戻す（納品書が複数ページのときは呼び出し側で設定済み） */
+function nbFixPrint(wb, opt){
+  const multi = !!(opt && opt.frames && opt.frames.length > 1);
+  ["納品書", "請求書"].forEach(n => {
+    const ws = wb.getWorksheet(n);
+    if(!ws || (n === "納品書" && multi)) return;
+    ws.pageSetup.fitToPage = true; ws.pageSetup.fitToWidth = 1; ws.pageSetup.fitToHeight = 1;
+    ws.pageSetup.horizontalCentered = true;
+  });
+}
+async function nbWbBuffer(wb, opt){
+  try{ nbFixFonts(wb); }catch(e){ console.error(e); }
+  try{ nbFixPrint(wb, opt); }catch(e){ console.error(e); }
+  let buf = await wb.xlsx.writeBuffer();
+  try{ buf = await nbInjectShapes(buf, opt || {}); }catch(e){ console.error(e); }
+  return buf;
+}
+function nbSaveWb(wb, filename, opt){
+  return nbWbBuffer(wb, opt).then(buf => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = filename;
@@ -7230,6 +7328,11 @@ async function nbMakeNouhin(){
     while(rest > 0){
       const n = Math.min(rest, N.PERN);
       nbCopyRows(ws, N.HEAD, 1, start);
+      // 続きページの見出しの上の罫線は消す（前のページの下端に線だけ残るため。外枠は角丸の図形で出す）
+      for(let cc = 1; cc <= N.COLS; cc++){
+        const hc = ws.getCell(start, cc), st = JSON.parse(JSON.stringify(hc.style || {}));
+        if(st.border && st.border.top){ delete st.border.top; hc.style = st; }
+      }
       for(let k = 0; k < n; k++){
         const t = start + 1 + 2 * k;
         nbCopyRows(ws, N.FIRST, 2, t);
@@ -7295,6 +7398,23 @@ async function nbMakeNouhin(){
     ws.pageSetup.printArea = `A1:J${pageEnds[pageEnds.length - 1]}`;
     for(let p = 0; p < pages - 1; p++) ws.getRow(pageEnds[p]).addPageBreak();
   }
+  // 印刷：1枚で終わるときは「1ページに合わせる」。続きページがあるときは改ページを活かすため縮小率（88%）で指定する
+  //（100%のままだと1ページ目がA4からはみ出す）
+  ws.pageSetup.horizontalCentered = true;
+  if(pages === 1){ ws.pageSetup.fitToPage = true; ws.pageSetup.fitToWidth = 1; ws.pageSetup.fitToHeight = 1; }
+  else{ ws.pageSetup.fitToPage = false; ws.pageSetup.scale = 88; }
+  // 角丸の外枠：1ページ目は見出し〜明細（1枚で終わるときは合計まで）、続きページは見出し〜最後の行
+  const frames = [];
+  if(pages === 1) frames.push({ top: N.HEAD, bottom: N.TOTAL + 1, botPt: 24.75 });
+  else{
+    frames.push({ top: N.HEAD, bottom: N.TOTAL - 1, botPt: 15 });
+    let st = N.END1 + 1;
+    for(let p = 1; p < pages; p++){
+      const last = p === pages - 1;
+      frames.push({ top: st, bottom: last ? pageEnds[p] - 1 : pageEnds[p], botPt: last ? 24.75 : 15 });
+      st = pageEnds[p] + 1;
+    }
+  }
   // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
   {
     for(let k = lines.length; k < N.PER1; k++) ucSetRes(ws, `G${N.FIRST + 2 * k}`, null);
@@ -7331,7 +7451,7 @@ async function nbMakeNouhin(){
   }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
-  await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`);
+  await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`, { frames });
   nbMark(c["得意先名"], site, range, "nouhin", {});
   try{ nbRenderCheck(); }catch(e){}
   showToast(`📄 納品書を出しました（明細${lines.length - 1}行・${pages}ページ）`);
@@ -8225,7 +8345,7 @@ function ucLines(records){
     if(d.min){
       const md = d.minDef, a = d.date.split("-").map(Number);
       const sizes = [...d.rows.values()].sort((x, y) => x.phi - y.phi).map(r => `φ${r.phi}×${r.qty}`).join("・");
-      minLines.push({ kind: "min", date: d.date, name: "コア穿孔　最低料金", spec: sizes, unit: "本", qty: d.qty,
+      minLines.push({ kind: "min", date: d.date, name: "コア穿孔", spec: sizes, unit: "本", qty: d.qty,
         price: md.core / d.qty, minCore: md.core, minKeihi: md.keihi, minFukuri: md.fukuri, minAdj: md.adj });
       return;                       // 最低料金の日は、養生費も込み
     }
