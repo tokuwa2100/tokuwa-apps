@@ -476,7 +476,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 @media print {
   #dc-overlay { display: none !important; }
   #cf-print.pr-denpyo { background: #fff !important; }
-  #cf-print.pr-denpyo .dc-sheet { width: auto; min-height: 0; margin: 0; padding: 0; }
+  /* 右端の線が用紙の印刷範囲ぎりぎりで細く出ないよう、少し内側に寄せる */
+  #cf-print.pr-denpyo .dc-sheet { width: auto; min-height: 0; margin: 0 1.5mm 0 0; padding: 0; }
+  #cf-print.pr-denpyo .dc-tbl { border: 1.2px solid #000; }
+  #cf-print.pr-denpyo .dc-tbl th, #cf-print.pr-denpyo .dc-tbl td { border: 1px solid #000; }
+  #cf-print.pr-denpyo .dc-tbl td:last-child, #cf-print.pr-denpyo .dc-tbl th:last-child { border-right: 1.2px solid #000; }
   #cf-print.pr-denpyo .dc-tbl tr { break-inside: avoid; page-break-inside: avoid; }
   #cf-print.pr-denpyo .dc-tbl th { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
@@ -978,7 +982,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.30.2";
+const APP_VERSION   = "1.30.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
