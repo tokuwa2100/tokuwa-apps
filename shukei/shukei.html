@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.5";
+const APP_VERSION   = "1.19.6";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8225,7 +8225,7 @@ function ucLines(records){
     if(d.min){
       const md = d.minDef, a = d.date.split("-").map(Number);
       const sizes = [...d.rows.values()].sort((x, y) => x.phi - y.phi).map(r => `φ${r.phi}×${r.qty}`).join("・");
-      minLines.push({ kind: "min", date: d.date, name: "コア穿孔　最低料金", spec: `${a[1]}/${a[2]}　${sizes}`, unit: "本", qty: d.qty,
+      minLines.push({ kind: "min", date: d.date, name: "コア穿孔　最低料金", spec: sizes, unit: "本", qty: d.qty,
         price: md.core / d.qty, minCore: md.core, minKeihi: md.keihi, minFukuri: md.fukuri, minAdj: md.adj });
       return;                       // 最低料金の日は、養生費も込み
     }
