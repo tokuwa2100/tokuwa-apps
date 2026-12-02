@@ -462,6 +462,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-tbl td.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dc-tbl tr.dc-h td { border-left: 1px solid #000; }
 .dc-tbl tr.dc-s td { background: #fafafa; }
+.dc-auto { font-size: 8pt; padding: 0 4px; border: 1px solid #9aa; border-radius: 4px; background: #fff; cursor: pointer; color: #1565c0; }
 .dc-in { width: 100%; border: none; border-bottom: 1px dashed #9aa; background: #fffbe6; font: inherit; color: inherit; padding: 0; box-sizing: border-box; min-width: 0; }
 .dc-in.n { text-align: right; } .dc-in.u, .dc-in.dd, .dc-in.dn { text-align: center; }
 .dc-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3mm; gap: 6mm; }
@@ -963,7 +964,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。諸経費などを請求しないときは、その金額を消して空欄にすれば空欄のまま出ます（「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -975,7 +976,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.29.0";
+const APP_VERSION   = "1.29.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9739,7 +9740,7 @@ function dcSheetHtml(d, edit){
       + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
       + `<td class="r">1</td><td class="c">式</td>`
       + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
-      + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td></td></tr>`;
+      + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`;
   });
   h += `</table>
     <div class="dc-foot">
@@ -9769,11 +9770,11 @@ function dcEdit(el){
   dcDirty = true; dcSavedNote("");
   dcUpdate();
 }
+/* 合計欄の金額を手で直す。空にすると「請求しない」＝空欄のまま（自動計算には戻らない）。戻したいときは「自動」ボタン */
 function dcEditSum(el){
   const s = dcDoc.sums[Number(el.dataset.s)];
-  s.dirty = el.value.trim() !== "";
+  s.dirty = true;
   s.amt = el.value.trim() === "" ? null : dcNum(el.value);
-  if(!s.dirty && s.key === "han") s.amt = null;
   dcDirty = true; dcSavedNote("");
   dcUpdate();
 }
@@ -9787,6 +9788,8 @@ function dcUpdate(){
     const td = box.querySelector(`[data-samt="${k}"]`); if(td) td.textContent = dcYen(s.amt);
     const inp = box.querySelector(`input[data-s="${k}"]`);
     if(inp && document.activeElement !== inp) inp.value = s.amt == null ? "" : s.amt;
+    const nx = td && td.nextElementSibling;
+    if(nx) nx.innerHTML = (s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : "";
   });
   const j = dcDoc;
   const tv = box.querySelector(".dc-tv"); if(tv) tv.textContent = dcYen(j.showTax && j.total != null ? j.total + (j.tax || 0) : j.total);
@@ -9794,6 +9797,13 @@ function dcUpdate(){
   const tx = box.querySelector(".dc-tx"); if(tx) tx.textContent = dcYen(j.tax);
   const w = document.getElementById("dc-warn");
   if(w) w.textContent = j.missing ? `単価が入っていない行が ${j.missing} 行あります。` : "";
+}
+function dcSumAuto(k){
+  const s = dcDoc.sums[k];
+  s.dirty = false;
+  if(s.key === "han") s.amt = null;
+  dcDirty = true; dcSavedNote("");
+  dcRefresh();
 }
 function dcRefresh(){
   dcCalc(dcDoc);
