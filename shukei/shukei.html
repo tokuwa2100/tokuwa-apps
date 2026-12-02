@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.24.2";
+const APP_VERSION   = "1.24.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7213,15 +7213,18 @@ async function nbInjectShapes(buf, opt){
   const read = async p => { const f = zip.file(p); return f ? await f.async("string") : null; };
   const wbXml = await read("xl/workbook.xml"), wbRels = await read("xl/_rels/workbook.xml.rels");
   if(!wbXml || !wbRels) return buf;
-  const drawingOf = async name => {
+  const sheetPathOf = name => {
     const m = new RegExp('<sheet\\b[^>]*\\bname="' + name + '"[^>]*>').exec(wbXml);
     if(!m) return null;
     const rid = /r:id="([^"]+)"/.exec(m[0]);
     if(!rid) return null;
     const rel = wbRels.split("<Relationship ").find(x => x.indexOf('Id="' + rid[1] + '"') >= 0);
     const tg = rel && /Target="([^"]+)"/.exec(rel);
-    if(!tg) return null;
-    const sheetPath = "xl/" + tg[1].replace(/^\/?xl\//, "").replace(/^\//, "");
+    return tg ? "xl/" + tg[1].replace(/^\/?xl\//, "").replace(/^\//, "") : null;
+  };
+  const drawingOf = async name => {
+    const sheetPath = sheetPathOf(name);
+    if(!sheetPath) return null;
     const relPath = sheetPath.replace(/worksheets\/([^/]+)$/, "worksheets/_rels/$1.rels");
     const sRels = await read(relPath);
     if(!sRels) return null;
@@ -7253,6 +7256,28 @@ async function nbInjectShapes(buf, opt){
     for(const n of sheetFiles){
       const x = await read(n);
       if(x && x.indexOf('max="16838"') >= 0) zip.file(n, x.split('max="16838"').join('max="16383"'));
+    }
+  }catch(e){ console.error(e); }
+  // ファイルを開いたときに、その帳票のシートが最初に出るようにする
+  //（指定しないと「納品書」のシートが開き、請求書のファイルなのに納品書が見える）
+  try{
+    const act = opt && opt.activeSheet;
+    const names = (wbXml.match(/<sheet\b[^>]*>/g) || []).map(t => (/name="([^"]*)"/.exec(t) || [])[1]);
+    const idx = act ? names.indexOf(act) : -1;
+    if(idx >= 0){
+      const wbNow = (await read("xl/workbook.xml")) || fixedWb;
+      const wbAct = wbNow.replace(/<workbookView\b[^>]*\/>/, t =>
+        t.replace(/\s*activeTab="\d+"/, "").replace(/\s*\/>$/, ` activeTab="${idx}"/>`));
+      zip.file("xl/workbook.xml", wbAct);
+      for(const nm of names){
+        const sp = sheetPathOf(nm);
+        if(!sp) continue;
+        const x = await read(sp);
+        if(!x) continue;
+        let y = x.replace(/(<sheetView\b[^>]*?)\s*tabSelected="[^"]*"/, "$1");
+        if(nm === act) y = y.replace(/<sheetView\b/, '<sheetView tabSelected="1"');
+        if(y !== x) zip.file(sp, y);
+      }
     }
   }catch(e){ console.error(e); }
   await add("納品書", nbFrameXml((opt && opt.frames) || [{ top: 19, bottom: 51, botPt: 24.75 }]) + NB_SHAPE_STAMP);
@@ -7618,7 +7643,7 @@ async function nbMakeNouhin(){
   }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
-  await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`, { frames });
+  await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`, { frames, activeSheet: "納品書" });
   nbMark(c["得意先名"], site, range, "nouhin", nbNoExtra(c["得意先名"], site, range, "nouhin", activeType, docNo));
   try{ nbRenderCheck(); }catch(e){}
   showToast(`📄 納品書を出しました（${docNo ? "№" + docNo + "・" : ""}明細${lines.length - NHEAD}行・${pages}ページ）`);
@@ -7734,7 +7759,7 @@ async function nbMakeSeikyu(){
     wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   }
   const tail = unit === "現場ごと" ? `_${site}` : "";
-  await nbSaveWb(wb, `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`);
+  await nbSaveWb(wb, `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`, { activeSheet: "請求書" });
   const mn = c["得意先名"];
   const skExtra = nbNoExtra(mn, unit === "現場ごと" ? site : null, range, "seikyu", activeType, skNo);
   if(unit === "現場ごと"){
