@@ -767,6 +767,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-green" onclick="printSheet()">🖨️ PDFで保存／印刷</button>
       <button class="btn btn-outline" onclick="downloadExcel()">⬇️ Excelファイル</button>
       <button class="btn btn-outline" id="nohinsho-btn" style="display:none;" onclick="downloadNohinsho()">📄 納品書</button>
+      <button class="btn btn-outline" id="uc-btn" style="display:none;" onclick="ucMake()">📋 内訳書Excel</button>
     </div>
     <div id="nb-out" class="hidden" style="margin-top:10px;border-top:1.5px dashed var(--border);padding-top:10px;">
       <div style="font-size:13px;font-weight:800;margin-bottom:6px;">雛形で出す</div>
@@ -875,7 +876,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.15.1";
+const APP_VERSION   = "1.16.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1705,6 +1706,8 @@ function renderTable() {
   step3.classList.remove("hidden");
   const nb = document.getElementById("nohinsho-btn");
   if(nb) nb.style.display = activeType === "core" ? "" : "none";
+  const ucb = document.getElementById("uc-btn");
+  if(ucb) ucb.style.display = activeType === "core" ? "" : "none";
   try{ if(typeof nbUpdateButtons === "function") nbUpdateButtons(); }catch(e){ console.error(e); }
 }
 
@@ -7925,6 +7928,186 @@ async function pdExcel(){
   };
   try{ pdSync(); }catch(e){}
 })();
+</script>
+
+<script>
+/* ===== 内訳書Excel（ひな形 uchiwake_template.xlsx に書き込む） v1.16.0 =====
+   集計表と同じ条件（お客様・現場・期間）のコア日報から、内訳書を1枚作る。
+   単価は空欄。単価を入れると金額・小計・諸経費・法定福利費・調整金額・合計が計算される。 */
+const UC_PAGES = [[4, 22], [27, 45], [50, 68], [73, 91]];   // 明細を書ける行（1ページ19行×4）
+const UC_TITLE_ROWS = [1, 24, 47, 70];
+const UC_PAGE_END = [23, 46, 69, 92];
+const UC_RATE_SHOKEIHI = 0.10;   // 諸経費＝小計×10%
+const UC_RATE_FUKURI   = 0.05;   // 法定福利費＝小計×5%
+const UC_ADJ_UNIT      = 100;    // 調整金額＝合計の100円未満を切り捨てる値引き
+
+/* 明細行を作る：コア（径→長さの小さい順）→水処理養生費→真空パッド→レントゲン→鉄筋探査→ハツリ */
+function ucLines(records){
+  const map = new Map();
+  let yojoQty = 0, rawTotal = 0;
+  records.forEach(r => {
+    aggregateCores(r).forEach(c => {
+      const q = Number(c.qty || 0);
+      if(!q) return;
+      const L = getL(c), phi = Number(c.diamNum || 0);
+      const opt = (L === "デッキ") ? "" : getOptionLabel(c);
+      const k = phi + "|" + L + "|" + opt;
+      if(!map.has(k)) map.set(k, { phi, L, opt, qty: 0 });
+      map.get(k).qty += q;
+    });
+    (r.workers || []).forEach(w => (w.cores || []).forEach(c => {
+      const q = Number(c.qty || 0);
+      rawTotal += q;
+      if(!coreNoYojo(c)) yojoQty += q;
+    }));
+  });
+  const ln = v => v === "デッキ" ? 1e9 : Number(v);
+  const cores = [...map.values()].sort((a, b) => a.phi - b.phi || ln(a.L) - ln(b.L) || a.opt.localeCompare(b.opt, "ja"));
+  const lines = cores.map(c => ({ kind: "core", name: `コア穿孔　φ${c.phi}`,
+    spec: (c.L === "デッキ" ? "デッキ" : `L=${c.L}`) + (c.opt ? `　${c.opt}` : ""), unit: "本", qty: c.qty }));
+  if(yojoQty > 0) lines.push({ name: "水処理養生費", spec: "", unit: "箇所", qty: yojoQty });
+  aggregateEquip(records).forEach(e => { if(e.key === "vac") lines.push({ name: "真空パッド", spec: "", unit: "台", qty: e.total }); });
+  const sv = {}; aggregateSurvey(records).forEach(s => { sv[s.key] = s; });
+  let hasSurvey = false;
+  if(sv.xray){
+    hasSurvey = true;
+    lines.push({ name: "レントゲン工", spec: "", unit: "日", qty: Object.keys(sv.xray.byDate).length });
+    lines.push({ name: "レントゲン　調査面", spec: "", unit: "箇所", qty: sv.xray.total });
+  }
+  if(sv.t300 || sv.t600){
+    hasSurvey = true;
+    const days = new Set();
+    [sv.t300, sv.t600].forEach(s => { if(s) Object.keys(s.byDate).forEach(d => days.add(d)); });
+    lines.push({ name: "鉄筋探査工", spec: "", unit: "日", qty: days.size });
+    if(sv.t300) lines.push({ name: "鉄筋探査　調査面", spec: "□300", unit: "箇所", qty: sv.t300.total });
+    if(sv.t600) lines.push({ name: "鉄筋探査　調査面", spec: "□600", unit: "箇所", qty: sv.t600.total });
+  }
+  try{
+    const h = aggregateHatsuri(records);
+    if(h.total > 0) lines.push({ name: "ハツリ作業", spec: "", unit: "時間", qty: Math.round(h.total * 10) / 10, dec: true });
+  }catch(e){}
+  return { lines, rawTotal, hasSurvey };
+}
+function ucPeriodLabel(range, month, cutoff){
+  if(cutoff === -1){
+    const f = s => { const a = s.split("-").map(Number); return `${a[0]}/${a[1]}/${a[2]}`; };
+    return `${f(range.start)}〜${f(range.end)}分`;
+  }
+  const [y, m] = month.split("-").map(Number);
+  return `${y}年${m}月分`;
+}
+/* 明細n行のあと1行空けて合計欄7行。合計欄がページをまたぐときは次のページの頭に送る */
+function ucLayout(n){
+  const slots = [];
+  UC_PAGES.forEach(([a, b], p) => { for(let r = a; r <= b; r++) slots.push({ row: r, page: p }); });
+  const PER = UC_PAGES[0][1] - UC_PAGES[0][0] + 1;
+  if(n > slots.length) return null;
+  let s = n + 1;
+  if(Math.floor(s / PER) !== Math.floor((s + 6) / PER)) s = (Math.floor(s / PER) + 1) * PER;
+  if(s + 6 >= slots.length) return null;
+  return { slots, sumStart: s, pages: slots[s + 6].page + 1 };
+}
+async function ucMake(){
+  const site   = document.getElementById("sel-site").value;
+  const client = document.getElementById("sel-client").value;
+  const month  = document.getElementById("sel-month").value;
+  if(!site || !month){ showToast("❌ 現場と期間を選んでください"); return; }
+  if(activeType !== "core"){ showToast("❌ 内訳書はコア日報の集計表から出します"); return; }
+  const cutoff = parseInt(document.getElementById("sel-cutoff").value);
+  const range  = getPeriodRange(month, cutoff);
+  const records = getRecordsInPeriod(site, month);
+  if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
+  const { lines, rawTotal, hasSurvey } = ucLines(records);
+  if(!lines.length){ showToast("❌ 出せる明細がありません"); return; }
+
+  // 検証：明細のコア本数＝集計表の小計（コア本数）
+  const coreSum = lines.filter(l => l.kind === "core").reduce((s, l) => s + l.qty, 0);
+  if(coreSum !== rawTotal){
+    alert(`内訳書を出せません。\n明細のコア本数（${coreSum}本）が、集計表の小計（${rawTotal}本）と合いません。`);
+    return;
+  }
+  const lay = ucLayout(lines.length);
+  if(!lay){
+    alert(`内訳書を出せません。\n明細が${lines.length}行あり、ひな形（4ページ・合計欄込みで最大68行）に入りきりません。\n期間や現場を分けて出してください。`);
+    return;
+  }
+  let buf;
+  try{
+    const res = await fetch("uchiwake_template.xlsx?v=" + encodeURIComponent(APP_VERSION), { cache: "no-store" });
+    if(!res.ok) throw new Error(res.status);
+    buf = await res.arrayBuffer();
+  }catch(e){
+    alert("内訳書のひな形（uchiwake_template.xlsx）を読み込めませんでした。通信の状態を確かめて、もう一度押してください。");
+    return;
+  }
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const ws = wb.worksheets[0];
+  const m = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
+  const clientName = m ? m["得意先名"] : client;
+  const title = `${site}　${hasSurvey ? "コア・探査工事" : "コア工事"}（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
+  for(let p = 0; p < lay.pages; p++) ws.getCell(UC_TITLE_ROWS[p], 1).value = title;
+
+  const QFMT = "#,##0;[RED]-#,##0";
+  const rowOf = i => lay.slots[i].row;
+  // ひな形のセルは書式を共有しているので、変えるセルだけ写しを作ってから変える
+  const restyle = (r, c, fn) => { const x = ws.getCell(r, c); const st = JSON.parse(JSON.stringify(x.style || {})); fn(st); x.style = st; };
+  lines.forEach((l, i) => {
+    const r = rowOf(i);
+    ws.getCell(r, 1).value = i + 1;
+    ws.getCell(r, 2).value = l.name;
+    ws.getCell(r, 3).value = l.spec || null;
+    ws.getCell(r, 4).value = l.unit;
+    ws.getCell(r, 5).value = l.qty;
+    restyle(r, 5, st => { st.numFmt = l.dec ? "#,##0.0;[RED]-#,##0.0" : QFMT; });
+    ws.getCell(r, 7).value = { formula: `IF(F${r}="","",E${r}*F${r})`, result: "" };
+  });
+  // 小計：ページごとの明細範囲をつなぐ
+  const parts = [];
+  for(let p = 0; p < UC_PAGES.length; p++){
+    const rows = lines.map((_, i) => lay.slots[i]).filter(s => s.page === p).map(s => s.row);
+    if(rows.length) parts.push(`SUM(G${rows[0]}:G${rows[rows.length - 1]})`);
+  }
+  const sumExpr = parts.join("+");
+  const R = k => rowOf(lay.sumStart + k);
+  const rSub = R(0), rKei = R(1), rHan = R(2), rFuk = R(3), rAdj = R(4), rTot = R(6);
+  const bold = (r, c) => restyle(r, c, st => { st.font = Object.assign({}, st.font, { bold: true }); });
+  const one = (r, name, fFormula) => {
+    ws.getCell(r, 2).value = name;
+    ws.getCell(r, 4).value = "一式";
+    if(fFormula) ws.getCell(r, 6).value = { formula: fFormula, result: "" };
+    ws.getCell(r, 7).value = { formula: `IF(F${r}="","",IF(E${r}="",F${r},E${r}*F${r}))`, result: "" };
+  };
+  ws.getCell(rSub, 2).value = "小　計";
+  ws.getCell(rSub, 7).value = { formula: `IF((${sumExpr})=0,"",${sumExpr})`, result: "" };
+  bold(rSub, 2); bold(rSub, 7);
+  one(rKei, "諸経費", `IF(G${rSub}="","",ROUNDDOWN(G${rSub}*${UC_RATE_SHOKEIHI},0))`);
+  ws.getCell(rKei, 3).value = `小計×${Math.round(UC_RATE_SHOKEIHI * 100)}%`;
+  one(rHan, "搬入費", null);
+  one(rFuk, "法定福利費", `IF(G${rSub}="","",ROUNDDOWN(G${rSub}*${UC_RATE_FUKURI},0))`);
+  ws.getCell(rFuk, 3).value = `小計×${Math.round(UC_RATE_FUKURI * 100)}%`;
+  one(rAdj, "調整金額", `IF(G${rSub}="","",IF(MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})=0,"",-MOD(G${rSub}+SUM(G${rKei}:G${rFuk}),${UC_ADJ_UNIT})))`);
+  ws.getCell(rAdj, 3).value = `${UC_ADJ_UNIT}円未満切り捨て`;
+  ws.getCell(rTot, 2).value = "合　計";
+  ws.getCell(rTot, 7).value = { formula: `IF(G${rSub}="","",G${rSub}+SUM(G${rKei}:G${rAdj}))`, result: "" };
+  bold(rTot, 2); bold(rTot, 7);
+
+  // 印刷：使うページまで。ページの切れ目は手動改ページ
+  ws.pageSetup.fitToPage = false;
+  ws.pageSetup.scale = 88;
+  ws.pageSetup.printArea = `A1:H${UC_PAGE_END[lay.pages - 1]}`;
+  for(let p = 0; p < lay.pages - 1; p++) ws.getRow(UC_PAGE_END[p]).addPageBreak();
+  wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
+
+  const safe = s => String(s).replace(/[\\/:*?"<>|]/g, "");
+  const out = await wb.xlsx.writeBuffer();
+  window.__ucLastBuf = out;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = `内訳書_${safe(clientName)}_${safe(site)}_${range.start}〜${range.end}.xlsx`;
+  a.click();
+  showToast(`📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ）。単価を入れると金額が出ます`);
+}
 </script>
 
 </body>
