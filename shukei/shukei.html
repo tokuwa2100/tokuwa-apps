@@ -477,6 +477,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-page { break-before: page; page-break-before: always; margin-top: 8mm; }
 .dc-ttl-sub { font-size: 11pt; font-weight: 700; letter-spacing: 0; margin-left: 3mm; }
 .dc-pageno { font-weight: 800; }
+.dc-uk { border-collapse: collapse; margin: 3mm 0 0 auto; width: 60%; font-size: 10pt; }
+.dc-uk th, .dc-uk td { border: 1px solid #000; padding: 1.2mm 2mm; white-space: nowrap; }
+.dc-uk th { background: #eee; text-align: left; font-weight: 700; width: 22%; }
+.dc-uk td.r { text-align: right; }
+.dc-uk tr.dc-uk-now th, .dc-uk tr.dc-uk-now td { font-weight: 900; font-size: 11pt; }
 .dc-top2 { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 3mm; text-align: right; font-size: 10pt; }
 .dc-cont-note { text-align: right; font-size: 9pt; margin-top: 2mm; }
 @media print {
@@ -977,11 +982,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <span id="dc-warn"></span>
       <span id="dc-saved" style="font-size:12px;color:var(--green);font-weight:800;"></span>
       <button class="btn btn-outline" id="dc-note-btn" onclick="dcAddNote()" style="display:none;">＋断り書き</button>
+      <button class="btn btn-outline" id="dc-ukeoi-btn" onclick="dcUkeoiToggle()" style="display:none;">請負（出来高）請求</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -993,7 +999,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.31.2";
+const APP_VERSION   = "1.32.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9711,6 +9717,17 @@ function dcCalc(d){
     adjRow.amt = (sub && m) ? -m : null;
   }
   d.total = sub ? sub + g("keihi") + g("han") + g("fukuri") + g("adj") : null;
+  // 請負（出来高）請求：今回ご請求額＝出来高累計－既払金額。明細の金額は参考で、合計には使わない
+  if(d.ukeoi){
+    const u = d.ukeoi;
+    const tk = dcNum(u.torikime), kb = dcNum(u.kibarai) || 0;
+    let rk = dcNum(u.ruikei), rt = dcNum(u.rate);
+    if(rk == null && tk != null && rt != null) rk = Math.round(tk * rt / 100);
+    if(rk != null && tk && rt == null) rt = Math.round(rk / tk * 1000) / 10;
+    u.ruikeiCalc = rk; u.rateCalc = rt;
+    u.konkai = rk == null ? null : rk - kb;
+    d.total = u.konkai;
+  }
   const j = d.jisha;
   d.showTax = d.kind === "seikyu" || j.showTax;
   d.tax = (d.showTax && d.total) ? (j.round === "四捨五入" ? Math.round(d.total * j.taxRate)
@@ -9750,10 +9767,11 @@ function dcSheetHtml(d, edit){
     </div>
     <div class="dc-lead">${esc(isUchi ? d.title : "毎度ありがとうございます。下記の通り御請求申し上げます。")}</div>`;
   const tblOpen = `<table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [12,11,31,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
-  const trs = [];
+  const trs = [], blank = [];
   let no = 0;
   d.rows.forEach((r, i) => {
     const head = r.kind === "head";
+    blank[trs.length] = !head && !String(r.name || "").trim() && r.qty == null && r.price == null && !String(r.memo || "").trim();
     const nm = isUchi ? r.name : [r.name, r.spec].filter(Boolean).join("　");
     // 見出しの行（現場名・施工日・断り書き）は、品名の欄が狭くて切れないよう、行をまたいで1つの欄にする
     if(head && !(isUchi && String(r.spec || "").trim())){
@@ -9780,13 +9798,21 @@ function dcSheetHtml(d, edit){
       + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`);
   });
-  const foot = `<div class="dc-foot">
+  const uk = d.ukeoi;
+  const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : val)}" data-u="${k}" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
+  const ukeoiHtml = !uk ? "" : `<table class="dc-uk">
+      <tr><th>取極金額</th><td class="r">${ukIn("torikime", uk.torikime)}</td><th>出来高率</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.rate == null ? (uk.rateCalc == null ? "" : uk.rateCalc) : uk.rate)}" data-u="rate" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)">` : esc(uk.rateCalc == null ? "" : uk.rateCalc)}％</td></tr>
+      <tr><th>出来高累計</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.ruikei == null ? (uk.ruikeiCalc == null ? "" : uk.ruikeiCalc) : uk.ruikei)}" data-u="ruikei" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(uk.ruikeiCalc))}</td><th>既払金額</th><td class="r">${ukIn("kibarai", uk.kibarai)}</td></tr>
+      <tr class="dc-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${esc(dcYen(uk.konkai))}</td></tr>
+    </table>`;
+  const foot = ukeoiHtml + `<div class="dc-foot">
       <div class="dc-note">${esc(d.kind === "seikyu" ? j.seikyuNote : (d.showTax ? "" : j.nouhinNote))}</div>
       <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
     </div>` + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
   // 画面で直しているときは1枚に続けて出す。印刷は1枚に入る行数で区切り、2枚目からはページ数を付ける
-  const cap1 = DC_ROWS[d.kind] || 20, capN = DC_ROWS_NEXT[d.kind] || 30;
+  const cap1 = (DC_ROWS[d.kind] || 20) - (uk ? 5 : 0), capN = DC_ROWS_NEXT[d.kind] || 30;
+  if(!edit && uk) while(trs.length > cap1 && blank[trs.length - 1]) trs.pop();   // 請負の欄が入る分、余っている空の枠行を減らす
   if(edit || trs.length <= cap1) return h + tblOpen + trs.join("") + `</table>` + foot + `</div>`;
   const pages = [trs.slice(0, cap1)];
   for(let i = cap1; i < trs.length; i += capN) pages.push(trs.slice(i, i + capN));
@@ -9862,6 +9888,32 @@ function dcEditSumText(el){
   else s[f] = el.value;
   dcDirty = true; dcSavedNote("");
 }
+/* 請負（出来高）請求の切り替えと入力 */
+function dcUkeoiToggle(){
+  if(!dcDoc) return;
+  if(dcDoc.ukeoi){ if(!confirm("通常の請求（明細の合計）に戻します。入れた取極金額などは消えます。よろしいですか？")) return; dcDoc.ukeoi = null; }
+  else dcDoc.ukeoi = { torikime: null, ruikei: null, rate: null, kibarai: null };
+  dcDirty = true; dcSavedNote("");
+  document.getElementById("dc-ukeoi-btn").textContent = dcDoc.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
+  dcRefresh();
+}
+function dcEditUkeoi(el){
+  const u = dcDoc.ukeoi; if(!u) return;
+  const k = el.dataset.u, v = el.value.trim() === "" ? null : dcNum(el.value);
+  u[k] = v;
+  if(k === "rate" && v != null) u.ruikei = null;        // 率を入れたら累計は率から計算
+  if(k === "ruikei" && v != null) u.rate = null;        // 累計を入れたら率は累計から計算
+  dcDirty = true; dcSavedNote("");
+  dcCalc(dcDoc);
+  const box = document.getElementById("dc-body");
+  const set = (sel, val) => { const e = box.querySelector(sel); if(e && document.activeElement !== e) e.value = val == null ? "" : val; };
+  if(k !== "ruikei") set('input[data-u="ruikei"]', u.ruikeiCalc);
+  if(k !== "rate") set('input[data-u="rate"]', u.rateCalc);
+  const now = box.querySelector(".dc-uk-now td"); if(now) now.textContent = dcYen(u.konkai);
+  const tv = box.querySelector(".dc-tv"); if(tv) tv.textContent = dcYen(dcDoc.showTax && dcDoc.total != null ? dcDoc.total + (dcDoc.tax || 0) : dcDoc.total);
+  const nt = box.querySelector(".dc-nt"); if(nt) nt.textContent = dcYen(dcDoc.total);
+  const tx = box.querySelector(".dc-tx"); if(tx) tx.textContent = dcYen(dcDoc.tax);
+}
 function dcSumAuto(k){
   const s = dcDoc.sums[k];
   s.dirty = false;
@@ -9898,6 +9950,8 @@ function dcAddNote(){
 function dcShowDoc(d, suffix){
   dcDoc = dcCalc(d); dcDirty = false; dcSavedNote("");
   document.getElementById("dc-note-btn").style.display = (d.type === "joyou" && d.kind !== "seikyu") ? "" : "none";
+  document.getElementById("dc-ukeoi-btn").style.display = (d.kind === "seikyu") ? "" : "none";
+  document.getElementById("dc-ukeoi-btn").textContent = d.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-save-btn").style.display = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
@@ -9928,7 +9982,7 @@ function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden")
 function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
-    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "" });
+    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
@@ -10020,6 +10074,7 @@ async function dcShow(id){
   document.getElementById("dc-ttl").textContent = (DP_KIND[it.kind] || "帳票") + "　" + (it.client || "") + (it.site ? " ／ " + it.site : "") + "（印刷したもの）";
   document.getElementById("dc-save-btn").style.display = "none";
   document.getElementById("dc-note-btn").style.display = "none";
+  document.getElementById("dc-ukeoi-btn").style.display = "none";
   document.getElementById("dc-body").innerHTML = got.html;
   document.getElementById("dc-warn").textContent = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
