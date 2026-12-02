@@ -451,6 +451,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-toedit { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
 .dc-toedit input.dc-cname { width: 70mm; text-decoration: none; }
 .dc-toedit input.dc-pname { width: 70mm; }
+.dc-toedit input.dc-zip { width: 22mm; } .dc-toedit input.dc-addr { width: 80mm; } .dc-toedit input.dc-tel { width: 28mm; } .dc-toedit input.dc-code-in { width: 30mm; font-size: 9pt; }
+.dc-toedit.dc-code { font-size: 9pt; }
 .dc-from { margin-left: auto; width: auto; max-width: 90mm; font-size: 9pt; line-height: 1.5; text-align: left; }
 .dc-from b { font-size: 11pt; }
 .dc-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
@@ -992,10 +994,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <span id="dc-saved" style="font-size:12px;color:var(--green);font-weight:800;"></span>
       <button class="btn btn-outline" id="dc-note-btn" onclick="dcAddNote()" style="display:none;">＋断り書き</button>
       <button class="btn btn-outline" id="dc-ukeoi-btn" onclick="dcUkeoiToggle()" style="display:none;">請負（出来高）請求</button>
+      <button class="btn btn-outline" id="dc-pick-btn" onclick="dcPickTo()">送付先を選ぶ</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
+    <div id="dc-pick" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「保存」で途中の内容を共有に置いておけ、あとから「📁 出した帳票」の「開く」で続きができます。「印刷／PDFで保存」を押すと保存したうえで印刷画面が開き、プリンターを選べば紙に、「PDFとして保存」を選べばPDFになります。</div>
     <div id="dc-body"></div>
   </div>
@@ -1008,7 +1012,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.33.2";
+const APP_VERSION   = "1.34.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9757,7 +9761,10 @@ function dcCalc(d){
 function dcSheetHtml(d, edit){
   const j = d.jisha, cm = d.c;
   const f = (k) => String(cm[k] == null ? "" : cm[k]).trim();
-  const keisho = f("敬称") || "御中";
+  if(!d.to) d.to = { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
+  const to = d.to;
+  const toIn = (k, cls, ph) => edit ? `<input class="dc-in ${cls}" value="${esc(to[k] || "")}" placeholder="${ph}" data-t="${k}" oninput="dcHeadTo(this)" onchange="dcHeadTo(this)">` : esc(to[k] || "");
+  const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const inp = (val, cls, ds) => edit
     ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' inputmode="decimal" onblur="dcTidy(this)"' : ""}>`
@@ -9770,13 +9777,13 @@ function dcSheetHtml(d, edit){
     </div>
     <div class="dc-party">
       <div class="dc-to">
-        ${f("郵便番号") ? "〒" + esc(f("郵便番号")) + "<br>" : ""}${esc([f("住所1"), f("住所2")].filter(Boolean).join("　"))}<br>
-        ${f("TEL") ? "Tel : " + esc(f("TEL")) + (f("FAX") ? "　Fax : " + esc(f("FAX")) : "") + "<br>" : ""}
+        ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div><div class="dc-toedit">Tel : ${toIn("tel", "dc-tel", "TEL")}　Fax : ${toIn("fax", "dc-tel", "FAX")}</div>`
+          : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}`}
         ${edit
           ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)">　${esc(keisho)}</div>
              <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
           : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
-        ${f("お客様コード") ? `<div class="dc-code">お客様コードNo. ${esc(f("お客様コード"))}</div>` : ""}
+        ${edit ? `<div class="dc-toedit dc-code">お客様コードNo. ${toIn("code", "dc-code-in", "")}</div>` : (to.code ? `<div class="dc-code">お客様コードNo. ${esc(to.code)}</div>` : "")}
       </div>
       <div class="dc-from">
         <b>${esc(j.name)}</b><br>${esc(j.rep)}<br>〒${esc(j.zip)}　${esc(j.addr)}<br>
@@ -9850,6 +9857,38 @@ function dcTidy(el){
   if(el.value.trim() === "") return;
   const n = dcNum(el.value);
   if(n != null) el.value = String(n);
+}
+function dcHeadTo(el){
+  if(!dcDoc || !dcDoc.to) return;
+  dcDoc.to[el.dataset.t] = el.value;
+  dcDirty = true; dcSavedNote("");
+}
+/* 送付先を取引先マスタの別の登録（支店・営業所など）から選んで、宛名の住所・TELを入れ替える */
+function dcPickTo(){
+  if(!dcDoc) return;
+  const box = document.getElementById("dc-pick");
+  if(!box) return;
+  if(box.style.display !== "none"){ box.style.display = "none"; return; }
+  const base = String(dcDoc.client || "").normalize("NFKC").replace(/\s|株式会社|有限会社|（株）|\(株\)|（有）|\(有\)/g, "").slice(0, 4);
+  const list = (nbClients || []).map((c, i) => ({ c, i })).filter(x => String(x.c["得意先名"] || "").trim());
+  const near = list.filter(x => String(x.c["得意先名"]).normalize("NFKC").indexOf(base) >= 0);
+  const opt = x => `<option value="${x.i}">${esc(x.c["得意先名"])}${x.c["住所1"] ? "　" + esc(x.c["住所1"]) : ""}</option>`;
+  box.innerHTML = `<div style="font-size:12px;margin-bottom:4px;">送付先にする取引先マスタの登録を選んでください（会社名・住所・TEL・FAX・お客様コードが入れ替わります。請求の記録や№は変わりません）</div>
+    <select id="dc-pick-sel" style="max-width:100%;">${near.length ? `<optgroup label="同じ名前の登録">${near.map(opt).join("")}</optgroup>` : ""}<optgroup label="すべて">${list.map(opt).join("")}</optgroup></select>
+    <button class="btn btn-primary" style="width:auto;padding:6px 12px;margin-left:6px;" onclick="dcPickToDo()">この送付先にする</button>`;
+  box.style.display = "";
+}
+function dcPickToDo(){
+  const sel = document.getElementById("dc-pick-sel");
+  const c = sel && nbClients[Number(sel.value)];
+  if(!c || !dcDoc) return;
+  const f = k => String(c[k] == null ? "" : c[k]).trim();
+  dcDoc.toName = f("得意先名");
+  dcDoc.to = { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
+  if(f("敬称")) dcDoc.toKeisho = f("敬称");
+  dcDirty = true; dcSavedNote("");
+  document.getElementById("dc-pick").style.display = "none";
+  dcRefresh();
 }
 function dcHead(el){
   if(!dcDoc) return;
@@ -9971,6 +10010,8 @@ function dcShowDoc(d, suffix){
   document.getElementById("dc-note-btn").style.display = (d.type === "joyou" && d.kind !== "seikyu") ? "" : "none";
   document.getElementById("dc-ukeoi-btn").style.display = (d.kind === "seikyu") ? "" : "none";
   document.getElementById("dc-ukeoi-btn").textContent = d.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
+  document.getElementById("dc-pick-btn").style.display = "";
+  document.getElementById("dc-pick").style.display = "none";
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-save-btn").style.display = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
@@ -10001,7 +10042,7 @@ function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden")
 function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
-    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null });
+    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "" });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
@@ -10094,6 +10135,8 @@ async function dcShow(id){
   document.getElementById("dc-save-btn").style.display = "none";
   document.getElementById("dc-note-btn").style.display = "none";
   document.getElementById("dc-ukeoi-btn").style.display = "none";
+  document.getElementById("dc-pick-btn").style.display = "none";
+  document.getElementById("dc-pick").style.display = "none";
   document.getElementById("dc-body").innerHTML = got.html;
   document.getElementById("dc-warn").textContent = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
