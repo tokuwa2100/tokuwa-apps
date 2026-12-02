@@ -239,7 +239,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .cf-btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .cf-btnrow button { width: auto; margin: 0; padding: 10px 16px; font-size: 13px; }
 /* 納品書・請求書まわりの小さいボタンは横に並べる（.btn の既定は幅いっぱいのため） */
-#nb-list .btn, #nb-check .btn, #pd-card .btn, #pd-card details .btn, #tka-body .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
+#nb-list .btn, #nb-check .btn, #pd-card .btn, #pd-card details .btn, #tka-body .btn, #dp-body .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
 #cf-sheet { background: #fff; color: #222; border: 1px solid var(--border); border-radius: 8px; padding: 24px 20px; font-size: 13px; line-height: 1.7; }
 #cf-sheet .sh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 3px solid var(--orange); padding-bottom: 10px; }
 #cf-sheet .sh-title { font-size: 22px; font-weight: 800; letter-spacing: .28em; }
@@ -823,6 +823,17 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     <div id="nb-check-body"></div>
   </div>
 
+  <!-- 出した帳票 -->
+  <div class="card hidden" id="dp-card">
+    <div class="card-title blue">📁 出した帳票（納品書・請求書・内訳書）</div>
+    <p class="tk-p">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+      <label style="font-size:12px;">探す<br><input id="dp-q" class="tk-in" placeholder="取引先・現場・№" oninput="dpRender()" style="width:200px;"></label>
+      <label style="font-size:12px;">種類<br><select id="dp-kind" onchange="dpRender()"><option value="">すべて</option><option value="nouhin">納品書</option><option value="seikyu">請求書</option><option value="uchiwake">内訳書</option></select></label>
+    </div>
+    <div id="dp-body"></div>
+  </div>
+
   <!-- 作業データの取り出し -->
   <div class="card hidden" id="pd-card">
     <div class="card-title amber">📊 作業データの取り出し（コア・現場／作業員ごと）</div>
@@ -891,7 +902,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.24.3";
+const APP_VERSION   = "1.25.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5196,6 +5207,18 @@ function tkFirebaseBackend(cfg){
       }, err => console.error("listenSeikyu", err)));
     },
     setSeikyu: (docId, data) => db.collection("seikyu").doc(docId).set(data),
+    // 出した帳票（記録と、ファイル本体は別のところに置く）
+    listenDenpyo(onChange){
+      unsubs.push(db.collection("denpyo").onSnapshot(snap => {
+        const ch = snap.docChanges().map(c => ({ removed: c.type === "removed", id: c.doc.id, val: c.doc.data() }));
+        if(ch.length) onChange(ch);
+      }, err => console.error("listenDenpyo", err)));
+    },
+    setDenpyo: (id, meta) => db.collection("denpyo").doc(id).set(meta),
+    delDenpyo: id => db.collection("denpyo").doc(id).delete()
+      .then(() => db.collection("denpyoFile").doc(id).delete().catch(e => console.error(e))),
+    setDenpyoFile: (id, data) => db.collection("denpyoFile").doc(id).set({ data, updatedAt: tkNowIso() }),
+    getDenpyoFile: id => db.collection("denpyoFile").doc(id).get().then(d => d.exists ? (d.data().data || "") : ""),
     // 納品書・請求書の連番（年度ごと）。同時に押されても同じ番号にならないよう、トランザクションで1つずつ進める
     nextNumber(name){
       const ref = C.doc("denpyo_" + name);
@@ -7319,10 +7342,12 @@ async function nbWbBuffer(wb, opt){
 }
 function nbSaveWb(wb, filename, opt){
   return nbWbBuffer(wb, opt).then(buf => {
+    nbSaveWb.lastBuf = buf;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = filename;
     a.click();
+    return buf;
   });
 }
 function nbToday(){ const d=new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
@@ -7460,11 +7485,14 @@ async function nbMakeNouhin(){
    : isJoyou ? [
     { name: "諸経費", sum: "keihi" }, { name: "法定福利費", sum: "fukuri" },
     { name: "調整金額", sum: "adj" }, { name: "交通費", sum: "kotsu" }] : []);
+  let dpTotal = null;
   const wb = await nbOpenWb();
   if(!wb) return;
   const ws = wb.getWorksheet("納品書");
   ws.getCell("A8").value = c["得意先名"];
   ws.getCell("H4").value = nbToday();
+  const dpid = dpId("nouhin", activeType, c["得意先名"], site, range);
+  if(await dpBefore(dpid, "納品書") !== "new") return;
   const docNo = await nbDocNo("nouhin", c["得意先名"], site, range, nbToday(), activeType);
   ws.getCell("I2").value = docNo || null;
 
@@ -7625,6 +7653,7 @@ async function nbMakeNouhin(){
       ucSetRes(ws, `G${r}`, v);
     });
     const tot = cs ? ((isCore || isJoyou) ? cs.total : cs.sub) : null;
+    dpTotal = tot;
     let showTax = false, taxRate = 0.1, round = "切り捨て";
     try{ const js = wb.getWorksheet("自社情報"); showTax = String(js.getCell("B15").value || "") === "表示する"; taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
     const tax = (showTax && tot) ? (round === "四捨五入" ? Math.round(tot * taxRate) : (round === "切り上げ" ? Math.ceil(tot * taxRate - 1e-9) : Math.floor(tot * taxRate + 1e-9))) : null;
@@ -7643,7 +7672,9 @@ async function nbMakeNouhin(){
   }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
-  await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`, { frames, activeSheet: "納品書" });
+  const nhName = `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`;
+  const nhBuf = await nbSaveWb(wb, nhName, { frames, activeSheet: "納品書" });
+  try{ await dpStore(dpid, { kind: "nouhin", type: activeType, client: c["得意先名"], site, start: range.start, end: range.end, no: docNo || "", total: dpTotal }, nhBuf, nhName); }catch(e){ console.error(e); }
   nbMark(c["得意先名"], site, range, "nouhin", nbNoExtra(c["得意先名"], site, range, "nouhin", activeType, docNo));
   try{ nbRenderCheck(); }catch(e){}
   showToast(`📄 納品書を出しました（${docNo ? "№" + docNo + "・" : ""}明細${lines.length - NHEAD}行・${pages}ページ）`);
@@ -7706,11 +7737,14 @@ async function nbMakeSeikyu(){
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
 
+  let dpSkTotal = null;
   const wb = await nbOpenWb();
   if(!wb) return;
   const ws = wb.getWorksheet("請求書");
   ws.getCell("A6").value = c["得意先名"];
   ws.getCell("H4").value = new Date(range.end + "T00:00:00");
+  const dpidSk = dpId("seikyu", activeType, c["得意先名"], unit === "現場ごと" ? site : null, range);
+  if(await dpBefore(dpidSk, "請求書") !== "new") return;
   const skNo = await nbDocNo("seikyu", c["得意先名"], unit === "現場ごと" ? site : null, range, new Date(range.end + "T00:00:00"), activeType);
   ws.getCell("O4").value = skNo || null;
   const MAX = 40;
@@ -7749,6 +7783,7 @@ async function nbMakeSeikyu(){
     let taxRate = 0.1, round = "切り捨て";
     try{ const js = wb.getWorksheet("自社情報"); taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
     const ok = allPriced && sum > 0;
+    dpSkTotal = ok ? sum : null;
     const tax = ok ? (round === "四捨五入" ? Math.round(sum * taxRate) : (round === "切り上げ" ? Math.ceil(sum * taxRate - 1e-9) : Math.floor(sum * taxRate + 1e-9))) : null;
     const num = a => { const v = ws.getCell(a).value; return typeof v === "number" ? v : 0; };
     const carry = num("A19") - num("C19") - num("E19");
@@ -7759,7 +7794,9 @@ async function nbMakeSeikyu(){
     wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   }
   const tail = unit === "現場ごと" ? `_${site}` : "";
-  await nbSaveWb(wb, `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`, { activeSheet: "請求書" });
+  const skName = `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`;
+  const skBuf = await nbSaveWb(wb, skName, { activeSheet: "請求書" });
+  try{ await dpStore(dpidSk, { kind: "seikyu", type: activeType, client: c["得意先名"], site: unit === "現場ごと" ? site : "", start: range.start, end: range.end, no: skNo || "", total: dpSkTotal }, skBuf, skName); }catch(e){ console.error(e); }
   const mn = c["得意先名"];
   const skExtra = nbNoExtra(mn, unit === "現場ごと" ? site : null, range, "seikyu", activeType, skNo);
   if(unit === "現場ごと"){
@@ -8766,6 +8803,8 @@ async function ucMake(){
   const range  = getPeriodRange(month, cutoff);
   const records = getRecordsInPeriod(site, month);
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
+  const m0 = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
+  const clientName0 = m0 ? m0["得意先名"] : client;
   // 常用：常用（人工）・残業・ハツリの数量だけを載せ、単価は手で入れる
   const { lines, rawTotal, hasSurvey } = isJoyou
     ? { lines: nbJoyouLines(records).filter(l => l.qty > 0).map(l => Object.assign({ spec: "", price: null }, l))
@@ -8785,6 +8824,8 @@ async function ucMake(){
     alert(`内訳書を出せません。\n明細が${lines.length - 1}行あり、ひな形（${UC_MAX_PAGES}ページ・明細は最大${UC_MAX_PAGES * 19 - 8}行）に入りきりません。\n期間や現場を分けて出してください。`);
     return;
   }
+  const dpidUc = dpId("uchiwake", activeType, clientName0, site, range);
+  if(await dpBefore(dpidUc, "内訳書") !== "new") return;
   let buf;
   try{
     const res = await fetch("uchiwake_template.xlsx?v=" + encodeURIComponent(APP_VERSION), { cache: "no-store" });
@@ -8797,8 +8838,7 @@ async function ucMake(){
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const ws = wb.worksheets[0];
-  const m = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
-  const clientName = m ? m["得意先名"] : client;
+  const clientName = clientName0;
   const title = `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, cutoff)}）　${clientName} 様`;
   const titleStyle = JSON.stringify(ws.getCell(1, 1).style || {});
   for(let p = 0; p < lay.pages; p++){
@@ -8808,7 +8848,7 @@ async function ucMake(){
   }
 
   const QFMT = "#,##0;[RED]-#,##0";
-  let itemNo = 0;
+  let itemNo = 0, ucTotal = null;
   const ucSel = document.getElementById("uc-price-mode");
   const ucBlank = isJoyou || (!!ucSel && ucSel.value === "blank");
   let nPriced = 0;
@@ -8874,6 +8914,7 @@ async function ucMake(){
     const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return (l.kind !== "date" && typeof f === "number") ? l.qty * f : null; });
     lines.forEach((l, i) => ucSetRes(ws, `G${rowOf(i)}`, amts[i]));
     const cs = ucCalcSum(amts, MC, 0);
+    ucTotal = cs && cs.total;
     ucSetRes(ws, `G${rSub}`, cs && cs.sub);
     [[rKei, cs && cs.keihi], [rFuk, cs && cs.fukuri], [rAdj, cs && cs.adj]].forEach(([r, v]) => { ucSetRes(ws, `F${r}`, v); ucSetRes(ws, `G${r}`, v); });
     ucSetRes(ws, `G${rHan}`, null);
@@ -8887,8 +8928,10 @@ async function ucMake(){
   window.__ucLastBuf = out;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  a.download = `内訳書_${safe(clientName)}_${safe(site)}_${range.start}〜${range.end}.xlsx`;
+  const ucName = `内訳書_${safe(clientName)}_${safe(site)}_${range.start}〜${range.end}.xlsx`;
+  a.download = ucName;
   a.click();
+  try{ await dpStore(dpidUc, { kind: "uchiwake", type: activeType, client: clientName, site, start: range.start, end: range.end, no: "", total: ucTotal }, out, ucName); }catch(e){ console.error(e); }
   const nItem = lines.filter(l => l.kind !== "date").length;
   showToast(ucBlank ? `📋 内訳書を出しました（明細${nItem}行・${lay.pages}ページ）。単価を入れると金額が出ます`
     : (nPriced === nItem ? `📋 内訳書を出しました（明細${nItem}行・${lay.pages}ページ・単価入り）`
@@ -9096,6 +9139,160 @@ function tkaRender(){
   }
   try{ if(typeof nbBackend !== "undefined" && nbBackend) tkaCloudStart(nbBackend); }catch(e){}
   try{ tkaRender(); }catch(e){ console.error(e); }
+})();
+</script>
+
+<script>
+/* ===== 出した帳票の保管・閲覧・差し替え v1.25.0 =====
+   納品書・請求書・内訳書を出すと、共有（取引先マスタと同じ場所）にファイルごと保管する。
+   一覧から開けるほか、Excelで直したものを「差し替え」で上書きできる。 */
+const DP_KIND = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書" };
+const DP_TYPE = { core: "コア", joyou: "常用", anchor: "アンカー" };
+const DP_MAX_B64 = 900000;          // 共有に入る大きさの上限（1件あたり）
+let dpItems = {};                   // id → 記録
+
+function dpId(kind, type, client, site, range){
+  return nbSeikyuId(nbKey(client, site, range)) + "_" + kind + "_" + (type || "core");
+}
+function dpB64(buf){
+  const u = new Uint8Array(buf);
+  let s = "";
+  for(let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+  return btoa(s);
+}
+function dpFromB64(b64){
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+function dpDownload(buf, name){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = name;
+  a.click();
+}
+/* 出す前に、同じ取引先・現場・期間ですでに出していないか確かめる
+   戻り値 "new"＝作り直す／"open"＝保管してあるものを開いた／"cancel"＝やめる */
+async function dpBefore(id, label){
+  const it = dpItems[id];
+  if(!it || !it.hasFile) return "new";
+  const when = String(it.at || "").slice(0, 10).replace(/-/g, "/");
+  const ok = confirm(`この${label}は ${when}${it.no ? "・№" + it.no : ""} で出してあります。\n\n［OK］今のデータで作り直して上書きします\n［キャンセル］保管してあるものを開きます（Excelで直した分はそのまま）`);
+  if(ok) return "new";
+  const got = await dpOpen(id);
+  return got ? "open" : "cancel";
+}
+/* 出したあとに保管する */
+async function dpStore(id, meta, buf, filename){
+  const rec = Object.assign({}, meta, { id, name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf.byteLength, hasFile: false });
+  if(!nbBackend || !nbBackend.setDenpyo){
+    dpItems[id] = rec; dpRender();
+    showToast("⚠️ 共有にログインしていないので、この帳票は保管されません");
+    return;
+  }
+  try{
+    const b64 = dpB64(buf);
+    if(b64.length > DP_MAX_B64){
+      dpItems[id] = rec;
+      await nbBackend.setDenpyo(id, rec);
+      showToast("⚠️ ファイルが大きいため、記録だけ残しました（開くときは作り直しになります）");
+      return;
+    }
+    rec.hasFile = true;
+    await nbBackend.setDenpyoFile(id, b64);
+    await nbBackend.setDenpyo(id, rec);
+    dpItems[id] = rec; dpRender();
+  }catch(e){
+    console.error(e);
+    showToast("⚠️ 帳票を共有に保管できませんでした");
+  }
+}
+/* 保管してあるものを取り出す */
+async function dpOpen(id){
+  const it = dpItems[id];
+  if(!it) return false;
+  if(!it.hasFile){ alert("この帳票はファイルが保管されていません。もう一度作り直してください。"); return false; }
+  if(!nbBackend || !nbBackend.getDenpyoFile){ alert("共有にログインすると、保管してある帳票を開けます。"); return false; }
+  try{
+    const b64 = await nbBackend.getDenpyoFile(id);
+    if(!b64){ alert("保管してあるファイルが見つかりませんでした。作り直してください。"); return false; }
+    dpDownload(dpFromB64(b64), it.name || "帳票.xlsx");
+    showToast(`📁 保管してある${DP_KIND[it.kind] || "帳票"}を開きました`);
+    return true;
+  }catch(e){ console.error(e); alert("保管してある帳票を取り出せませんでした。"); return false; }
+}
+/* Excelで直したものに差し替える（上書き保存） */
+async function dpReplace(id, ev){
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if(!f) return;
+  const it = dpItems[id];
+  if(!it) return;
+  if(!nbBackend || !nbBackend.setDenpyoFile){ alert("共有にログインすると、差し替えができます。"); return; }
+  if(!/\.xlsx$/i.test(f.name)){ alert("Excel（.xlsx）のファイルを選んでください。"); return; }
+  const buf = await f.arrayBuffer();
+  const b64 = dpB64(buf);
+  if(b64.length > DP_MAX_B64){ alert("ファイルが大きすぎて保管できません。"); return; }
+  try{
+    await nbBackend.setDenpyoFile(id, b64);
+    const rec = Object.assign({}, it, { at: tkNowIso(), by: tkEditor() || "", size: buf.byteLength, hasFile: true, edited: true });
+    await nbBackend.setDenpyo(id, rec);
+    dpItems[id] = rec; dpRender();
+    showToast("💾 差し替えました");
+  }catch(e){ console.error(e); alert("差し替えできませんでした。"); }
+}
+function dpDelete(id){
+  const it = dpItems[id];
+  if(!it) return;
+  if(!confirm(`${DP_KIND[it.kind] || "帳票"}「${it.client} ／ ${it.site || "全現場"}」の保管を消します。よろしいですか？\n（番号の記録は残るので、出し直しても同じ番号です）`)) return;
+  delete dpItems[id]; dpRender();
+  if(nbBackend && nbBackend.delDenpyo) Promise.resolve(nbBackend.delDenpyo(id)).catch(e => console.error(e));
+}
+function dpCloudStart(backend){
+  if(!backend || !backend.listenDenpyo) return;
+  backend.listenDenpyo(ch => {
+    ch.forEach(c => { if(c.removed) delete dpItems[c.id]; else dpItems[c.id] = c.val || {}; });
+    dpRender();
+  });
+}
+function dpRender(){
+  const card = document.getElementById("dp-card"), body = document.getElementById("dp-body");
+  if(!card || !body) return;
+  const all = Object.values(dpItems).filter(x => x && x.id);
+  card.classList.toggle("hidden", !all.length);
+  if(!all.length){ body.innerHTML = ""; return; }
+  const q = (document.getElementById("dp-q") || {}).value || "";
+  const kind = (document.getElementById("dp-kind") || {}).value || "";
+  const norm = s => String(s == null ? "" : s).normalize("NFKC").toLowerCase();
+  const list = all.filter(x => (!kind || x.kind === kind)
+      && (!q || norm([x.client, x.site, x.no, x.name].join(" ")).indexOf(norm(q)) >= 0))
+    .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  if(!list.length){ body.innerHTML = `<div class="hint">見つかりませんでした。</div>`; return; }
+  const yen = v => (v == null || v === "") ? "" : Number(v).toLocaleString() + "円";
+  let h = `<div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;">
+    <tr><th>出した日</th><th>種類</th><th>№</th><th>取引先</th><th>現場</th><th>期間</th><th>金額</th><th>操作</th></tr>`;
+  list.forEach(x => {
+    const per = (x.start && x.end) ? `${x.start.slice(5).replace("-", "/")}〜${x.end.slice(5).replace("-", "/")}` : "";
+    h += `<tr><td class="row-hd pd-name">${esc(String(x.at || "").slice(0, 10).replace(/-/g, "/"))}${x.edited ? `<div style="font-size:10px;color:var(--orange);">手直しあり</div>` : ""}</td>
+      <td>${esc(DP_KIND[x.kind] || x.kind)}<div style="font-size:10px;color:var(--text2);">${esc(DP_TYPE[x.type] || "")}</div></td>
+      <td>${esc(x.no || "")}</td><td style="text-align:left;">${esc(x.client || "")}</td>
+      <td style="text-align:left;">${esc(x.site || "（全現場）")}</td><td style="white-space:nowrap;">${esc(per)}</td>
+      <td class="total-col">${yen(x.total)}</td>
+      <td style="white-space:nowrap;">
+        <button class="btn btn-outline" onclick="dpOpen('${esc(x.id)}')">開く</button>
+        <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">差し替え<input type="file" accept=".xlsx" style="display:none;" onchange="dpReplace('${esc(x.id)}', event)"></label>
+        <button class="btn btn-outline" onclick="dpDelete('${esc(x.id)}')">消す</button>
+      </td></tr>`;
+  });
+  body.innerHTML = h + `</table></div><div class="hint">「開く」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
+}
+(function(){
+  if(typeof nbCloudStart === "function"){
+    const orig = nbCloudStart;
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ dpCloudStart(backend); }catch(e){ console.error(e); } return r; };
+  }
+  try{ if(typeof nbBackend !== "undefined" && nbBackend) dpCloudStart(nbBackend); }catch(e){}
+  try{ dpRender(); }catch(e){}
 })();
 </script>
 
