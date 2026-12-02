@@ -890,7 +890,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.18.0";
+const APP_VERSION   = "1.18.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1732,7 +1732,7 @@ function aggregateCores(record) {
   const map = new Map();
   (record.workers || []).forEach(w => {
     (w.cores || []).forEach(c => {
-      const key = [c.diamNum,c.lenMm,c.mat,c.tenjo,c.kosha,coreNoYojo(c),c.part].join("|");
+      const key = [c.diamNum,c.lenMm,c.mat,c.tenjo,c.kosha,c.part].join("|");
       if (map.has(key)) map.get(key).qty += c.qty;
       else map.set(key, {...c});
     });
@@ -1746,7 +1746,7 @@ function getL(c) {
 
 /* コア明細を「階・部位ごと」にまとめるキー（素材・径・長さ・適用も込み） */
 function coreGroupKey(c) {
-  return [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, getL(c), getOptionLabelFull(c)].join("|");
+  return [c.mat||"", c.floor||"", c.part||"", c.diamNum||0, getL(c), getOptionLabelDiary(c)].join("|");
 }
 
 /* 同じ明細（階・部位・素材・径・長さ・適用が同じもの）を合算する */
@@ -1773,13 +1773,21 @@ function aggregateCoresByWorker(record) {
 }
 
 // 天井裏/高車/真空パッドのラベル生成
-/* 集計表の行を分けるのは、単価が変わる「天井裏」「高車」「養生なし」だけ
-   （コア日報 v1.14.0 の確認書と同じ分け方）。真空パッドは台数で別の行にする。 */
+/* 集計表・納品書・請求書・内訳書の行を分けるのは「天井裏」「高車」だけ。
+   「養生なし」は作業確認書（と日報そのものの表示）で確かめるだけで、ほかには載せない。
+   真空パッドは台数で別の行にする。 */
 function getOptionLabel(c) {
   const opts = [];
   if (c.tenjo) opts.push("天井裏");
   if (c.kosha) opts.push("高車");
-  if (coreNoYojo(c)) opts.push("養生なし");
+  return opts.join("・");
+}
+/* 現場日誌・作業データ用：天井裏・高車・真空パッド（養生なしは出さない） */
+function getOptionLabelDiary(c) {
+  const opts = [];
+  if (c.tenjo) opts.push("天井裏");
+  if (c.kosha) opts.push("高車");
+  if (c.vac)   opts.push("真空パッド");
   return opts.join("・");
 }
 /* 養生なし：コア日報アプリが「養生なし」をはっきり送ってきたときだけ拾う
@@ -2631,7 +2639,7 @@ function buildDiaryHTML(records, range) {
       const coreTotal = coreList.reduce((s,c)=>s+(c.qty||0),0);
       const coreStr = coreList.map(c=>{
         const L = getL(c);
-        const op = getOptionLabelFull(c);
+        const op = getOptionLabelDiary(c);
         const mat = (c.mat && c.mat !== "RC") ? esc(c.mat) + " " : "";
         return `${mat}${esc(c.floor||"—")} ${esc(c.part||"—")} φ${c.diamNum||0} ${L==="デッキ"?"デッキ":"L="+L}${op?" "+esc(op):""}×${c.qty||0}本`;
       }).join('／');
@@ -7035,7 +7043,7 @@ function nbCoreName(phi, L){
   return `コア穿孔 ${phi} ${n === "150" ? "L150まで" : "L" + n}`;
 }
 /* 内訳書と同じルールで明細を作る（品名は品目マスタの書き方に合わせる）
-   コア穿孔（径→長さ順。天井裏・高車・養生なしは別の行）→水処理養生費→真空パッド
+   コア穿孔（径→長さ順。天井裏・高車は別の行）→水処理養生費→真空パッド
    →レントゲン工／調査面→鉄筋探査工／調査面→ハツリ作業 */
 function nbCoreLines(records){
   return ucLines(records).lines.map(l => {
@@ -7810,7 +7818,7 @@ function pdData(c){
           item: `φ${k.diamNum || 0} ${L === "デッキ" ? "デッキ" : "L=" + L}`,
           phi: Number(k.diamNum || 0), len, mat: k.mat || "RC",
           floor: k.floor || "", part: k.part || "",
-          opt: getOptionLabelFull(k), qty,
+          opt: getOptionLabelDiary(k), qty,
           ext: len ? Math.round(len * qty) / 1000 : 0 });
       });
       (w.anchors || []).forEach(a => {
@@ -8243,7 +8251,7 @@ async function ucMake(){
 <script>
 /* ===== 単価マスタ（アプリの中で登録・PC間で共有） v1.18.0 =====
    コア穿孔＝径ごとの㎝単価 × 穿孔長(㎝)。10円単位に四捨五入。
-   天井裏・高車・養生なしは割増率（％）。そのほかの項目は1つずつ単価を持つ。
+   天井裏・高車は割増率（％）。両方付いていても割増は1回（高いほうの率）。そのほかの項目は1つずつ単価を持つ。
    納品書・請求書・内訳書のすべてがこの単価を使う。 */
 const TKA_KEY = "TOKUWA_SHUKEI_TANKA_V1";
 const TKA_ITEMS = [["水処理養生費", "箇所"], ["真空パッド", "台"], ["レントゲン工", "日"], ["レントゲン 調査面", "箇所"],
@@ -8272,11 +8280,11 @@ function tkaPrice(l){
     let base;
     if(l.L === "デッキ"){ base = tkaNum(T.deck[l.phi]); if(!base) return null; }
     else{ const cm = tkaNum(T.cm[l.phi]); if(!cm) return null; base = tkaRound10(cm * Number(l.L) / 10); }
+    // 天井裏と高車の両方が付いていても、割増は1回だけ（高いほうの率）
     let rate = 0;
     String(l.opt || "").split("・").forEach(o => {
-      if(o === "天井裏") rate += tkaNum(T.rate.tenjo) || 0;
-      if(o === "高車") rate += tkaNum(T.rate.kosha) || 0;
-      if(o === "養生なし") rate += tkaNum(T.rate.noyojo) || 0;
+      if(o === "天井裏") rate = Math.max(rate, tkaNum(T.rate.tenjo) || 0);
+      if(o === "高車")   rate = Math.max(rate, tkaNum(T.rate.kosha) || 0);
     });
     return rate ? tkaRound10(base * (1 + rate / 100)) : base;
   }
@@ -8337,6 +8345,32 @@ function tkaAddPhi(){
   tkaRender();
   const inp = document.querySelector(`#tka-body input[data-cm="${v}"]`); if(inp) inp.focus();
 }
+/* 単価をまとめて入れる／控えを取る（ファイルに入っている項目だけ上書きする） */
+function tkaExport(){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.assign({ app: "tokuwa-tanka" }, tkaGet()), null, 2)], { type: "application/json" }));
+  a.download = `単価マスタ_${nbStamp()}.json`;
+  a.click();
+}
+function tkaImport(ev){
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if(!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    let d;
+    try{ d = JSON.parse(rd.result); }catch(e){ alert("単価マスタのファイルとして読めませんでした。"); return; }
+    if(!d || d.app !== "tokuwa-tanka"){ alert("単価マスタのファイルではありません。"); return; }
+    const T = tkaGet();
+    let n = 0;
+    ["cm", "deck", "rate", "items"].forEach(g => {
+      Object.keys(d[g] || {}).forEach(k => { const v = tkaNum(d[g][k]); if(v != null){ T[g][k] = v; n++; } });
+    });
+    tkaSave(); tkaRender();
+    showToast(`📂 単価を${n}件取り込みました`);
+  };
+  rd.readAsText(f);
+}
 function tkaRender(){
   const body = document.getElementById("tka-body");
   if(!body) return;
@@ -8354,12 +8388,17 @@ function tkaRender(){
       <span style="color:var(--text2);">（L=150以下は15㎝として計算します）</span></div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:10px 0 4px;">割増（通常の単価に対して）</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;align-items:center;">
-      <label>天井裏 ＋${inp("rate", "tenjo")} ％</label><label>高車 ＋${inp("rate", "kosha")} ％</label><label>養生なし ＋${inp("rate", "noyojo")} ％（安くするときはマイナス）</label></div>
-    <div class="hint">天井裏と高車が両方付く行は、2つの率を足します。作業によって率を変えたいときは、出したExcelで単価を直してください。</div>`;
+      <label>天井裏 ＋${inp("rate", "tenjo")} ％</label><label>高車 ＋${inp("rate", "kosha")} ％</label></div>
+    <div class="hint">天井裏と高車が両方付く行も、割増は1回だけです（高いほうの率）。作業によって率を変えたいときは、出したExcelで単価を直してください。</div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">そのほかの項目</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
-  h += `</table></div><div class="hint">諸経費は小計の10％、法定福利費は小計の5％、調整金額は1,000円未満の切り捨てで、帳票の中で自動計算します。</div>`;
+  h += `</table></div>
+    <div style="margin-top:10px;">
+      <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">📂 ファイルから取り込む<input type="file" accept=".json,application/json" style="display:none;" onchange="tkaImport(event)"></label>
+      <button class="btn btn-outline" onclick="tkaExport()">⬇️ ファイルに書き出す</button>
+    </div>
+    <div class="hint">諸経費は小計の10％、法定福利費は小計の5％、調整金額は1,000円未満の切り捨てで、帳票の中で自動計算します。</div>`;
   body.innerHTML = h;
 }
 (function(){
