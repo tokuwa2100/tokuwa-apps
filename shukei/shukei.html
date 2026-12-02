@@ -895,6 +895,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <label style="font-size:12px;">対象月
         <input type="month" id="nb-check-month" onchange="nbRenderCheck()">
       </label>
+      <label style="font-size:12px;">並び順
+        <select id="nb-check-sort" onchange="nbRenderCheck()">
+          <option value="client">取引先順</option>
+          <option value="cutoff">締め日順</option>
+          <option value="state">未確認順（未作成→作成済み→保留）</option>
+        </select>
+      </label>
       <button class="btn btn-outline" onclick="nbRenderCheck()">更新</button>
       <button class="btn btn-outline" onclick="nbPrintCheck()">🖨 印刷／PDF</button>
     </div>
@@ -1001,7 +1008,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.33.1";
+const APP_VERSION   = "1.33.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8150,6 +8157,8 @@ function nbRenderCheck(){
     return;
   }
   card.classList.remove("hidden");
+  const sEl = document.getElementById("nb-check-sort");
+  if(sEl && !sEl.dataset.init){ sEl.dataset.init = "1"; try{ const v = localStorage.getItem("TOKUWA_SHUKEI_CHECK_SORT"); if(v) sEl.value = v; }catch(e){} }
   const mEl = document.getElementById("nb-check-month");
   if(mEl && !mEl.value){
     const sm = document.getElementById("sel-month");
@@ -8160,8 +8169,18 @@ function nbRenderCheck(){
   if(!month) return;
   const { rows, quiet } = nbCheckData(month);
 
-  const open = rows.filter(r => NB_CHECK_OPEN.includes(nbCheckState(r)));
-  const closed = rows.filter(r => !NB_CHECK_OPEN.includes(nbCheckState(r)));
+  // 並び順：取引先順／締め日順（期間の終わりが早い順）／未確認順（未作成→作成済み未提出→保留）
+  const sortEl = document.getElementById("nb-check-sort");
+  const sortKey = sortEl ? sortEl.value : "client";
+  try{ localStorage.setItem("TOKUWA_SHUKEI_CHECK_SORT", sortKey); }catch(e){}
+  const ORDER = { miss: 0, part: 1, made: 2, hold: 3, sent: 4, skip: 5, none: 6 };
+  const byClient = (a, b) => String(a.client).localeCompare(String(b.client), "ja") || String(a.site).localeCompare(String(b.site), "ja");
+  const sorter = sortKey === "cutoff" ? (a, b) => String(a.range.end).localeCompare(String(b.range.end)) || byClient(a, b)
+    : sortKey === "state" ? (a, b) => (ORDER[nbCheckState(a)] - ORDER[nbCheckState(b)]) || (a.carried ? -1 : 0) - (b.carried ? -1 : 0) || String(a.range.end).localeCompare(String(b.range.end)) || byClient(a, b)
+    : byClient;
+  const sorted = rows.slice().sort(sorter);
+  const open = sorted.filter(r => NB_CHECK_OPEN.includes(nbCheckState(r)));
+  const closed = sorted.filter(r => !NB_CHECK_OPEN.includes(nbCheckState(r)));
   const badge = document.getElementById("nb-check-badge");
   if(badge){
     badge.textContent = open.length ? `未提出 ${open.length}件` : "未提出なし";
