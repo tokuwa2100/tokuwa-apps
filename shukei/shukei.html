@@ -969,7 +969,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.26.1";
+const APP_VERSION   = "1.26.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9571,7 +9571,7 @@ function dcSheetHtml(d, edit){
       + `<td class="r">${head ? "" : inp(r.qty, "n", `data-i="${i}" data-k="qty"`)}</td>`
       + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
       + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
-      + `<td class="r money">${dcYen(r.amt)}</td>`
+      + `<td class="r money" data-amt="${i}">${dcYen(r.amt)}</td>`
       + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`;
   });
   d.sums.forEach((s, k) => {
@@ -9579,12 +9579,12 @@ function dcSheetHtml(d, edit){
       + `<td class="l">${esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
       + `<td class="r"></td><td class="c">一式</td>`
       + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" oninput="dcEditSum(this)">` : esc(dcYen(s.amt))}</td>`
-      + `<td class="r money">${dcYen(s.amt)}</td><td></td></tr>`;
+      + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td></td></tr>`;
   });
   h += `</table>
     <div class="dc-foot">
       <div class="dc-note">${esc(d.kind === "seikyu" ? j.seikyuNote : (d.showTax ? "" : j.nouhinNote))}</div>
-      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 ${dcYen(d.total)}　消費税 ${dcYen(d.tax)}</span>` : ""}
+      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
     </div>`;
   if(d.kind === "seikyu" && j.bank.length) h += `<div class="dc-bank">${j.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>`;
@@ -9595,7 +9595,7 @@ function dcEdit(el){
   if(k === "qty" || k === "price") r[k] = el.value.trim() === "" ? null : dcNum(el.value);
   else r[k] = el.value;
   dcDirty = true;
-  dcRefresh();
+  dcUpdate();
 }
 function dcEditSum(el){
   const s = dcDoc.sums[Number(el.dataset.s)];
@@ -9603,7 +9603,25 @@ function dcEditSum(el){
   s.amt = el.value.trim() === "" ? null : dcNum(el.value);
   if(!s.dirty && s.key === "han") s.amt = null;
   dcDirty = true;
-  dcRefresh();
+  dcUpdate();
+}
+/* 金額・合計だけを書き換える（入力欄は作り直さない。作り直すと日本語入力の途中で切れる） */
+function dcUpdate(){
+  dcCalc(dcDoc);
+  const box = document.getElementById("dc-body");
+  if(!box) return;
+  box.querySelectorAll("[data-amt]").forEach(td => { td.textContent = dcYen(dcDoc.rows[Number(td.dataset.amt)].amt); });
+  dcDoc.sums.forEach((s, k) => {
+    const td = box.querySelector(`[data-samt="${k}"]`); if(td) td.textContent = dcYen(s.amt);
+    const inp = box.querySelector(`input[data-s="${k}"]`);
+    if(inp && document.activeElement !== inp) inp.value = s.amt == null ? "" : s.amt;
+  });
+  const j = dcDoc;
+  const tv = box.querySelector(".dc-tv"); if(tv) tv.textContent = dcYen(j.showTax && j.total != null ? j.total + (j.tax || 0) : j.total);
+  const nt = box.querySelector(".dc-nt"); if(nt) nt.textContent = dcYen(j.total);
+  const tx = box.querySelector(".dc-tx"); if(tx) tx.textContent = dcYen(j.tax);
+  const w = document.getElementById("dc-warn");
+  if(w) w.textContent = j.missing ? `単価が入っていない行が ${j.missing} 行あります。` : "";
 }
 function dcRefresh(){
   dcCalc(dcDoc);
