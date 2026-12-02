@@ -891,7 +891,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.19.1";
+const APP_VERSION   = "1.19.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7292,6 +7292,29 @@ async function nbMakeNouhin(){
     ws.pageSetup.printArea = `A1:J${pageEnds[pageEnds.length - 1]}`;
     for(let p = 0; p < pages - 1; p++) ws.getRow(pageEnds[p]).addPageBreak();
   }
+  // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
+  {
+    for(let k = lines.length; k < N.PER1; k++) ucSetRes(ws, `G${N.FIRST + 2 * k}`, null);
+    const known = lines.every((ln, i) => ln.sum || blank || ln.price != null);   // Excelの品目マスタ頼みの行があると、ここでは計算できない
+    const amts = lines.map((ln, i) => (ln.sum || blank || ln.price == null) ? null : Math.round(ln.qty * ln.price));
+    const cs = (known && !blank) ? ucCalcSum(amts.slice(0, nDetail), MC, 0) : null;
+    lines.forEach((ln, i) => {
+      const r = tops[i];
+      let v = amts[i];
+      if(ln.sum){
+        v = cs ? ({ keihi: cs.keihi, fukuri: cs.fukuri, adj: cs.adj, hannyu: null })[ln.sum] : null;
+        ucSetRes(ws, `F${r}`, v);
+      }
+      ucSetRes(ws, `G${r}`, v);
+    });
+    const tot = cs ? (isCore ? cs.total : cs.sub) : null;
+    ucSetRes(ws, `C${totalRow}`, tot);
+    let showTax = false, taxRate = 0.1, round = "切り捨て";
+    try{ const js = wb.getWorksheet("自社情報"); showTax = String(js.getCell("B15").value || "") === "表示する"; taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
+    const tax = (showTax && tot) ? (round === "四捨五入" ? Math.round(tot * taxRate) : (round === "切り上げ" ? Math.ceil(tot * taxRate - 1e-9) : Math.floor(tot * taxRate + 1e-9))) : null;
+    ucSetRes(ws, `F${totalRow}`, tax);
+    ucSetRes(ws, `I${totalRow}`, (showTax && tot) ? tot + tax : null);
+  }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
   window.__nbLastWb = wb;
   await nbSaveWb(wb, `納品書_${c["得意先名"]}_${site}_${range.start}〜${range.end}.xlsx`);
@@ -7374,6 +7397,30 @@ async function nbMakeSeikyu(){
       else if(rw.isshiki) ws.getCell(`J${r}`).value = null;
     }
   });
+  // 計算済みの値も入れておく（保護ビューでも金額が見え、ひな形の見本の数字が残らないように）
+  {
+    const shown = rows.slice(0, MAX);
+    const known = !blank || shown.every(rw => rw.head || rw.isshiki);
+    const allPriced = shown.every(rw => rw.head || rw.price != null) && (!blank || shown.every(rw => rw.head || rw.isshiki));
+    let sum = 0;
+    for(let i = 0; i < MAX; i++){
+      const rw = shown[i], r = 22 + i;
+      let v = null;
+      if(rw && !rw.head && rw.price != null && (!blank || rw.isshiki)){ v = Math.round(rw.qty * rw.price); sum += v; }
+      ucSetRes(ws, `L${r}`, v);
+    }
+    let taxRate = 0.1, round = "切り捨て";
+    try{ const js = wb.getWorksheet("自社情報"); taxRate = Number(js.getCell("B13").value) || 0.1; round = String(js.getCell("B14").value || "切り捨て"); }catch(e){}
+    const ok = allPriced && sum > 0;
+    const tax = ok ? (round === "四捨五入" ? Math.round(sum * taxRate) : (round === "切り上げ" ? Math.ceil(sum * taxRate - 1e-9) : Math.floor(sum * taxRate + 1e-9))) : null;
+    const num = a => { const v = ws.getCell(a).value; return typeof v === "number" ? v : 0; };
+    const carry = num("A19") - num("C19") - num("E19");
+    ucSetRes(ws, "F19", ok ? carry : null);
+    ucSetRes(ws, "I19", ok ? sum : null);
+    ucSetRes(ws, "K19", tax);
+    ucSetRes(ws, "N19", ok ? carry + sum + tax : null);
+    wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
+  }
   const tail = unit === "現場ごと" ? `_${site}` : "";
   await nbSaveWb(wb, `請求書_${c["得意先名"]}${tail}_${range.start}〜${range.end}.xlsx`);
   const mn = c["得意先名"];
@@ -8220,6 +8267,25 @@ function ucLines(records){
   lines.forEach(l => { if(l.kind !== "core" && l.kind !== "min" && l.price === undefined) l.price = tkaPrice(l); });
   return { lines, rawTotal, hasSurvey, days };
 }
+/* 式の「計算済みの値」を書いておく。
+   ダウンロードしたExcelは「保護ビュー」で開くと式が再計算されず、値のない式は空欄に見えるため。 */
+function ucSetRes(ws, addr, result){
+  const c = ws.getCell(addr), v = c.value;
+  if(v && typeof v === "object" && v.formula) c.value = { formula: v.formula, result: (result == null ? "" : result) };
+}
+/* 小計→諸経費・法定福利費・調整金額・合計（amounts＝各明細行の金額。単価のない行は null） */
+function ucCalcSum(amounts, MC, hannyu){
+  const priced = amounts.filter(a => a != null);
+  if(!priced.length) return null;
+  const sub = priced.reduce((s, a) => s + a, 0);
+  if(sub === 0) return null;
+  const subN = sub - MC.core;
+  const keihi = Math.floor(subN * UC_RATE_SHOKEIHI + 1e-9) + MC.keihi, fukuri = Math.floor(subN * UC_RATE_FUKURI + 1e-9) + MC.fukuri;
+  const rest = sub + keihi + (hannyu || 0) + fukuri - (MC.core + MC.keihi + MC.fukuri);
+  const m = (((rest % UC_ADJ_UNIT) + UC_ADJ_UNIT) % UC_ADJ_UNIT) + MC.adj;
+  const adj = m === 0 ? null : -m;
+  return { sub, keihi, fukuri, adj, total: sub + keihi + (hannyu || 0) + fukuri + (adj || 0) };
+}
 /* 最低料金の日の固定分（コア小計・諸経費・法定福利費・端数）の合計 */
 function ucMinConst(lines){
   const o = { core: 0, keihi: 0, fukuri: 0, adj: 0, n: 0 };
@@ -8392,6 +8458,16 @@ async function ucMake(){
   ws.pageSetup.scale = 88;
   ws.pageSetup.printArea = `A1:H${UC_PAGE_END[lay.pages - 1]}`;
   for(let p = 0; p < lay.pages - 1; p++) ws.getRow(UC_PAGE_END[p]).addPageBreak();
+  // 計算済みの値も入れておく（保護ビューでも金額が見えるように）
+  {
+    const amts = lines.map((l, i) => { const f = ws.getCell(rowOf(i), 6).value; return typeof f === "number" ? l.qty * f : null; });
+    lines.forEach((l, i) => ucSetRes(ws, `G${rowOf(i)}`, amts[i]));
+    const cs = ucCalcSum(amts, MC, 0);
+    ucSetRes(ws, `G${rSub}`, cs && cs.sub);
+    [[rKei, cs && cs.keihi], [rFuk, cs && cs.fukuri], [rAdj, cs && cs.adj]].forEach(([r, v]) => { ucSetRes(ws, `F${r}`, v); ucSetRes(ws, `G${r}`, v); });
+    ucSetRes(ws, `G${rHan}`, null);
+    ucSetRes(ws, `G${rTot}`, cs && cs.total);
+  }
   wb.calcProperties = Object.assign({}, wb.calcProperties, { fullCalcOnLoad: true });
 
   const safe = s => String(s).replace(/[\\/:*?"<>|]/g, "");
