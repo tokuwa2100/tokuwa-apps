@@ -960,6 +960,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <div id="dc-ttl"></div>
       <span id="dc-warn"></span>
       <span id="dc-saved" style="font-size:12px;color:var(--green);font-weight:800;"></span>
+      <button class="btn btn-outline" id="dc-note-btn" onclick="dcAddNote()" style="display:none;">＋断り書き</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
@@ -976,7 +977,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.29.4";
+const APP_VERSION   = "1.30.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -2537,13 +2538,14 @@ function buildDateList(range) {
    1日未満（1.0人工に満たない）の人には 0.25人工を上乗せする（1人ごと）。
    上乗せしない人・日は、集計表の「人工の確認」で外せる（取引先×現場×日付ごとに保存）。 */
 function jyBase(hours){ const h = Number(hours) || 0; return h > 0 ? Math.ceil(h / 2 - 1e-9) * 0.25 : 0; }
+/* 上乗せは「人工の確認」で入れた人だけ（最初は入れない）。on に名前があればその人に0.25 */
 function jyOff(r){
-  try{ return (nbGet(ucClientKey(r), getEffectiveSite(r.site), { start: r.date, end: r.date }).jday || {}).off || {}; }catch(e){ return {}; }
+  try{ return (nbGet(ucClientKey(r), getEffectiveSite(r.site), { start: r.date, end: r.date }).jday || {}).on || {}; }catch(e){ return {}; }
 }
-function joyouNinku(r, w, offMap){
+function joyouNinku(r, w, onMap){
   const base = jyBase(w.hours);
-  const off = offMap || jyOff(r);
-  const bump = (base > 0 && base < 1 && !off[String(w.name || "").trim()]) ? 0.25 : 0;
+  const on = onMap || jyOff(r);
+  const bump = (base > 0 && base < 1 && on[String(w.name || "").trim()]) ? 0.25 : 0;
   return { base, bump, total: base + bump };
 }
 function jyAnyBump(records){
@@ -8942,7 +8944,7 @@ function jyRenderDays(box){
   if(!recs.length){ box.innerHTML = ""; return; }
   let h = `<details id="uc-days-det" ${box.dataset.open === "1" ? "open" : ""} ontoggle="document.getElementById('uc-days').dataset.open=this.open?'1':''">
     <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--primary);">👷 人工の確認（1日未満の上乗せを決める）　<span style="font-weight:400;color:var(--text2);">合計 ${Math.round(total * 100) / 100}人工・上乗せ ${nBump}件</span></summary>
-    <div class="hint" style="margin:6px 0;">人工は2時間ごとに0.25で数えます（2時間まで0.25、4時間まで0.5、6時間まで0.75、8時間まで1.0）。集計表には実質の人工だけを載せます。1日未満の人には、納品書・請求書・内訳書に出すときに0.25人工の上乗せが入ります（最初から入っています）。同じ現場でほかの作業があるなど、上乗せしない場合はここで外してください。</div>`;
+    <div class="hint" style="margin:6px 0;">人工は2時間ごとに0.25で数えます（2時間まで0.25、4時間まで0.5、6時間まで0.75、8時間まで1.0）。集計表も帳票も、最初は実質の人工です。1日未満の単発作業で0.25人工を上乗せするときは、ここでその人にチェックを入れると、納品書・請求書・内訳書に上乗せした人工と断り書きが入ります（帳票の画面で数量を直す方法でも構いません。断り書きは帳票の画面の「＋断り書き」で入ります）。</div>`;
   if(!rows.length) h += `<div class="hint">この期間に、1日未満の作業はありません。</div>`;
   else{
     h += `<div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;"><tr><th>日付</th><th>作業員</th><th>時間</th><th>人工</th><th>上乗せ</th><th>計上する人工</th></tr>`;
@@ -8962,9 +8964,9 @@ function jyBumpChange(date, name, on){
   const recs = getRecordsInPeriod(site, month).filter(r => r.date === date);
   if(!recs.length) return;
   const cl = ucClientKey(recs[0]), st = getEffectiveSite(recs[0].site);
-  const off = Object.assign({}, jyOff(recs[0]));
-  if(on) delete off[name]; else off[name] = true;
-  nbMark(cl, st, { start: date, end: date }, "jday", { off });
+  const onMap = Object.assign({}, jyOff(recs[0]));
+  if(on) onMap[name] = true; else delete onMap[name];
+  nbMark(cl, st, { start: date, end: date }, "jday", { on: onMap });
   renderTable();          // 集計表の人工も変わるので描き直す（この表も一緒に描き直される）
 }
 function ucDayChange(date, key, val){
@@ -9836,8 +9838,21 @@ function dcRefresh(){
   if(w) w.textContent = dcDoc.missing ? `単価が入っていない行が ${dcDoc.missing} 行あります。` : "";
 }
 function dcIdOf(d){ return dpId(d.kind, d.type, d.client, d.site || null, d.range); }
+/* 常用：0.25人工上乗せの断り書きを明細の最後に入れる */
+function dcAddNote(){
+  if(!dcDoc) return;
+  const txt = JY_NOTE.join("");
+  if(dcDoc.rows.some(r => r.kind === "head" && String(r.name || "").indexOf("0.25人工") >= 0)){ showToast("断り書きはもう入っています"); return; }
+  let i = dcDoc.rows.length;
+  while(i > 0 && !String(dcDoc.rows[i - 1].name || "").trim() && dcDoc.rows[i - 1].qty == null) i--;   // 空の枠行の前に入れる
+  const note = { kind: "head", name: txt, spec: "", unit: "", qty: null, price: null };
+  if(i < dcDoc.rows.length) dcDoc.rows[i] = note; else dcDoc.rows.push(note);
+  dcDirty = true; dcSavedNote("");
+  dcRefresh();
+}
 function dcShowDoc(d, suffix){
   dcDoc = dcCalc(d); dcDirty = false; dcSavedNote("");
+  document.getElementById("dc-note-btn").style.display = (d.type === "joyou" && d.kind !== "seikyu") ? "" : "none";
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-save-btn").style.display = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
@@ -9959,6 +9974,7 @@ async function dcShow(id){
   dcDoc = null; dcDirty = false;
   document.getElementById("dc-ttl").textContent = (DP_KIND[it.kind] || "帳票") + "　" + (it.client || "") + (it.site ? " ／ " + it.site : "") + "（印刷したもの）";
   document.getElementById("dc-save-btn").style.display = "none";
+  document.getElementById("dc-note-btn").style.display = "none";
   document.getElementById("dc-body").innerHTML = got.html;
   document.getElementById("dc-warn").textContent = "";
   document.getElementById("dc-overlay").classList.remove("hidden");
