@@ -239,7 +239,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .cf-btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .cf-btnrow button { width: auto; margin: 0; padding: 10px 16px; font-size: 13px; }
 /* 納品書・請求書まわりの小さいボタンは横に並べる（.btn の既定は幅いっぱいのため） */
-#nb-list .btn, #nb-check .btn, #pd-card .btn, #pd-card details .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
+#nb-list .btn, #nb-check .btn, #pd-card .btn, #pd-card details .btn, #tka-body .btn, #nb-alert .btn, #nb-card > details .btn { width: auto; margin: 0 6px 6px 0; }
 #cf-sheet { background: #fff; color: #222; border: 1px solid var(--border); border-radius: 8px; padding: 24px 20px; font-size: 13px; line-height: 1.7; }
 #cf-sheet .sh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 3px solid var(--orange); padding-bottom: 10px; }
 #cf-sheet .sh-title { font-size: 22px; font-weight: 800; letter-spacing: .28em; }
@@ -612,6 +612,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <input type="file" accept=".xlsx" style="display:none;" onchange="nbPickTemplate(event)">
     </label>
     <span id="nb-msg" style="font-size:12px;color:var(--text2);margin-left:8px;"></span>
+    <details style="margin-top:10px;" ontoggle="if(this.open) tkaRender()">
+      <summary>単価マスタを見る・直す</summary>
+      <div id="tka-body"></div>
+    </details>
     <details style="margin-top:10px;">
       <summary>取引先マスタを見る・直す</summary>
       <label class="tk-lb">会社名で探す</label>
@@ -768,6 +772,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" onclick="downloadExcel()">⬇️ Excelファイル</button>
       <button class="btn btn-outline" id="nohinsho-btn" style="display:none;" onclick="downloadNohinsho()">📄 納品書</button>
       <button class="btn btn-outline" id="uc-btn" style="display:none;" onclick="ucMake()">📋 内訳書Excel</button>
+      <label id="uc-price-wrap" style="font-size:12px;display:none;">内訳書の単価
+        <select id="uc-price-mode"><option value="master">単価マスタから入れる</option><option value="blank">空欄にする（手入力）</option></select>
+      </label>
     </div>
     <div id="nb-out" class="hidden" style="margin-top:10px;border-top:1.5px dashed var(--border);padding-top:10px;">
       <div style="font-size:13px;font-weight:800;margin-bottom:6px;">雛形で出す</div>
@@ -781,9 +788,16 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
             <option value="現場ごと">現場ごと</option>
           </select>
         </label>
+        <label style="font-size:12px;">請求書の明細
+          <select id="nb-seikyu-style">
+            <option value="auto">納品書を出した現場は一式</option>
+            <option value="isshiki">すべて一式</option>
+            <option value="detail">すべて明細を載せる</option>
+          </select>
+        </label>
         <label style="font-size:12px;">単価
           <select id="nb-price-mode">
-            <option value="master">品目マスタから入れる</option>
+            <option value="master">単価マスタから入れる</option>
             <option value="blank">空欄にする（手入力）</option>
           </select>
         </label>
@@ -876,7 +890,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.17.1";
+const APP_VERSION   = "1.18.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -1708,6 +1722,8 @@ function renderTable() {
   if(nb) nb.style.display = activeType === "core" ? "" : "none";
   const ucb = document.getElementById("uc-btn");
   if(ucb) ucb.style.display = activeType === "core" ? "" : "none";
+  const ucw = document.getElementById("uc-price-wrap");
+  if(ucw) ucw.style.display = activeType === "core" ? "" : "none";
   try{ if(typeof nbUpdateButtons === "function") nbUpdateButtons(); }catch(e){ console.error(e); }
 }
 
@@ -5136,6 +5152,13 @@ function tkFirebaseBackend(cfg){
                     err => console.error("listenMaster", err)));
     },
     setMaster: data => db.collection("torihiki").doc("master").set(data),
+    // 単価マスタ（古い版のアプリが取引先マスタを書き直しても消えないよう、別のドキュメントに持つ）
+    listenTanka(onChange){
+      unsubs.push(db.collection("torihiki").doc("tanka")
+        .onSnapshot(d => { if(d.exists) onChange(d.data() || {}); },
+                    err => console.error("listenTanka", err)));
+    },
+    setTanka: data => db.collection("torihiki").doc("tanka").set(data),
     // 納品書・請求書の発行記録（締め期間ごとに1ドキュメント）
     listenSeikyu(onChange){
       unsubs.push(db.collection("seikyu").onSnapshot(snap => {
@@ -7019,7 +7042,7 @@ function nbCoreLines(records){
     const name = l.kind === "core"
       ? nbCoreName(`φ${l.phi}`, l.L) + (l.opt ? ` ${l.opt}` : "")
       : l.name.replace(/　/g, " ") + (l.spec ? ` ${l.spec}` : "");
-    return { name, qty: l.qty, unit: l.unit, kind: l.kind || "" };
+    return { name, qty: l.qty, unit: l.unit, kind: l.kind || "", price: tkaPrice(l) };
   });
 }
 function nbJoyouLines(records){
@@ -7240,6 +7263,7 @@ async function nbMakeNouhin(){
       ws.getCell(`D${r}`).value = ln.qty;
       if(ln.unit) ws.getCell(`E${r}`).value = ln.unit;
       if(blank) ws.getCell(`F${r}`).value = null;
+      else if(ln.price != null) ws.getCell(`F${r}`).value = ln.price;   // アプリの単価マスタを優先。なければExcelの品目マスタ
     }
     if(i === 0) ws.getCell(`I${r}`).value = site;
   });
@@ -7288,12 +7312,26 @@ async function nbMakeSeikyu(){
 
   // 1行＝1行。現場名の見出し行＋品名行
   const rows = [];
+  const skSel = document.getElementById("nb-seikyu-style");
+  const skStyle = skSel ? skSel.value : "auto";
+  const skMissing = [];
+  let nIsshiki = 0;
   sites.forEach(s => {
     const recs = getRecordsInPeriod(s, month);
     const lines = nbLinesFor(recs).filter(l => l.qty > 0);
     if(!lines.length) return;
+    // 一式請求：コアで、納品書を出してある現場（または「すべて一式」）は、納品書と同じ計算の合計を1行で載せる
+    const isshiki = activeType === "core" && (skStyle === "isshiki" ||
+      (skStyle === "auto" && !!nbGet(c["得意先名"], s, range).nouhin));
+    if(isshiki){
+      const t = tkaTotal(lines);
+      if(t.missing) skMissing.push(s);
+      rows.push({ name: `${s}　コア・探査工事`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true });
+      nIsshiki++;
+      return;
+    }
     if(sites.length > 1 || unit !== "現場ごと") rows.push({ head: `【${s}】` });
-    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit }));
+    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: ln.price }));
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
 
@@ -7312,7 +7350,9 @@ async function nbMakeSeikyu(){
       ws.getCell(`D${r}`).value = rw.name;
       ws.getCell(`G${r}`).value = rw.qty;
       if(rw.unit) ws.getCell(`H${r}`).value = rw.unit;
-      if(blank) ws.getCell(`J${r}`).value = null;
+      if(blank && !rw.isshiki) ws.getCell(`J${r}`).value = null;
+      else if(rw.price != null) ws.getCell(`J${r}`).value = rw.price;
+      else if(rw.isshiki) ws.getCell(`J${r}`).value = null;
     }
   });
   const tail = unit === "現場ごと" ? `_${site}` : "";
@@ -7328,7 +7368,9 @@ async function nbMakeSeikyu(){
   if(rows.length > MAX){
     showToast(`⚠️ 明細が${rows.length}行あり、請求書に載るのは${MAX}行までです。残り${rows.length-MAX}行は手で足してください`);
   }else{
-    showToast(`📑 請求書を出しました（${unit}）`);
+    showToast(skMissing.length
+      ? `⚠️ 請求書を出しました。単価マスタにない項目があるため、${skMissing.join("・")} の一式金額は空欄です`
+      : `📑 請求書を出しました（${unit}${nIsshiki ? "・一式" + nIsshiki + "件" : ""}）`);
   }
 }
 
@@ -8133,6 +8175,9 @@ async function ucMake(){
   }
 
   const QFMT = "#,##0;[RED]-#,##0";
+  const ucSel = document.getElementById("uc-price-mode");
+  const ucBlank = !!ucSel && ucSel.value === "blank";
+  let nPriced = 0;
   const rowOf = i => lay.slots[i].row;
   // ひな形のセルは書式を共有しているので、変えるセルだけ写しを作ってから変える
   const restyle = (r, c, fn) => { const x = ws.getCell(r, c); const st = JSON.parse(JSON.stringify(x.style || {})); fn(st); x.style = st; };
@@ -8144,6 +8189,8 @@ async function ucMake(){
     ws.getCell(r, 4).value = l.unit;
     ws.getCell(r, 5).value = l.qty;
     restyle(r, 5, st => { st.numFmt = l.dec ? "#,##0.0;[RED]-#,##0.0" : QFMT; });
+    const price = ucBlank ? null : tkaPrice(l);
+    if(price != null){ ws.getCell(r, 6).value = price; nPriced++; }
     ws.getCell(r, 7).value = { formula: `IF(F${r}="","",E${r}*F${r})`, result: "" };
   });
   // 小計：ページごとの明細範囲をつなぐ
@@ -8187,8 +8234,143 @@ async function ucMake(){
   a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   a.download = `内訳書_${safe(clientName)}_${safe(site)}_${range.start}〜${range.end}.xlsx`;
   a.click();
-  showToast(`📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ）。単価を入れると金額が出ます`);
+  showToast(ucBlank ? `📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ）。単価を入れると金額が出ます`
+    : (nPriced === lines.length ? `📋 内訳書を出しました（明細${lines.length}行・${lay.pages}ページ・単価入り）`
+       : `📋 内訳書を出しました。単価マスタにない${lines.length - nPriced}行は単価が空欄です`));
 }
+</script>
+
+<script>
+/* ===== 単価マスタ（アプリの中で登録・PC間で共有） v1.18.0 =====
+   コア穿孔＝径ごとの㎝単価 × 穿孔長(㎝)。10円単位に四捨五入。
+   天井裏・高車・養生なしは割増率（％）。そのほかの項目は1つずつ単価を持つ。
+   納品書・請求書・内訳書のすべてがこの単価を使う。 */
+const TKA_KEY = "TOKUWA_SHUKEI_TANKA_V1";
+const TKA_ITEMS = [["水処理養生費", "箇所"], ["真空パッド", "台"], ["レントゲン工", "日"], ["レントゲン 調査面", "箇所"],
+                   ["鉄筋探査工", "日"], ["鉄筋探査 調査面 □300", "箇所"], ["鉄筋探査 調査面 □600", "箇所"], ["ハツリ作業", "時間"]];
+const TKA_PHIS = [25, 32, 40, 50, 65, 75, 80, 100, 110, 125, 130, 150, 160, 180, 200];
+let tkaData = null, tkaTimer = null, tkaPushing = false;
+function tkaDefault(){ return { cm: {}, deck: {}, rate: { tenjo: 50, kosha: 50, noyojo: 0 }, items: {} }; }
+function tkaFix(d){
+  const o = tkaDefault();
+  if(d && typeof d === "object"){
+    Object.assign(o.cm, d.cm || {}); Object.assign(o.deck, d.deck || {});
+    Object.assign(o.rate, d.rate || {}); Object.assign(o.items, d.items || {});
+  }
+  return o;
+}
+function tkaGet(){
+  if(!tkaData){ try{ tkaData = tkaFix(JSON.parse(localStorage.getItem(TKA_KEY) || "null")); }catch(e){ tkaData = tkaDefault(); } }
+  return tkaData;
+}
+function tkaNum(v){ const n = Number(v); return (v !== "" && v != null && isFinite(n)) ? n : null; }
+function tkaRound10(v){ return Math.round(v / 10 + 1e-9) * 10; }
+/* 1行の単価。登録がなければ null（空欄） */
+function tkaPrice(l){
+  const T = tkaGet();
+  if(l.kind === "core"){
+    let base;
+    if(l.L === "デッキ"){ base = tkaNum(T.deck[l.phi]); if(!base) return null; }
+    else{ const cm = tkaNum(T.cm[l.phi]); if(!cm) return null; base = tkaRound10(cm * Number(l.L) / 10); }
+    let rate = 0;
+    String(l.opt || "").split("・").forEach(o => {
+      if(o === "天井裏") rate += tkaNum(T.rate.tenjo) || 0;
+      if(o === "高車") rate += tkaNum(T.rate.kosha) || 0;
+      if(o === "養生なし") rate += tkaNum(T.rate.noyojo) || 0;
+    });
+    return rate ? tkaRound10(base * (1 + rate / 100)) : base;
+  }
+  const key = String(l.name || "").replace(/　/g, " ") + (l.spec ? ` ${l.spec}` : "");
+  const p = tkaNum(T.items[key]);
+  return p ? p : null;
+}
+/* 納品書・内訳書と同じ計算で合計を出す（一式請求用）。単価のない行があれば missing に数える */
+function tkaTotal(lines){
+  let sub = 0, missing = 0;
+  lines.forEach(l => { if(l.price == null) missing++; else sub += Math.round(l.qty * l.price); });
+  const keihi = Math.floor(sub * UC_RATE_SHOKEIHI + 1e-9), fukuri = Math.floor(sub * UC_RATE_FUKURI + 1e-9);
+  const adj = -((sub + keihi + fukuri) % UC_ADJ_UNIT);
+  return { sub, keihi, fukuri, adj, total: sub + keihi + fukuri + adj, missing };
+}
+function tkaSave(){
+  try{ localStorage.setItem(TKA_KEY, JSON.stringify(tkaGet())); }catch(e){}
+  if(typeof nbBackend === "undefined" || !nbBackend || !nbBackend.setTanka) return;
+  clearTimeout(tkaTimer);
+  tkaTimer = setTimeout(() => {
+    tkaPushing = true;
+    Promise.resolve(nbBackend.setTanka(Object.assign({}, tkaGet(), { updatedAt: tkNowIso(), updatedBy: tkEditor() || "" })))
+      .catch(e => { console.error(e); showToast("⚠️ 単価マスタを共有に送れませんでした"); })
+      .then(() => { setTimeout(() => { tkaPushing = false; }, 300); });
+  }, 700);
+}
+function tkaCloudStart(backend){
+  if(!backend || !backend.listenTanka) return;
+  backend.listenTanka(data => {
+    if(tkaPushing) return;
+    tkaData = tkaFix(data);
+    try{ localStorage.setItem(TKA_KEY, JSON.stringify(tkaData)); }catch(e){}
+    const a = document.activeElement;
+    if(!(a && a.closest && a.closest("#tka-body"))) tkaRender();
+  });
+}
+function tkaPhis(){
+  const T = tkaGet(), set = new Set(TKA_PHIS);
+  Object.keys(T.cm).concat(Object.keys(T.deck)).forEach(k => { if(Number(k) > 0) set.add(Number(k)); });
+  try{ getEffectiveRecords().forEach(r => { if(detectType(r) === "core") (r.workers || []).forEach(w => (w.cores || []).forEach(c => { if(Number(c.diamNum) > 0) set.add(Number(c.diamNum)); })); }); }catch(e){}
+  return [...set].sort((a, b) => a - b);
+}
+function tkaSet(group, key, el){
+  const T = tkaGet(), v = tkaNum(el.value);
+  if(v == null) delete T[group][key]; else T[group][key] = v;
+  tkaSave();
+  if(group === "cm"){ const ex = document.getElementById("tka-ex-" + key); if(ex) ex.textContent = tkaExample(key); }
+}
+function tkaExample(phi){
+  const cm = tkaNum(tkaGet().cm[phi]);
+  return cm ? `L=200 → ${tkaRound10(cm * 20).toLocaleString()}円` : "";
+}
+function tkaAddPhi(){
+  const el = document.getElementById("tka-newphi"), v = Math.round(Number(el.value));
+  if(!(v > 0)){ showToast("❌ 径を数字で入れてください"); return; }
+  const T = tkaGet();
+  if(!(v in T.cm)) T.cm[v] = "";
+  tkaRender();
+  const inp = document.querySelector(`#tka-body input[data-cm="${v}"]`); if(inp) inp.focus();
+}
+function tkaRender(){
+  const body = document.getElementById("tka-body");
+  if(!body) return;
+  const T = tkaGet();
+  const val = v => (v == null || v === "") ? "" : esc(v);
+  const inp = (group, key, extra) => `<input type="number" inputmode="numeric" min="0" step="1" value="${val(T[group][key])}" ${extra || ""} oninput="tkaSet('${group}','${esc(key)}',this)" style="width:90px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;text-align:right;font-family:inherit;">`;
+  let h = `<div class="hint" style="margin:6px 0;">ここに入れた単価が、納品書・請求書・内訳書のすべてに入ります。入力するとすぐ保存され、ほかのPCにも共有されます。空欄の項目は、帳票でも単価が空欄になります。</div>`;
+  h += `<div style="font-weight:800;font-size:13px;margin:10px 0 4px;">コア穿孔（㎝単価 × 穿孔長㎝・10円単位に四捨五入）</div>
+    <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>穿孔径</th><th>㎝単価（円）</th><th>計算の例</th><th>デッキ 1本（円）</th></tr>`;
+  tkaPhis().forEach(p => {
+    h += `<tr><td class="row-hd">φ${p}</td><td>${inp("cm", String(p), `data-cm="${p}"`)}</td><td id="tka-ex-${p}" style="font-size:11px;color:var(--text2);text-align:left;">${tkaExample(p)}</td><td>${inp("deck", String(p))}</td></tr>`;
+  });
+  h += `</table></div>
+    <div style="margin:6px 0 12px;font-size:12px;">径を追加：φ <input id="tka-newphi" type="number" min="1" style="width:70px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;"> <button class="btn btn-outline" onclick="tkaAddPhi()">追加</button>
+      <span style="color:var(--text2);">（L=150以下は15㎝として計算します）</span></div>`;
+  h += `<div style="font-weight:800;font-size:13px;margin:10px 0 4px;">割増（通常の単価に対して）</div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;align-items:center;">
+      <label>天井裏 ＋${inp("rate", "tenjo")} ％</label><label>高車 ＋${inp("rate", "kosha")} ％</label><label>養生なし ＋${inp("rate", "noyojo")} ％（安くするときはマイナス）</label></div>
+    <div class="hint">天井裏と高車が両方付く行は、2つの率を足します。作業によって率を変えたいときは、出したExcelで単価を直してください。</div>`;
+  h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">そのほかの項目</div>
+    <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
+  TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
+  h += `</table></div><div class="hint">諸経費は小計の10％、法定福利費は小計の5％、調整金額は1,000円未満の切り捨てで、帳票の中で自動計算します。</div>`;
+  body.innerHTML = h;
+}
+(function(){
+  // 共有が始まったら単価マスタも受け取る
+  if(typeof nbCloudStart === "function"){
+    const orig = nbCloudStart;
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } return r; };
+  }
+  try{ if(typeof nbBackend !== "undefined" && nbBackend) tkaCloudStart(nbBackend); }catch(e){}
+  try{ tkaRender(); }catch(e){ console.error(e); }
+})();
 </script>
 
 </body>
