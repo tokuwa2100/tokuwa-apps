@@ -880,13 +880,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
   <!-- 出した帳票 -->
   <div class="card hidden" id="dp-card">
-    <div class="card-title blue">📁 出した帳票（納品書・請求書・内訳書）</div>
-    <p class="tk-p">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
+    <details id="dp-det">
+    <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・内訳書） <span id="dp-badge" class="tk-badge"></span><span style="font-size:12px;font-weight:400;color:var(--text2);margin-left:auto;">押すと開きます</span></div></summary>
+    <p class="tk-p" style="margin-top:8px;">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
       <label style="font-size:12px;">探す<br><input id="dp-q" class="tk-in" placeholder="取引先・現場・№" oninput="dpRender()" style="width:200px;"></label>
       <label style="font-size:12px;">種類<br><select id="dp-kind" onchange="dpRender()"><option value="">すべて</option><option value="nouhin">納品書</option><option value="seikyu">請求書</option><option value="uchiwake">内訳書</option></select></label>
     </div>
     <div id="dp-body"></div>
+    </details>
   </div>
 
   <!-- 作業データの取り出し -->
@@ -973,7 +975,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.28.0";
+const APP_VERSION   = "1.28.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9449,6 +9451,12 @@ function dpRender(){
   if(!card || !body) return;
   const all = Object.values(dpItems).filter(x => x && x.id);
   card.classList.toggle("hidden", !all.length);
+  const badge = document.getElementById("dp-badge");
+  if(badge){
+    const un = all.filter(x => x.saved && !x.printed).length;
+    badge.textContent = un ? `${all.length}件（未印刷 ${un}）` : `${all.length}件`;
+    badge.style.background = un ? "#ffe0b2" : ""; badge.style.color = un ? "#e65100" : "";
+  }
   if(!all.length){ body.innerHTML = ""; return; }
   const q = (document.getElementById("dp-q") || {}).value || "";
   const kind = (document.getElementById("dp-kind") || {}).value || "";
