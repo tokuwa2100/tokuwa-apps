@@ -973,7 +973,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.6";
+const APP_VERSION   = "1.28.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7204,6 +7204,8 @@ function nbJoyouLines(records){
   const tools = {};
   records.forEach(r => (r.tools || []).forEach(t => { if(t && t.name && t.qty) tools[t.name] = (tools[t.name] || 0) + Number(t.qty); }));
   sortTools(Object.keys(tools)).forEach(n => { if(tools[n] > 0) lines.push({ name: n, unit: nbToolUnit(n), qty: tools[n] }); });
+  // 単価マスタ（常用の単価）に入っている項目は自動で単価を付ける。無ければ空欄＝手入力
+  lines.forEach(l => { try{ const p = tkaNum(tkaGet().items[l.name]); l.price = p ? p : null; }catch(e){ l.price = null; } });
   return lines;
 }
 const NB_TOOL_UNIT = { "切断砥石": "枚", "フィルター": "枚", "セイバーソーブレード": "本", "カップリング": "個", "アセチレンガス": "本" };
@@ -7822,16 +7824,16 @@ async function nbMakeSeikyu(){
     if(isshiki){
       // 常用は単価を手で入れるので、一式の金額は空欄で出す（納品書の合計を見て入れる）
       // 出してある納品書の合計があればそれを使う（画面で単価を直した分も反映）。なければ単価マスタで計算
-      const t = nh.total != null ? { missing: 0, total: nh.total } : (isJoyouSk ? { missing: 0, total: null } : tkaTotal(lines));
-      if(t.missing) skMissing.push(s);
-      if(isJoyouSk && nh.total == null) skHand++;
+      const t = nh.total != null ? { missing: 0, total: nh.total } : tkaTotal(lines);
+      if(t.missing && !isJoyouSk) skMissing.push(s);
+      if(isJoyouSk && t.missing) skHand++;
       rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true, dno: nh.no, ddate: nh.date });
       nIsshiki++;
       return;
     }
     const first = rows.length;
     if(sites.length > 1 || unit !== "現場ごと") rows.push({ head: `【${s}】` });
-    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: isJoyouSk ? null : ln.price, hand: isJoyouSk }));
+    lines.forEach(ln => rows.push({ name: ln.name, qty: ln.qty, unit: ln.unit, price: ln.price, hand: isJoyouSk && ln.price == null }));
     if(rows[first]){ rows[first].dno = nh.no; rows[first].ddate = nh.date; }
   });
   if(!rows.length){ showToast("❌ 出せる明細がありません"); return; }
@@ -9128,6 +9130,8 @@ const TKA_KEY = "TOKUWA_SHUKEI_TANKA_V1";
 const TKA_ITEMS = [["水処理養生費", "箇所"], ["真空パッド", "台"], ["レントゲン工", "日"], ["レントゲン 調査面", "箇所"],
                    ["鉄筋探査工", "日"], ["鉄筋探査 調査面 □300", "箇所"], ["鉄筋探査 調査面 □600", "箇所"], ["ハツリ作業", "時間"]];
 const TKA_PHIS = [25, 32, 40, 50, 65, 75, 80, 100, 110, 125, 130, 150, 160, 180, 200];
+/* 常用の項目（人工・残業と、集計表に出る工具）。ハツリ作業は「そのほかの項目」と共通 */
+const TKA_JOYOU = [["常用", "人工"], ["残業", "時間"]].concat(TOOL_ORDER.map(n => [n, nbToolUnit(n)]));
 let tkaData = null, tkaTimer = null, tkaPushing = false;
 const TKA_COLS = [["cm", "RC ㎝単価"], ["deck", "デッキ開口"], ["asu", "アスロック"], ["alc100", "ALC 100"], ["alc120", "ALC 120"]];
 function tkaDefault(){ return { cm: {}, deck: {}, asu: {}, alc100: {}, alc120: {}, rate: { tenjo: 50, kosha: 50 }, items: {}, holRate: "", min: { wd: {}, sat: {}, hol: {} } }; }
@@ -9303,6 +9307,11 @@ function tkaRender(){
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">そのほかの項目</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
+  h += `</table></div>`;
+  h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">常用の単価</div>
+    <div class="hint" style="margin:0 0 6px;">入れておくと、常用の納品書・請求書・内訳書に単価が自動で入ります（空欄の項目は帳票でも空欄＝手入力）。工具は集計表に出る名前と同じです。</div>
+    <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
+  TKA_JOYOU.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>
     <div style="margin-top:10px;">
       <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">📂 ファイルから取り込む<input type="file" accept=".json,application/json" style="display:none;" onchange="tkaImport(event)"></label>
@@ -9562,7 +9571,7 @@ async function dcBuild(kind){
       const nh = nbNouhinRef(c["得意先名"], sname, range, activeType);
       const dd = nh.date ? `${nh.date.getFullYear()}/${nh.date.getMonth() + 1}/${nh.date.getDate()}` : "";
       if(isshiki){
-        const t = nh.total != null ? { missing: 0, total: nh.total } : (isJoyou ? { missing: 1, total: null } : tkaTotal(lines));
+        const t = nh.total != null ? { missing: 0, total: nh.total } : tkaTotal(lines);
         rows.push({ name: `${sname}　${isJoyou ? "常用工事" : "コア・探査工事"}`, spec: "", unit: "式", qty: 1, price: t.missing ? null : t.total, dno: nh.no, ddate: dd });
         return;
       }
