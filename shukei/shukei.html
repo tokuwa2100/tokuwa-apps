@@ -968,7 +968,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.27.0";
+const APP_VERSION   = "1.27.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -7195,7 +7195,16 @@ function nbJoyouLines(records){
     const h = aggregateHatsuri(records);
     if(h.total > 0) lines.push({ name: "ハツリ作業", unit: "時間", qty: Math.round(h.total * 10) / 10, dec: true });
   }catch(e){}
+  // 使用工具（集計表と同じ項目・数量）。機械は「日」、消耗品はそれぞれの単位
+  const tools = {};
+  records.forEach(r => (r.tools || []).forEach(t => { if(t && t.name && t.qty) tools[t.name] = (tools[t.name] || 0) + Number(t.qty); }));
+  sortTools(Object.keys(tools)).forEach(n => { if(tools[n] > 0) lines.push({ name: n, unit: nbToolUnit(n), qty: tools[n] }); });
   return lines;
+}
+const NB_TOOL_UNIT = { "切断砥石": "枚", "フィルター": "枚", "セイバーソーブレード": "本", "カップリング": "個", "アセチレンガス": "本" };
+function nbToolUnit(name){
+  const k = Object.keys(NB_TOOL_UNIT).find(x => String(name).indexOf(x) === 0);
+  return k ? NB_TOOL_UNIT[k] : "日";
 }
 function nbAnchorLines(records){
   const totals = {}, order = [];
