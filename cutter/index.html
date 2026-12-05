@@ -95,13 +95,14 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .band .txt span{font-size:12px;color:var(--muted)}
 
   /* ── 内訳 ── */
-  table{width:100%;border-collapse:collapse;font-size:14px}
-  td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
-  td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap;padding-left:10px}
-  td.lbl{color:#444;font-weight:400;white-space:normal}
-  td.lbl .hint{display:block}
-  tr.sum td{background:#fafbfc;font-weight:900;border-bottom:1px solid var(--field)}
-  tr.sum td.lbl{color:var(--text);font-weight:900}
+  /* 表の決まりはこの画面の表（内訳 .bk・単価表 .ptbl）だけに効かせる。帳票（共通部品の表）には効かせない */
+  .bk,.ptbl{width:100%;border-collapse:collapse;font-size:14px}
+  .bk td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .bk td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap;padding-left:10px}
+  .bk td.lbl{color:#444;font-weight:400;white-space:normal}
+  .bk td.lbl .hint{display:block}
+  .bk tr.sum td{background:#fafbfc;font-weight:900;border-bottom:1px solid var(--field)}
+  .bk tr.sum td.lbl{color:var(--text);font-weight:900}
 
   .total{margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--green-dk);color:#fff;
     display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -167,7 +168,6 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .panel select{flex:0 1 auto;max-width:70%}
   .ptbl{table-layout:fixed}
   .ptbl th,.ptbl td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:center;white-space:normal}
-  .ptbl td:last-child{padding-left:4px;text-align:center}
   .ptbl th{font-size:12px;font-weight:800;color:#333;line-height:1.3}
   .ptbl th:first-child{width:74px;text-align:left}
   .ptbl td input{width:100%;max-width:120px;padding:8px 6px;text-align:center}
@@ -292,7 +292,7 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
 
   <div class="card">
     <h2>内訳</h2>
-    <table>
+    <table class="bk">
       <tr><td class="lbl">基本単価 P</td><td id="o-P">—</td></tr>
       <tr id="r-rate"><td class="lbl">補正単価 <span class="hint">最低金額への移行補正</span></td><td id="o-rate">—</td></tr>
       <tr id="r-ih"><td class="lbl">m単価（手切り込み） <span class="hint">（P×L＋手切り）÷L を10円単位に切上げ</span></td><td id="o-ih">—</td></tr>
@@ -635,7 +635,7 @@ function calc(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ。docs/他アプリ連携_指示書.md）
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
   authDomain: "tokuwa-apps.firebaseapp.com",
