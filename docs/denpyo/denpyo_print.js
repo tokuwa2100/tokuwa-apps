@@ -14,7 +14,8 @@
      to:   { name, keisho:"御中", person:"", zip, addr, tel, fax, code },
      from: { name, rep, zip, addr, tel, fax, reg, bank:["…","…"], holder, seikyuNote, nouhinNote },
      rows: [ { kind:"head", name:"現場名" },                         // 見出しの行（幅いっぱい）
-             { name:"コア穿孔 φ75", spec:"L=200", qty:10, unit:"本", price:3500, memo:"", ddate:"", dno:"" } ],
+             { name:"コア穿孔 φ75", spec:"L=200", qty:10, unit:"本", price:3500, memo:"", ddate:"", dno:"" },
+             { name:"諸経費", qty:1, unit:"式", amtFixed:30000 } ],                 // 単価なしで金額だけ（一式）は amtFixed
      sums: [ { key:"keihi", name:"諸経費", amt:null }, ... ],        // 省略すると種類ごとの既定（請求書・見積書は無し）
      mc:   { core:0, keihi:0, fukuri:0, adj:0 },                     // コアの最低料金の日の固定額（通常は0）
      showTax: true, taxRate: 0.10, round: "切り捨て" | "四捨五入" | "切り上げ",
@@ -65,7 +66,11 @@
     if (!d.sums) d.sums = defaultSums(d);
     d.sums.forEach(s => { if (s.qty == null) s.qty = 1; if (s.unit == null) s.unit = "式"; });
     let sub = 0;
-    d.rows.forEach(r => { r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(num(r.qty) * num(r.price)) : null; if (r.amt != null) sub += r.amt; });
+    d.rows.forEach(r => {   // 数量×単価。単価が無いときは amtFixed（金額を直接入れたもの）
+      const fx = num(r.amtFixed);
+      r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(num(r.qty) * num(r.price)) : (isLine(r) && fx != null ? fx : null);
+      if (r.amt != null) sub += r.amt;
+    });
     d.sub = sub;
     const base = sub - d.mc.core;
     const lines = d.rows.filter(isLine), amts = lines.map(r => r.amt);

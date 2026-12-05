@@ -886,6 +886,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
         <button class="btn btn-primary" onclick="dcOpen('seikyu')">🖨 請求書</button>
         <button class="btn btn-primary" onclick="dcOpen('uchiwake')">🖨 内訳書</button>
         <button class="btn btn-primary" onclick="dcOpen('mitsumori')">🖨 見積書</button>
+        <button class="btn btn-outline" onclick="dcNewMitsumori()">📄 見積書を新しく作る（日報なし）</button>
         <span class="hint" style="margin:0;">画面で単価や摘要を直してから、そのまま印刷（紙・PDF）。印刷した内容は共有に保管されます。請求書の単位・明細の設定は上と同じものを使います。</span>
       </div>
       <div class="hint">読み込んだ「納品書・請求書.xlsx」の体裁で出します。単価を「空欄にする」と、数量だけ入った状態で出るので、Excel側で単価を打てば金額・消費税・合計が計算されます。条件で変わる分や一式も同じようにExcel側で直してください。</div>
@@ -990,6 +991,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
 <div class="toast" id="toast"></div>
 
+<!-- 見積書を新しく作る（相手と件名を選ぶ） -->
+<div id="dc-new-wrap" class="hidden" style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:310;display:flex;align-items:center;justify-content:center;padding:12px;">
+  <div id="dc-new" style="background:#fff;border-radius:12px;padding:16px;max-width:460px;width:100%;"></div>
+</div>
 <!-- 画面で仕上げて印刷する帳票 -->
 <div id="dc-overlay" class="hidden">
   <div id="dc-box">
@@ -1008,7 +1013,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     </div>
     <div id="dc-pick" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-prev" style="display:none;background:#e5e7eb;padding:10px;overflow:auto;"></div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。一式などで単価を入れないときは、金額の欄に直接金額を入れられます（単価を入れると数量×単価の計算に戻ります）。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -1020,7 +1025,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.37.0";
+const APP_VERSION   = "1.38.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9659,14 +9664,7 @@ async function dcBuild(kind){
   const rows = [];
   let unit = "", sites = [site], mc = { core: 0, keihi: 0, fukuri: 0, adj: 0 };
 
-  if(kind === "mitsumori"){
-    // 見積書：明細は空の表に手入力（品名を打つと単価マスタの単価が入る）。№は印刷のときに取る
-    const d = { kind, type: activeType, c, client: c["得意先名"], site: site || "", toName: c["得意先名"], toPerson: "",
-      unit: "", range, month, rows: [], sums: [], mc, jisha, no: "", date: nbToday(), dateText: "",
-      mitsumori: Object.assign({}, DC_MI_DEFAULT, { kouji: site || "" }), title: `${site || ""}　見積書　${c["得意先名"]} 様` };
-    dcPad(d);
-    return d;
-  }
+  if(kind === "mitsumori") return dcMitsumoriDoc(c, site, month, range, jisha);
   if(kind === "seikyu"){
     const sel = document.getElementById("nb-seikyu-unit");
     unit = (sel && sel.value) || String(c["請求書の単位"] || "").trim() || "取引先ごと";
@@ -9725,12 +9723,49 @@ async function dcBuild(kind){
   dcPad(d);
   return d;
 }
+/* 見積書の空の帳票（明細は手入力。品名を打つと単価マスタの単価が入る。№は発番のときに取る） */
+function dcMitsumoriDoc(c, site, month, range, jisha){
+  const d = { kind: "mitsumori", type: activeType, c, client: c["得意先名"], site: site || "", toName: c["得意先名"], toPerson: "",
+    unit: "", range, month, rows: [], sums: [], mc: { core: 0, keihi: 0, fukuri: 0, adj: 0 }, jisha, no: "", date: nbToday(), dateText: "",
+    mitsumori: Object.assign({}, DC_MI_DEFAULT, { kouji: site || "" }), title: `${site || ""}　見積書　${c["得意先名"]} 様` };
+  dcPad(d);
+  return d;
+}
+/* 日報が無くても見積書を作る：取引先マスタから相手を選び、件名を入れて開く */
+async function dcNewMitsumori(){
+  const jisha = await dcJisha();
+  if(!jisha){ showToast("❌ 先に雛形（納品書・請求書.xlsx）を読み込んでください"); return; }
+  const list = (nbClients || []).map((c, i) => ({ c, i })).filter(x => String(x.c["得意先名"] || "").trim())
+    .sort((a, b) => String(a.c["得意先名"]).localeCompare(String(b.c["得意先名"]), "ja"));
+  const box = document.getElementById("dc-new");
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">見積書を新しく作る</div>
+    <div class="hint" style="margin:0 0 6px;">取引先マスタから相手を選び、件名（工事名）を入れてください。取引先がマスタに無いときは、先に取引先マスタに登録してください。</div>
+    <label style="font-size:12px;display:block;margin-bottom:6px;">取引先<br><input list="dc-new-list" id="dc-new-client" class="tk-in" placeholder="名前の一部を打つと候補が出ます" style="width:100%;"></label>
+    <datalist id="dc-new-list">${list.map(x => `<option value="${esc(x.c["得意先名"])}">`).join("")}</datalist>
+    <label style="font-size:12px;display:block;margin-bottom:8px;">件名（工事名）<br><input id="dc-new-site" class="tk-in" placeholder="例：〇〇ビル改修工事" style="width:100%;"></label>
+    <div style="display:flex;gap:8px;"><button class="btn btn-primary" onclick="dcNewMitsumoriGo()">開く</button><button class="btn btn-outline" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button></div>`;
+  document.getElementById("dc-new-wrap").classList.remove("hidden");
+  setTimeout(() => { const e = document.getElementById("dc-new-client"); if(e) e.focus(); }, 50);
+}
+async function dcNewMitsumoriGo(){
+  const name = (document.getElementById("dc-new-client").value || "").trim();
+  const site = (document.getElementById("dc-new-site").value || "").trim();
+  const c = (nbClients || []).find(x => String(x["得意先名"] || "").trim() === name) || nbFindClient(name);
+  if(!c){ alert("取引先マスタに「" + name + "」がありません。名前を候補から選ぶか、先にマスタに登録してください。"); return; }
+  if(!site){ alert("件名（工事名）を入れてください。"); return; }
+  const jisha = await dcJisha();
+  const today = nbToday(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const range = getPeriodRange(month, nbCutoffOf(c));
+  document.getElementById("dc-new-wrap").classList.add("hidden");
+  dcShowDoc(dcMitsumoriDoc(c, site, month, range, jisha));
+}
 /* 金額の計算（画面で直した分をそのまま使う） */
 function dcCalc(d){
   let sub = 0, miss = 0;
   d.rows.forEach(r => {
     if(r.kind === "head"){ r.amt = null; return; }
-    r.amt = (r.qty == null || r.price == null) ? null : Math.round(r.qty * r.price);
+    // 数量×単価があれば計算。単価が無いときは、金額の欄に直接入れた値（一式など）
+    r.amt = (r.qty == null || r.price == null) ? (r.amtFixed == null ? null : r.amtFixed) : Math.round(r.qty * r.price);
     if(r.amt == null){ if(String(r.name || "").trim() || r.qty != null) miss++; }   // 空いている枠行は数えない
     else sub += r.amt;
   });
@@ -9840,7 +9875,7 @@ function dcSheetHtml(d, edit){
       + `<td class="r">${head ? "" : inp(r.qty, "n", `data-i="${i}" data-k="qty"`)}</td>`
       + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
       + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
-      + `<td class="r money" data-amt="${i}">${dcYen(r.amt)}</td>`
+      + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : r.amt}" data-i="${i}" data-k="amt" inputmode="decimal" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
       + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`);
   });
   d.sums.forEach((s, k) => {
@@ -9931,7 +9966,12 @@ function dcHead(el){
 }
 function dcEdit(el){
   const r = dcDoc.rows[Number(el.dataset.i)], k = el.dataset.k;
-  if(k === "qty" || k === "price") r[k] = el.value.trim() === "" ? null : dcNum(el.value);
+  if(k === "amt"){
+    // 金額を直接入れたら、その金額をそのまま使う（単価は空にする）。消せば計算に戻る
+    r.amtFixed = el.value.trim() === "" ? null : dcNum(el.value);
+    if(r.amtFixed != null && r.price != null){ r.price = null; const pi = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="price"]`); if(pi) pi.value = ""; }
+  }
+  else if(k === "qty" || k === "price"){ r[k] = el.value.trim() === "" ? null : dcNum(el.value); if(k === "price" && r.price != null) r.amtFixed = null; }
   else r[k] = el.value;
   if(k === "name" && dcDoc.kind !== "uchiwake" && dcDoc.kind !== "mitsumori") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
   // 見積書：品名を打ったら単価マスタ（そのほかの項目・常用の単価）に同じ名前があれば単価を入れる
@@ -9962,7 +10002,11 @@ function dcUpdate(){
   dcCalc(dcDoc);
   const box = document.getElementById("dc-body");
   if(!box) return;
-  box.querySelectorAll("[data-amt]").forEach(td => { td.textContent = dcYen(dcDoc.rows[Number(td.dataset.amt)].amt); });
+  box.querySelectorAll("[data-amt]").forEach(td => {
+    const r = dcDoc.rows[Number(td.dataset.amt)], inp = td.querySelector("input");
+    if(inp){ if(document.activeElement !== inp) inp.value = r.amt == null ? "" : r.amt; }
+    else td.textContent = dcYen(r.amt);
+  });
   dcDoc.sums.forEach((s, k) => {
     const td = box.querySelector(`[data-samt="${k}"]`); if(td) td.textContent = dcYen(s.amt);
     const inp = box.querySelector(`input[data-s="${k}"]`);
@@ -10053,7 +10097,7 @@ function dcToDenpyo(d){
   return { kind: d.kind, type: d.type, no: d.no || "", dateText: ymd,
     to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: to.tel, fax: to.fax, code: to.code },
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
-    rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo })),
+    rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed })),
     sums: (d.sums || []).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt, fixed: true })),
     mc: d.mc, taxRate: j.taxRate, round: j.round, mitsumori: m };
 }
@@ -10310,6 +10354,11 @@ document.addEventListener("keydown", e => {
   }
 });
 window.addEventListener("beforeunload", e => { if(dcDoc && dcDirty){ e.preventDefault(); e.returnValue = ""; } });
+// 帳票台帳の「見積書を新しく作る」から来たとき（#new-mitsumori）
+if(location.hash === "#new-mitsumori"){
+  const tryOpen = (n) => { if(typeof nbClients !== "undefined" && nbClients && nbClients.length){ history.replaceState(null, "", location.pathname); dcNewMitsumori(); } else if(n < 40) setTimeout(() => tryOpen(n + 1), 500); else showToast("取引先マスタがまだ読み込めていません。少し待ってからもう一度「見積書を新しく作る」を押してください"); };
+  setTimeout(() => tryOpen(0), 1500);
+}
 function dcPrintView(){
   const p = document.getElementById("cf-print");
   p.className = "pr-denpyo";
