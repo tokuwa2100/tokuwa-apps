@@ -1017,7 +1017,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.36.0";
+const APP_VERSION   = "1.36.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10141,6 +10141,14 @@ async function dcSave(quiet){
 async function dcPrint(){
   if(!dcDoc) return;
   const d0 = dcDoc;
+  // 印刷の前に、保存するか確かめる。保存しないときは№も付けず、そのまま印刷するだけ（試し刷り）
+  const save = confirm(`${DC_TITLE[d0.kind]}を印刷します。共有に保存しますか？\n\n［OK］保存して印刷（№が付き、出した帳票・帳票台帳に残ります）\n［キャンセル］保存せずに印刷（試し刷り。№は付きません）`);
+  if(!save){
+    const p0 = document.getElementById("cf-print");
+    p0.className = "pr-denpyo"; p0.innerHTML = dcSheetHtml(d0, false);
+    window.print(); dcAfterPrint(p0);
+    return;
+  }
   // 見積書：初めてなら№を取る。内容を変えて出し直すなら新しい№（古い方は差し替え済み）
   if(d0.kind === "mitsumori"){
     const hash = dcHashOf(d0);
