@@ -943,13 +943,15 @@ async function pickAssets(ev){
 }
 function showAssets(){
   const a = ASSETS;
-  if (!a) { $('as-pv').innerHTML = ''; if (USER) $('as-msg').textContent = 'まだ読み込まれていません（見積書はロゴだけ入り、社印・担当印・事業内容・QRコードなしで出ます）'; return; }
+  if (!a) { $('as-pv').innerHTML = ''; if (USER) $('as-msg').textContent = 'まだ読み込まれていません（見積書はロゴ・事業内容・QRコード入り、社印・担当印なしで出ます）'; return; }
   $('as-msg').textContent = `読み込み済み（${a.fileName || ''}　${a.updatedAt ? new Date(a.updatedAt).toLocaleDateString('ja-JP') : ''}）`;
   $('as-pv').innerHTML = [['logo', 'ロゴ'], ['seal', '社印'], ['tanto', '担当印'], ['qr', 'QR']].filter(([k]) => a[k])
     .map(([k, n]) => `<span>${n}</span><img src="${a[k]}" alt="${n}">`).join('') + `<span>事業内容 ${(a.jigyo || []).length}行</span>`;
 }
-const LOGO_FALLBACK = './logo-256.png';
-new Image().src = LOGO_FALLBACK;   // 印刷までに読み込んでおく
+// 雛形をまだ読み込んでいないときに使う分（ロゴ・事業内容・QRコード）。社印・担当印は雛形からだけ読む
+const LOGO_FALLBACK = './logo-256.png', QR_FALLBACK = './qr.png';
+const JIGYO_FALLBACK = ['□斫り解体工事 □杭頭処理工', '□あと施工アンカー □引張試験', '□レントゲン検査 □鉄筋探査', '□コア抜き □ウォールソーイング', '□ワイヤーソーイング □転石破砕', '□産業廃棄物収集運搬'];
+[LOGO_FALLBACK, QR_FALLBACK].forEach(u => { new Image().src = u; });   // 印刷までに読み込んでおく
 /* 部品が作った見積書に、ロゴ・社印・担当印・事業内容・QRコードを足す（部品そのものは変えない） */
 const DECOR_CSS = `
 .dp-from.mt-from { position: relative; }
@@ -987,11 +989,10 @@ function decorateMitsumori(root){
     let cut = 6 + Math.max(0, lines - 6);
     for (let i = trs.length - 1; i > 0 && cut > 0; i--) { if (trs[i].textContent.trim() === '') { trs[i].remove(); cut--; } else break; }
   }
+  const jigyo = (a.jigyo && a.jigyo.length) ? a.jigyo : JIGYO_FALLBACK, qr = a.qr || QR_FALLBACK;
   const f = document.createElement('div'); f.className = 'mt-foot';
   f.innerHTML = `<div class="mt-biko"><b>備考</b>\n${esc(biko)}</div>` +
-    (((a.jigyo && a.jigyo.length) || a.qr) ? `<div class="mt-side">` +
-      ((a.jigyo && a.jigyo.length) ? `<div class="mt-jigyo"><b>【事業内容】</b><br>${a.jigyo.map(esc).join('<br>')}</div>` : '') +
-      (a.qr ? `<img class="mt-qr" src="${a.qr}">` : '') + `</div>` : '');
+    `<div class="mt-side"><div class="mt-jigyo"><b>【事業内容】</b><br>${jigyo.map(esc).join('<br>')}</div><img class="mt-qr" src="${qr}"></div>`;
   last.appendChild(f);
 }
 
