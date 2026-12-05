@@ -9,7 +9,8 @@
 <style id="dp-css"></style>
 </head><body>
 <div class="noprint">
-  <button onclick="show('mitsumori')">見積書</button>
+  <button onclick="show('mitsumori')">見積書（税抜）</button>
+  <button onclick="show('mitsumori', false, true)">見積書（税込）</button>
   <button onclick="show('nouhin')">納品書</button>
   <button onclick="show('seikyu')">請求書</button>
   <button onclick="show('seikyu', true)">請求書（請負・出来高）</button>
@@ -19,13 +20,14 @@
 <script>
 document.getElementById("dp-css").textContent = Denpyo.CSS;
 // 自社情報は見本用の仮の値。実際は自社情報（登録番号・振込先）を自分のアプリから入れる
-const FROM = { name: "株式会社　徳和工業", rep: "代表取締役　〇〇　〇〇", zip: "943-0165", addr: "新潟県上越市上島479-1", tel: "025-000-0000", fax: "025-000-0000", reg: "T0000000000000",
+const FROM = { logo: "img/logo.png", qr: "img/qr.png", seal: "img/shain.png", tantoSeal: "img/tanto.png", name: "株式会社　徳和工業", rep: "代表取締役　〇〇　〇〇", zip: "943-0165", addr: "新潟県上越市上島479-1", tel: "025-000-0000", fax: "025-000-0000", reg: "T0000000000000",
   bank: ["〇〇信用金庫 〇〇支店 （普）0000000", "〇〇銀行 〇〇営業部 （普）0000000"], holder: "カ）トクワコウギョウ",
   seikyuNote: "※振込手数料はお客様にてご負担願います", nouhinNote: "消費税は別途申し受けます。" };
 // 宛名も見本用の仮の値。実際は取引先マスタ（torihiki/master の clients）から入れる
 const TO = { name: "サンプル建設株式会社", keisho: "御中", person: "", zip: "000-0000", addr: "新潟県上越市〇〇1丁目2番3号", tel: "025-000-0000", fax: "025-000-0000", code: "00000" };
-function show(kind, ukeoi){
+function show(kind, ukeoi, taxIn){
   const doc = { kind, type: "core", no: "0026001", dateText: "2026年11月30日", to: TO, from: FROM,
+    mitsumori: { kouji: "〇〇ビル改修工事", basho: "新潟県上越市〇〇1丁目", kouki: "2027年1月中旬", taxIncluded: !!taxIn },
     rows: [ { kind: "head", name: "〇〇ビル改修工事" }, { kind: "head", name: "施工日　2026/11/10" },
             { name: "誘発目地カッター", spec: "深さ30mm", qty: 120, unit: "m", price: 1500 },
             { name: "コア穿孔　φ75", spec: "L=200", qty: 10, unit: "本", price: 3500 },

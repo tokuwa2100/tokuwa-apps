@@ -160,7 +160,9 @@ tr.old td { color:#9ca3af; }
 </div>
 <div id="pr"></div>
 
+<style id="dp-css"></style>
 <script>
+document.getElementById("dp-css").textContent = Denpyo.CSS + "\n@media print { .dp-sheet { margin: 0 1.5mm 0 0; } }";
 const CFG = { apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0", authDomain: "tokuwa-apps.firebaseapp.com", projectId: "tokuwa-apps", storageBucket: "tokuwa-apps.firebasestorage.app", messagingSenderId: "839555718133", appId: "1:839555718133:web:678fb31e9b6a036fc59ebc" };
 const KIND = { mitsumori: "見積書", nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書" };
 const TYPE = { core: "コア", joyou: "常用", anchor: "アンカー" };

@@ -18,13 +18,25 @@
      sums: [ { key:"keihi", name:"諸経費", amt:null }, ... ],        // 省略すると種類ごとの既定（請求書・見積書は無し）
      mc:   { core:0, keihi:0, fukuri:0, adj:0 },                     // コアの最低料金の日の固定額（通常は0）
      showTax: true, taxRate: 0.10, round: "切り捨て" | "四捨五入" | "切り上げ",
-     ukeoi: { torikime, ruikei, rate, kibarai }                      // 請負（出来高）請求のときだけ
+     ukeoi: { torikime, ruikei, rate, kibarai },                     // 請負（出来高）請求のときだけ
+     mitsumori: {                                                     // 見積書のときだけ（省略時は既定値）
+       kouji: "工事名", basho: "工事場所", kouki: "", shiharai: "ご相談", yuko: "3ヶ月",
+       notes: ["①本見積は、平日昼間の作業を前提として算出しております。", "②発生材（コアガラ・泥水）の運搬・処分費は含まれておりません。"],
+       taxIncluded: false,                                            // true なら御見積金額を税込にする
+       seal: true, tanto: true                                         // 社印・担当印を入れる
+     }
    }
+   画像（ロゴ・QR・社印・担当印）は from.logo / from.qr / from.seal / from.tantoSeal で差し替えできる。省略時は公開URLのもの
    ===================================================================== */
 (function (global) {
   const TITLE = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内　訳　書", mitsumori: "御見積書" };
   const LEAD  = { nouhin: "毎度ありがとうございます。下記の通り御請求申し上げます。", seikyu: "毎度ありがとうございます。下記の通り御請求申し上げます。", mitsumori: "下記の通りお見積り申し上げます。" };
-  const ROWS1 = { nouhin: 20, seikyu: 22, uchiwake: 19, mitsumori: 22 };   // 1枚目に入る行数（明細＋合計欄）
+  const ROWS1 = { nouhin: 20, seikyu: 22, uchiwake: 19, mitsumori: 13 };   // 1枚目に入る行数（明細＋合計欄）
+  const IMG = "https://tokuwa2100.github.io/tokuwa-apps/docs/denpyo/img/";
+  const MI_DEFAULT = { kouji: "", basho: "", kouki: "", shiharai: "ご相談", yuko: "3ヶ月",
+    notes: ["①本見積は、平日昼間の作業を前提として算出しております。", "②発生材（コアガラ・泥水）の運搬・処分費は含まれておりません。"],
+    taxIncluded: false, seal: true, tanto: true };
+  const JIGYO = ["□斫り解体工事", "□杭頭処理工", "□あと施工アンカー", "□引張試験", "□レントゲン検査", "□鉄筋探査", "□コア抜き", "□ウォールソーイング", "□ワイヤーソーイング", "□転石破砕", "□産業廃棄物収集運搬"];
   const ROWSN = 30;                                                        // 2枚目以降
   const RATE_KEIHI = 0.10, RATE_FUKURI = 0.05, ADJ_UNIT = 1000;            // 諸経費・法定福利費・調整金額
   const JY_FUKURI_NINKU = 0.16, JY_FUKURI_OTHER = 0.085;                   // 常用：人工＋残業の16％／人工なしは8.5％
@@ -85,7 +97,8 @@
       u.ruikeiCalc = rk; u.rateCalc = rt; u.konkai = rk == null ? null : rk - kb;
       d.total = u.konkai;
     }
-    const showTax = d.showTax != null ? d.showTax : (d.kind === "seikyu" || d.kind === "mitsumori");
+    if (d.kind === "mitsumori") d.mitsumori = Object.assign({}, MI_DEFAULT, d.mitsumori || {});
+    const showTax = d.showTax != null ? d.showTax : (d.kind === "seikyu" || (d.kind === "mitsumori" && d.mitsumori.taxIncluded));
     const rate = d.taxRate != null ? d.taxRate : 0.10;
     d.showTax = showTax;
     d.tax = (showTax && d.total != null) ? (d.round === "四捨五入" ? Math.round(d.total * rate) : d.round === "切り上げ" ? Math.ceil(d.total * rate - 1e-9) : Math.floor(d.total * rate + 1e-9)) : null;
@@ -132,6 +145,27 @@
 .dp-uk th { background: #eee; text-align: left; font-weight: 700; width: 22%; }
 .dp-uk td.r { text-align: right; }
 .dp-uk tr.dp-uk-now th, .dp-uk tr.dp-uk-now td { font-weight: 900; font-size: 11pt; }
+.dp-mi-party { display: flex; justify-content: space-between; gap: 6mm; margin-top: 3mm; align-items: flex-start; }
+.dp-mi-to { flex: 1; font-size: 10pt; padding-top: 1mm; }
+.dp-mi-from { width: 86mm; margin-top: 12mm; font-size: 9pt; line-height: 1.5; position: relative; }
+.dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; }
+.dp-mi-from .dp-co img.dp-logo { width: 11mm; height: 11mm; object-fit: contain; }
+.dp-mi-from .dp-co b { font-size: 12.5pt; white-space: nowrap; }
+.dp-mi-from img.dp-seal { position: absolute; right: 0; top: -6mm; width: 22mm; height: 22mm; opacity: .9; }
+.dp-mi-from .dp-tanto { position: absolute; right: 0; bottom: -1mm; width: 14mm; height: 14mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
+.dp-mi-from .dp-tanto img { width: 10mm; height: 10mm; object-fit: contain; display: block; margin: 0 auto; }
+.dp-mi-box { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 10pt; }
+.dp-mi-box th, .dp-mi-box td { border: 1px solid #000; padding: 1.2mm 2mm; }
+.dp-mi-box th { background: #eee; font-weight: 700; text-align: center; width: 20mm; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dp-mi-box td.amt { font-size: 16pt; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; }
+.dp-mi-box td.tax { font-size: 9pt; }
+.dp-mi-box th.sub { width: 18mm; font-weight: 700; }
+.dp-mi-foot { display: flex; gap: 0; margin-top: 3mm; border: 1px solid #000; font-size: 9pt; }
+.dp-mi-foot > div { padding: 1.5mm 2mm; }
+.dp-mi-notes { flex: 1; border-right: 1px solid #000; white-space: pre-wrap; line-height: 1.5; }
+.dp-mi-jigyo { width: 62mm; border-right: 1px solid #000; line-height: 1.5; }
+.dp-mi-qr { width: 24mm; display: flex; align-items: center; justify-content: center; }
+.dp-mi-qr img { width: 20mm; height: 20mm; }
 @page { size: A4; margin: 14mm 12mm; }
 @media print { .dp-sheet { width: auto; } }
 `;
@@ -139,10 +173,41 @@
   /* 印刷用のHTMLを作る（1枚に入らなければ続きのページに分け、2枚目からは線とページ数だけ） */
   function render(doc) {
     const d = calc(doc);
-    const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu";
-    const to = d.to || {}, fr = d.from || {};
+    const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu", isMi = kind === "mitsumori";
+    const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
-    let head = `<div class="dp-sheet">
+    let head;
+    if (isMi) {
+      const logo = fr.logo || (IMG + "logo.png"), qr = fr.qr || (IMG + "qr.png"), seal = fr.seal || (IMG + "shain.png"), tanto = fr.tantoSeal || (IMG + "tanto.png");
+      const amount = d.grand;
+      head = `<div class="dp-sheet">
+  <div class="dp-top">
+    <div class="dp-ttl">御 見 積 書</div>
+    <div class="dp-meta">No.　${esc(d.no || "")}<br>${esc(d.dateText || "")}</div>
+  </div>
+  <div class="dp-mi-party">
+    <div class="dp-mi-to">
+      ${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}
+      <span class="dp-cname">${esc(to.name || "")}</span>　${esc(keisho)}
+      ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
+    </div>
+    <div class="dp-mi-from">
+      <div class="dp-co"><img class="dp-logo" src="${esc(logo)}" alt=""><b>${esc(fr.name || "")}</b></div>
+      ${mi.seal ? `<img class="dp-seal" src="${esc(seal)}" alt="">` : ""}
+      ${esc(fr.rep || "")}<br>〒${esc(fr.zip || "")}　${esc(fr.addr || "")}<br>
+      TEL. ${esc(fr.tel || "")}　FAX. ${esc(fr.fax || "")}<br>${fr.reg ? "登録番号：" + esc(fr.reg) : ""}
+      <div class="dp-tanto">担当${mi.tanto ? `<img src="${esc(tanto)}" alt="">` : ""}</div>
+    </div>
+  </div>
+  <div class="dp-lead">下記の通りお見積いたします。</div>
+  <table class="dp-mi-box">
+    <tr><th>工事名</th><td colspan="3">${esc(mi.kouji || to.title || d.title || "")}</td></tr>
+    <tr><th>工事場所</th><td colspan="3">${esc(mi.basho || "")}</td></tr>
+    <tr><th rowspan="2">御見積金額</th><td rowspan="2" class="amt">${amount == null ? "" : "¥" + yen(amount)}</td><th class="sub">工期</th><td>${esc(mi.kouki || "")}</td></tr>
+    <tr><th class="sub">支払い条件</th><td>${esc(mi.shiharai || "")}</td></tr>
+    <tr><td colspan="2" class="tax">${mi.taxIncluded ? `御見積金額には消費税（¥${yen(d.tax)}）を含みます。（税抜 ¥${yen(d.total)}）` : "御見積金額には消費税は含まれておりません。"}</td><th class="sub">有効期限</th><td>${esc(mi.yuko || "")}</td></tr>
+  </table>`;
+    } else head = `<div class="dp-sheet">
   <div class="dp-top">
     <div class="dp-ttl">${esc(TITLE[kind] || kind)}</div>
     <div class="dp-meta">No.　${esc(d.no || "")}<br>${esc(d.dateText || "")}${isSk ? " 締切分" : ""}</div>
@@ -161,26 +226,27 @@
     </div>
   </div>
   <div class="dp-lead">${esc(isUchi ? (d.title || "") : (LEAD[kind] || ""))}</div>`;
-    const cols = isUchi ? [5, 28, 17, 8, 7, 11, 12, 12] : isSk ? [12, 11, 31, 8, 7, 11, 12, 8] : [44, 9, 8, 12, 14, 13];
-    const tblOpen = `<table class="dp-tbl${isSk ? " dp-sk" : ""}"><colgroup>${cols.map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
+    const hasSpec = isUchi || isMi;
+    const cols = isUchi ? [5, 28, 17, 8, 7, 11, 12, 12] : isMi ? [31, 18, 8, 7, 11, 13, 12] : isSk ? [12, 11, 31, 8, 7, 11, 12, 8] : [44, 9, 8, 12, 14, 13];
+    const tblOpen = `<table class="dp-tbl${isSk ? " dp-sk" : ""}"><colgroup>${cols.map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : isMi ? "名称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : isMi ? "<th>仕様</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
     const ncol = cols.length;
     const trs = [], blank = [];
     let no = 0;
     d.rows.forEach(r => {
       const isHead = r.kind === "head";
-      const nm = isUchi ? r.name : [r.name, r.spec].filter(Boolean).join("　");
+      const nm = hasSpec ? r.name : [r.name, r.spec].filter(Boolean).join("　");
       blank[trs.length] = !isHead && !String(r.name || "").trim() && r.qty == null && r.price == null && !String(r.memo || "").trim();
-      if (isHead && !(isUchi && String(r.spec || "").trim())) { trs.push(`<tr><td class="l" colspan="${ncol}">${esc(nm)}</td></tr>`); return; }
+      if (isHead && !(hasSpec && String(r.spec || "").trim())) { trs.push(`<tr><td class="l" colspan="${ncol}">${esc(nm)}</td></tr>`); return; }
       trs.push(`<tr>` + (isUchi ? `<td class="c">${isHead ? "" : ++no}</td>` : "")
         + (isSk ? `<td class="c">${esc(r.ddate || "")}</td><td class="c">${esc(r.dno || "")}</td>` : "")
-        + `<td class="l">${esc(nm)}</td>` + (isUchi ? `<td class="l">${esc(r.spec || "")}</td>` : "")
+        + `<td class="l">${esc(nm)}</td>` + (hasSpec ? `<td class="l">${esc(r.spec || "")}</td>` : "")
         + `<td class="r">${isHead ? "" : qty(num(r.qty))}</td><td class="c">${isHead ? "" : esc(r.unit || "")}</td>`
         + `<td class="r">${isHead ? "" : yen(num(r.price))}</td><td class="r money">${yen(r.amt)}</td><td class="l">${esc(r.memo || "")}</td></tr>`);
     });
     d.sums.forEach(s => {
       const on = String(s.name || "").trim();
       trs.push(`<tr class="dp-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
-        + `<td class="l">${esc(s.name || "")}</td>` + (isUchi ? `<td></td>` : "")
+        + `<td class="l">${esc(s.name || "")}</td>` + (hasSpec ? `<td></td>` : "")
         + `<td class="r">${on ? esc(s.qty) : ""}</td><td class="c">${on ? esc(s.unit) : ""}</td><td class="r">${yen(s.amt)}</td><td class="r money">${yen(s.amt)}</td><td></td></tr>`);
     });
     const uk = d.ukeoi;
@@ -189,7 +255,12 @@
   <tr><th>出来高累計</th><td class="r">${yen(uk.ruikeiCalc)}</td><th>既払金額</th><td class="r">${yen(num(uk.kibarai))}</td></tr>
   <tr class="dp-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${yen(uk.konkai)}</td></tr></table>`;
     const note = isSk ? (fr.seikyuNote || "") : (d.showTax ? "" : (fr.nouhinNote || ""));
-    const foot = ukeoiHtml + `<div class="dp-foot">
+    const qrSrc = fr.qr || (IMG + "qr.png");
+    const foot = isMi ? `<div class="dp-mi-foot">
+  <div class="dp-mi-notes"><b>備考</b>\n${esc((mi.notes || []).join("\n"))}</div>
+  <div class="dp-mi-jigyo"><b>【事業内容】</b><br>${JIGYO.map(x => `<span style="display:inline-block;width:49%;white-space:nowrap;">${esc(x)}</span>`).join("")}</div>
+  <div class="dp-mi-qr"><img src="${esc(qrSrc)}" alt=""></div>
+</div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
   <div class="dp-tot">${d.showTax ? `<span class="dp-sub">税抜 ${yen(d.total)}　消費税 ${yen(d.tax)}</span>` : ""}<span class="dp-tl">合計</span><span class="dp-tv">${yen(d.grand)}</span></div>
 </div>` + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
