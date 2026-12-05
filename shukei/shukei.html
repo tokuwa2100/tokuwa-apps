@@ -914,7 +914,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <!-- 出した帳票 -->
   <div class="card hidden" id="dp-card">
     <details id="dp-det">
-    <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・内訳書） <span id="dp-badge" class="tk-badge"></span><span style="font-size:12px;font-weight:400;color:var(--text2);margin-left:auto;">押すと開きます</span></div></summary>
+    <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
     <p class="tk-p" style="margin-top:8px;">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
       <label style="font-size:12px;">探す<br><input id="dp-q" class="tk-in" placeholder="取引先・現場・№" oninput="dpRender()" style="width:200px;"></label>
@@ -1012,7 +1012,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.34.0";
+const APP_VERSION   = "1.35.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9470,23 +9470,16 @@ async function dpBefore(id, label){
   return got ? "open" : "cancel";
 }
 /* 出したあとに保管する */
+/* Excelで出したときは「出した」記録だけ残す（Excelの中身は保管しない。中身を残したいときは画面で仕上げて印刷） */
 async function dpStore(id, meta, buf, filename){
-  const rec = Object.assign({}, meta, { id, name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf.byteLength, hasFile: false, printed: !!(dpItems[id] && dpItems[id].printed) });
+  const prev = dpItems[id] || {};
+  const rec = Object.assign({}, prev, meta, { id, app: "shukei", name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf ? buf.byteLength : 0, hasFile: false, excel: true, printed: !!prev.printed, saved: !!prev.saved });
   if(!nbBackend || !nbBackend.setDenpyo){
     dpItems[id] = rec; dpRender();
     showToast("⚠️ 共有にログインしていないので、この帳票は保管されません");
     return;
   }
   try{
-    const b64 = dpB64(buf);
-    if(b64.length > DP_MAX_B64){
-      dpItems[id] = rec;
-      await nbBackend.setDenpyo(id, rec);
-      showToast("⚠️ ファイルが大きいため、記録だけ残しました（開くときは作り直しになります）");
-      return;
-    }
-    rec.hasFile = true;
-    await nbBackend.setDenpyoFile(id, b64);
     await nbBackend.setDenpyo(id, rec);
     dpItems[id] = rec; dpRender();
   }catch(e){
@@ -9572,13 +9565,11 @@ function dpRender(){
       <td style="text-align:left;">${esc(x.site || "（全現場）")}</td><td style="white-space:nowrap;">${esc(per)}</td>
       <td class="total-col">${yen(x.total)}</td>
       <td style="white-space:nowrap;">
-        ${(x.printed || x.saved) ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">開く</button>` : ""}
-        ${x.hasFile ? `<button class="btn btn-outline" onclick="dpOpen('${esc(x.id)}')">Excel</button>` : ""}
-        <label class="btn btn-outline" style="display:inline-block;cursor:pointer;">差し替え<input type="file" accept=".xlsx" style="display:none;" onchange="dpReplace('${esc(x.id)}', event)"></label>
+        ${(x.printed || x.saved) ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">開く</button>` : `<span style="font-size:11px;color:var(--text2);">Excelで出した記録</span>`}
         <button class="btn btn-outline" onclick="dpDelete('${esc(x.id)}')">消す</button>
       </td></tr>`;
   });
-  body.innerHTML = h + `</table></div><div class="hint">「開く」は画面で仕上げた帳票をそのまま開きます（続きを直すことも、もう一度印刷することもできます）。「未印刷（保存のみ）」はまだ印刷していないので、仕上がったら印刷してください。「Excel」は保管してあるファイルをそのまま取り出します。Excelで直したものは「差し替え」で上書きしてください。作り直したいときは、集計表の画面で同じ条件のまま帳票のボタンを押します。</div>`;
+  body.innerHTML = h + `</table></div><div class="hint">「開く」は画面で仕上げた帳票をそのまま開きます（続きを直すことも、もう一度印刷することもできます）。「未印刷（保存のみ）」はまだ印刷していないので、仕上がったら印刷してください。Excelで出した分は「出した」記録だけで中身は残りません（中身を残したいときは画面で仕上げて印刷）。他のアプリ（誘発目地など）で出した帳票も含めて見るには <a href="../daicho/" target="_blank">📚 帳票台帳</a> を開いてください。</div>`;
 }
 (function(){
   if(typeof nbCloudStart === "function"){
@@ -10105,7 +10096,7 @@ async function dcPrint(){
 /* 印刷した内容（HTML）を共有に保管する。Excelの保管と同じ記録に「印刷したもの」として付ける */
 async function dpStorePrint(id, meta, html, doc, printed){
   const prev = dpItems[id] || {};
-  const rec = Object.assign({}, prev, meta, { id, at: tkNowIso(), by: tkEditor() || "", saved: true, printed: !!(prev.printed || printed), hasFile: !!prev.hasFile, name: prev.name || "" });
+  const rec = Object.assign({}, prev, meta, { id, app: "shukei", at: tkNowIso(), by: tkEditor() || "", saved: true, printed: !!(prev.printed || printed), hasFile: !!prev.hasFile, name: prev.name || "" });
   if(!nbBackend || !nbBackend.setDenpyoPrint){
     dpItems[id] = rec; dpRender();
     showToast("⚠️ 共有にログインしていないので、この帳票は保管されません");
@@ -10125,7 +10116,7 @@ async function dcShow(id){
   if(typeof got === "string") got = { html: got, doc: "" };
   if(!got || (!got.html && !got.doc)){ alert("保管してあるものがありません。"); return false; }
   // 直せる形で保存してあれば、そのまま続きができる
-  if(got.doc){
+  if(got.doc && (!it.app || it.app === "shukei")){   // 他のアプリが保存したものは表示だけ（直すのはそのアプリで）
     try{ dcShowDoc(await dcUnpack(got.doc), it.printed ? "（印刷済み）" : "（保存したもの）"); return true; }
     catch(e){ console.error(e); showToast("⚠️ " + e.message + "。表示だけします"); }
   }
