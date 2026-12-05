@@ -36,7 +36,7 @@
   const MI_DEFAULT = { kouji: "", basho: "", kouki: "", shiharai: "ご相談", yuko: "3ヶ月",
     notes: ["①本見積は、平日昼間の作業を前提として算出しております。", "②発生材（コアガラ・泥水）の運搬・処分費は含まれておりません。"],
     taxIncluded: false, seal: true, tanto: true };
-  const JIGYO = ["□斫り解体工事", "□杭頭処理工", "□あと施工アンカー", "□引張試験", "□レントゲン検査", "□鉄筋探査", "□コア抜き", "□ウォールソーイング", "□ワイヤーソーイング", "□転石破砕", "□産業廃棄物収集運搬"];
+  const JIGYO = ["□斫り解体工事", "□杭頭処理工", "□あと施工アンカー", "□引張試験", "□レントゲン検査", "□鉄筋探査", "□コア抜き", "□ウォールソー", "□ワイヤーソー", "□転石破砕", "□産業廃棄物収集運搬"];
   const ROWSN = 30;                                                        // 2枚目以降
   const RATE_KEIHI = 0.10, RATE_FUKURI = 0.05, ADJ_UNIT = 1000;            // 諸経費・法定福利費・調整金額
   const JY_FUKURI_NINKU = 0.16, JY_FUKURI_OTHER = 0.085;                   // 常用：人工＋残業の16％／人工なしは8.5％
@@ -148,10 +148,10 @@
 .dp-mi-party { display: flex; justify-content: space-between; gap: 6mm; margin-top: 3mm; align-items: flex-start; }
 .dp-mi-to { flex: 1; font-size: 10pt; padding-top: 1mm; }
 .dp-mi-from { width: 86mm; margin-top: 12mm; font-size: 9pt; line-height: 1.5; position: relative; }
-.dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; }
+.dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; position: relative; width: max-content; }
 .dp-mi-from .dp-co img.dp-logo { width: 11mm; height: 11mm; object-fit: contain; }
 .dp-mi-from .dp-co b { font-size: 12.5pt; white-space: nowrap; }
-.dp-mi-from img.dp-seal { position: absolute; right: 0; top: -6mm; width: 22mm; height: 22mm; opacity: .9; }
+.dp-mi-from .dp-co img.dp-seal { position: absolute; right: -9mm; top: 50%; transform: translateY(-52%); width: 21mm; height: 21mm; opacity: .9; }
 .dp-mi-from .dp-tanto { position: absolute; right: 0; bottom: -1mm; width: 14mm; height: 14mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
 .dp-mi-from .dp-tanto img { width: 10mm; height: 10mm; object-fit: contain; display: block; margin: 0 auto; }
 .dp-mi-box { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 10pt; }
@@ -162,10 +162,10 @@
 .dp-mi-box th.sub { width: 18mm; font-weight: 700; }
 .dp-mi-foot { display: flex; gap: 0; margin-top: 3mm; border: 1px solid #000; font-size: 9pt; }
 .dp-mi-foot > div { padding: 1.5mm 2mm; }
-.dp-mi-notes { flex: 1; border-right: 1px solid #000; white-space: pre-wrap; line-height: 1.5; }
-.dp-mi-jigyo { width: 62mm; border-right: 1px solid #000; line-height: 1.5; }
-.dp-mi-qr { width: 24mm; display: flex; align-items: center; justify-content: center; }
-.dp-mi-qr img { width: 20mm; height: 20mm; }
+.dp-mi-notes { flex: 1; border-right: 1px solid #000; white-space: pre-wrap; line-height: 1.6; min-height: 26mm; }
+.dp-mi-jigyo { width: 50mm; border-right: 1px solid #000; line-height: 1.45; font-size: 8pt; }
+.dp-mi-qr { width: 22mm; display: flex; align-items: center; justify-content: center; }
+.dp-mi-qr img { width: 19mm; height: 19mm; }
 @page { size: A4; margin: 14mm 12mm; }
 @media print { .dp-sheet { width: auto; } }
 `;
@@ -192,8 +192,7 @@
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
     </div>
     <div class="dp-mi-from">
-      <div class="dp-co"><img class="dp-logo" src="${esc(logo)}" alt=""><b>${esc(fr.name || "")}</b></div>
-      ${mi.seal ? `<img class="dp-seal" src="${esc(seal)}" alt="">` : ""}
+      <div class="dp-co"><img class="dp-logo" src="${esc(logo)}" alt=""><b>${esc(fr.name || "")}</b>${mi.seal ? `<img class="dp-seal" src="${esc(seal)}" alt="">` : ""}</div>
       ${esc(fr.rep || "")}<br>〒${esc(fr.zip || "")}　${esc(fr.addr || "")}<br>
       TEL. ${esc(fr.tel || "")}　FAX. ${esc(fr.fax || "")}<br>${fr.reg ? "登録番号：" + esc(fr.reg) : ""}
       <div class="dp-tanto">担当${mi.tanto ? `<img src="${esc(tanto)}" alt="">` : ""}</div>
