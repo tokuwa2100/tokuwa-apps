@@ -1027,7 +1027,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.39.1";
+const APP_VERSION   = "1.40.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9741,25 +9741,38 @@ async function dcNewMitsumori(){
     .sort((a, b) => String(a.c["得意先名"]).localeCompare(String(b.c["得意先名"]), "ja"));
   const box = document.getElementById("dc-new");
   box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">見積書を新しく作る</div>
-    <div class="hint" style="margin:0 0 6px;">取引先マスタから相手を選び、件名（工事名）を入れてください。取引先がマスタに無いときは、先に取引先マスタに登録してください。</div>
-    <label style="font-size:12px;display:block;margin-bottom:6px;">取引先<br><input list="dc-new-list" id="dc-new-client" class="tk-in" placeholder="名前の一部を打つと候補が出ます" style="width:100%;"></label>
+    <div class="hint" style="margin:0 0 6px;">お客様の名前を入れてください。取引先マスタにある相手は候補から選べます。マスタに無い相手（新しい業者・個人のお客様）は、名前をそのまま打てば作れます（マスタには登録しません）。工事名は見積書の画面で入れます。</div>
+    <label style="font-size:12px;display:block;margin-bottom:6px;">お客様名<br><input list="dc-new-list" id="dc-new-client" class="tk-in" placeholder="名前の一部を打つと候補が出ます／新しい名前はそのまま入力" style="width:100%;" oninput="dcNewMitsumoriHint()"></label>
     <datalist id="dc-new-list">${list.map(x => `<option value="${esc(x.c["得意先名"])}">`).join("")}</datalist>
-    <label style="font-size:12px;display:block;margin-bottom:8px;">件名（工事名）<br><input id="dc-new-site" class="tk-in" placeholder="例：〇〇ビル改修工事" style="width:100%;"></label>
+    <div id="dc-new-hint" style="font-size:12px;color:var(--text2);margin-bottom:6px;"></div>
+    <label style="font-size:12px;display:block;margin-bottom:8px;">敬称（マスタに無い相手のとき）<br><select id="dc-new-keisho"><option value="御中">御中（会社）</option><option value="様">様（個人）</option></select></label>
     <div style="display:flex;gap:8px;"><button class="btn btn-primary" onclick="dcNewMitsumoriGo()">開く</button><button class="btn btn-outline" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button></div>`;
   document.getElementById("dc-new-wrap").classList.remove("hidden");
   setTimeout(() => { const e = document.getElementById("dc-new-client"); if(e) e.focus(); }, 50);
 }
+function dcNewClientOf(name){
+  return (nbClients || []).find(x => String(x["得意先名"] || "").trim() === name) || null;
+}
+function dcNewMitsumoriHint(){
+  const name = (document.getElementById("dc-new-client").value || "").trim(), h = document.getElementById("dc-new-hint");
+  if(!name){ h.textContent = ""; return; }
+  const c = dcNewClientOf(name);
+  h.textContent = c ? `取引先マスタの登録を使います（敬称：${String(c["敬称"] || "御中")}）` : "取引先マスタに無い名前です。この見積書だけに使います（受注して納品書・請求書を作るときに、マスタへ登録します）";
+  h.style.color = c ? "var(--green)" : "var(--orange)";
+}
 async function dcNewMitsumoriGo(){
   const name = (document.getElementById("dc-new-client").value || "").trim();
-  const site = (document.getElementById("dc-new-site").value || "").trim();
-  const c = (nbClients || []).find(x => String(x["得意先名"] || "").trim() === name) || nbFindClient(name);
-  if(!c){ alert("取引先マスタに「" + name + "」がありません。名前を候補から選ぶか、先にマスタに登録してください。"); return; }
-  if(!site){ alert("件名（工事名）を入れてください。"); return; }
+  if(!name){ alert("お客様名を入れてください。"); return; }
+  let c = dcNewClientOf(name);
+  if(!c) c = { "得意先名": name, "敬称": document.getElementById("dc-new-keisho").value || "御中", _temp: true };   // マスタに無い相手（見積書だけに使う）
   const jisha = await dcJisha();
   const today = nbToday(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const range = getPeriodRange(month, nbCutoffOf(c));
   document.getElementById("dc-new-wrap").classList.add("hidden");
-  dcShowDoc(dcMitsumoriDoc(c, site, month, range, jisha));
+  const d = dcMitsumoriDoc(c, "", month, range, jisha);
+  if(c._temp){ d.tempClient = true; d.toKeisho = c["敬称"]; }
+  dcShowDoc(d);
+  setTimeout(() => { const k = document.querySelector('#dc-body input[data-m="kouji"]'); if(k) k.focus(); }, 100);
 }
 /* 金額の計算（画面で直した分をそのまま使う） */
 function dcCalc(d){
@@ -10094,7 +10107,13 @@ function dcRefresh(){
   const w = document.getElementById("dc-warn");
   if(w) w.textContent = dcDoc.missing ? `単価が入っていない行が ${dcDoc.missing} 行あります。` : "";
 }
-function dcIdOf(d){ return dpId(d.kind, d.type, d.client, d.site || null, d.range) + (d.kind === "mitsumori" ? "_" + (d.no || "draft") : ""); }
+function dcIdOf(d){
+  if(d.kind === "mitsumori"){
+    if(d._loadedId && d._loadedNo === d.no) return d._loadedId;      // 前に保存した記録を開いたときは、その記録に上書き
+    return "shukei_mitsumori_" + (d.no || "draft");
+  }
+  return dpId(d.kind, d.type, d.client, d.site || null, d.range);
+}
 /* 見積書の内容の指紋（明細・条件）。変えて出し直したかどうかの判定に使う */
 function dcHashOf(d){
   try{ return JSON.stringify({ r: d.rows.filter(r => String(r.name || "").trim() || r.qty != null || r.price != null), s: d.sums, m: d.mitsumori, to: d.toName, tp: d.toPerson, a: d.to }); }catch(e){ return ""; }
@@ -10208,11 +10227,12 @@ function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
     toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "",
-    mitsumori: d.mitsumori || null, printedHash: d.printedHash || "" });
+    mitsumori: d.mitsumori || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
-  const c = nbFindClient(o.client) || (nbClients || []).find(x => String(x["得意先名"] || "").trim() === o.client);
+  let c = nbFindClient(o.client) || (nbClients || []).find(x => String(x["得意先名"] || "").trim() === o.client);
+  if(!c && (o.tempClient || o.kind === "mitsumori")) c = { "得意先名": o.client, "敬称": o.toKeisho || "御中", _temp: true };   // 見積書だけの相手
   if(!c) throw new Error("取引先マスタにありません: " + o.client);
   const jisha = await dcJisha();
   if(!jisha) throw new Error("雛形が読み込まれていません");
@@ -10233,6 +10253,7 @@ function dcSavedNote(msg){
 async function dcSave(quiet){
   if(!dcDoc) return false;
   const d = dcDoc;
+  if(!dcMiReady(d)) return false;
   if(d.kind !== "uchiwake" && !d.no){
     // 保存は№のあるものだけ（作りかけや試し刷りで記録が増えないように）
     if(confirm("№がありません。発番して保存しますか？\n\n［OK］発番して保存\n［キャンセル］保存しない")) return dcAssignNo();
@@ -10249,9 +10270,20 @@ async function dcSave(quiet){
 }
 /* 印刷（ブラウザの印刷画面から紙にもPDFにも）。印刷した内容はそのまま保管する */
 /* №を発番する（見積書は毎回新しい№。納品書・請求書は同じ取引先・現場・期間なら同じ№）。発番したら保存する */
+/* 見積書は、画面に入れた工事名を現場名として記録する。空なら止める */
+function dcMiReady(d){
+  if(d.kind !== "mitsumori") return true;
+  const k = String((d.mitsumori && d.mitsumori.kouji) || "").trim();
+  if(!k){ alert("工事名を入れてください（あとで台帳から探すときに使います）。"); const e = document.querySelector('#dc-body input[data-m="kouji"]'); if(e) e.focus(); return false; }
+  d.site = k;
+  d.title = `${k}　見積書　${d.toName || d.client} 様`;
+  const t = document.getElementById("dc-ttl"); if(t) t.textContent = DC_TITLE[d.kind] + "　" + d.client + " ／ " + k;
+  return true;
+}
 async function dcAssignNo(){
   if(!dcDoc) return false;
   const d0 = dcDoc;
+  if(!dcMiReady(d0)) return false;
   if(d0.kind === "uchiwake"){ showToast("内訳書には№はありません"); return true; }
   if(d0.no){ showToast(`№${d0.no} が付いています`); return true; }
   try{
@@ -10307,6 +10339,7 @@ async function dcPrint(){
     const ok = confirm("内訳書を印刷します。共有に保存しますか？\n\n［OK］保存して印刷\n［キャンセル］保存せずに印刷");
     if(!ok){ p.className = "pr-denpyo"; p.innerHTML = dcSheetHtml(d0, false); await dcWaitImages(p); window.print(); dcAfterPrint(p); return; }
   }
+  if(!dcMiReady(d0)) return;
   try{ await dcMaybeRenumber(d0); dcRefresh(); }catch(e){ console.error(e); alert("№を共有から取れませんでした（通信の状態を確かめてください）。"); return; }
   const html = dcSheetHtml(dcDoc, false);
   p.className = "pr-denpyo";
@@ -10367,7 +10400,7 @@ async function dcShow(id){
   if(!got || (!got.html && !got.doc)){ alert("保管してあるものがありません。"); return false; }
   // 直せる形で保存してあれば、そのまま続きができる
   if(got.doc && (!it.app || it.app === "shukei")){   // 他のアプリが保存したものは表示だけ（直すのはそのアプリで）
-    try{ dcShowDoc(await dcUnpack(got.doc), it.printed ? "（印刷済み）" : "（保存したもの）"); return true; }
+    try{ const od = await dcUnpack(got.doc); od._loadedId = id; od._loadedNo = od.no; dcShowDoc(od, it.printed ? "（印刷済み）" : "（保存したもの）"); return true; }
     catch(e){ console.error(e); showToast("⚠️ " + e.message + "。表示だけします"); }
   }
   if(!got.html) return false;
