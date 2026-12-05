@@ -762,6 +762,14 @@ function renderReport(){
     });
   }
 
+  // 校正書が付かないときは、画面の報告書の最後に理由を出す（印刷には出さない）
+  if(!kImgs && $("f_kosei_on") && $("f_kosei_on").checked){
+    const why = !USER ? "共有にログインしていないため、校正書は付いていません。画面の上でログインしてください。"
+      : !km ? `${esc(kName)} の校正書がまだ登録されていません。左の「試験機の校正書」で登録すると、ここに付きます。`
+      : "校正書を読み込んでいます…";
+    html += `<div class="noprint" style="margin:10mm 16mm;padding:14px 16px;border:2px dashed #f0b400;border-radius:8px;background:#fff8e1;color:#7a5200;font-weight:700;font-size:14px;">📄 ${why}</div>`;
+  }
+
   $("report").innerHTML = html;
 }
 
