@@ -182,9 +182,6 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .lockbar button{border:1px solid var(--field);background:#fff;color:var(--text);border-radius:10px;padding:8px 14px;font-size:14px;font-weight:800;cursor:pointer}
   .lockbar.editing{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
   .panel input:disabled,.panel select:disabled{background:#f2f4f7;color:#344054;-webkit-text-fill-color:#344054;opacity:1;cursor:not-allowed}
-  .hist{grid-column:1/-1;font-size:12px;color:#444;line-height:1.7;max-height:220px;overflow:auto}
-  .hist div{padding:6px 0;border-bottom:1px solid var(--line)}
-  .hist b{display:block;color:var(--text)}
   .aspv{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
   .aspv img{height:44px;border:1px solid var(--line);border-radius:6px;background:#fff}
 
@@ -435,8 +432,6 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
       <button type="button" id="b-save" onclick="saveSettings()" disabled>変更点を確かめて保存</button>
       <span id="set-msg"></span>
     </div>
-    <h3>変更の履歴 <em>だれが・いつ・何を変えたか（新しい順）</em></h3>
-    <div class="hist" id="set-hist">—</div>
 
   </div>
 </details>
@@ -695,8 +690,8 @@ function applySettings(o){
 }
 function loadLocalSettings(){ try { return JSON.parse(localStorage.getItem(LS_SET) || 'null'); } catch(e) { return null; } }
 function saveLocalSettings(o){ try { localStorage.setItem(LS_SET, JSON.stringify(o)); } catch(e) {} }
-/* 単価設定はふだん入力できない。「編集する」で確認してから開け、保存の前に変更点（前→後）を見せて確かめる。変更は履歴に残す */
-let SAVED = null, EDITING = false, HIST = [];
+/* 単価設定はふだん入力できない。「編集する」で確認してから開け、保存の前に変更点（前→後）を見せて確かめる */
+let SAVED = null, EDITING = false;
 const SET_NAME = { hu: '端部手切り単価', fr: '法定福利費率', fmin: '法定福利費の最低額', gr: '諸経費率', min: '最低請負金額', smooth: '最低金額への移行幅', hr: '休日割増率' };
 function lockSettings(on){
   EDITING = !on;
@@ -722,9 +717,6 @@ function settingsDiff(a, b){
   SET_FIELDS.forEach(k => { const x = a ? a[k] : null, y = b[k]; if ((x ?? null) !== (y ?? null)) out.push(`${SET_NAME[k] || k}：${show(x)} → ${show(y)}`); });
   return out;
 }
-function showHistory(){
-  $('set-hist').innerHTML = HIST.length ? HIST.slice(0, 30).map(h => `<div><b>${esc(h.at ? new Date(h.at).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : '')}　${esc(h.by || '')}</b>${(h.changes || []).map(esc).join('<br>')}</div>`).join('') : 'まだありません';
-}
 async function saveSettings(){
   if (!EDITING) return;
   const o = readSettings();
@@ -740,9 +732,8 @@ async function saveSettings(){
   if (!shared) { saveLocalSettings(o); SAVED = o; lockSettings(true); $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
   try {
     const now = new Date().toISOString(), by = USER.email || '';
-    const history = [{ at: now, by, changes }].concat(HIST).slice(0, 30);
-    await db.collection('cutter').doc('settings').set(Object.assign({}, o, { updatedAt: now, updatedBy: by, history }));
-    saveLocalSettings(o); SAVED = o; HIST = history; showHistory();
+    await db.collection('cutter').doc('settings').set(Object.assign({}, o, { updatedAt: now, updatedBy: by }));
+    saveLocalSettings(o); SAVED = o;
     lockSettings(true);
     $('set-msg').textContent = '共有に保存しました（' + new Date().toLocaleTimeString('ja-JP') + '）';
   } catch(e) { console.error(e); $('set-msg').textContent = '共有に保存できませんでした：' + (e.message || e); }
@@ -779,7 +770,6 @@ function startListen(){
   unsubs.push(db.collection('cutter').doc('settings').onSnapshot(d => {
     if (!d.exists) { calc(); return; }
     const o = d.data();
-    HIST = Array.isArray(o.history) ? o.history : []; showHistory();
     if (EDITING) return;                 // 単価設定の編集中は上書きしない
     applySettings(o); saveLocalSettings({ table: o.table, ...Object.fromEntries(SET_FIELDS.map(k => [k, o[k]])) });
   }, e => console.error('settings', e)));
