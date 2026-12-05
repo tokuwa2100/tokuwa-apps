@@ -113,6 +113,7 @@
   }
 
   const CSS = `
+/* 表の決まりは「.dp-sheet の中」と指定して、読み込んだアプリ側の表の決まり（右詰め・太字など）に引っぱられないようにしている */
 .dp-sheet { width: 186mm; margin: 0 auto 1.5mm 0; padding: 0; box-sizing: border-box; font-family: "Yu Gothic", "Hiragino Sans", "Meiryo", sans-serif; font-size: 10.5pt; color: #000; background: #fff; line-height: 1.45; }
 .dp-top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 3mm; }
 .dp-ttl { font-size: 22pt; font-weight: 900; letter-spacing: .3em; }
@@ -127,15 +128,15 @@
 .dp-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
 .dp-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
 .dp-lead { margin-top: 4mm; font-size: 10pt; }
-.dp-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; border: 1.2px solid #000; }
-.dp-tbl th, .dp-tbl td { border: 1px solid #000; padding: 1.2mm 1.5mm; height: 6.4mm; box-sizing: border-box; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
-.dp-tbl td:last-child, .dp-tbl th:last-child { border-right: 1.2px solid #000; }
-.dp-tbl th { background: #eee; font-weight: 800; text-align: center; font-size: 9pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.dp-tbl td.l { text-align: left; } .dp-tbl td.r { text-align: right; } .dp-tbl td.c { text-align: center; }
-.dp-tbl td.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dp-tbl tr.dp-s td { background: #fafafa; }
-.dp-tbl tr { break-inside: avoid; page-break-inside: avoid; }
-.dp-sk td:nth-child(1), .dp-sk td:nth-child(2) { font-size: 8.5pt; letter-spacing: -0.02em; }
+.dp-sheet .dp-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; border: 1.2px solid #000; }
+.dp-sheet .dp-tbl th, .dp-sheet .dp-tbl td { border: 1px solid #000; text-align: left; font-weight: 400; padding: 1.2mm 1.5mm; height: 6.4mm; box-sizing: border-box; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
+.dp-sheet .dp-tbl td:last-child, .dp-sheet .dp-tbl th:last-child { border-right: 1.2px solid #000; }
+.dp-sheet .dp-tbl th { background: #eee; font-weight: 800; text-align: center; font-size: 9pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dp-sheet .dp-tbl td.l { text-align: left; } .dp-sheet .dp-tbl td.r { text-align: right; } .dp-sheet .dp-tbl td.c { text-align: center; }
+.dp-sheet .dp-tbl td.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dp-sheet .dp-tbl tr.dp-s td { background: #fafafa; }
+.dp-sheet .dp-tbl tr { break-inside: avoid; page-break-inside: avoid; }
+.dp-sheet .dp-sk td:nth-child(1), .dp-sheet .dp-sk td:nth-child(2) { font-size: 8.5pt; letter-spacing: -0.02em; }
 .dp-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3mm; gap: 6mm; }
 .dp-note { flex: 1; font-size: 9pt; white-space: pre-wrap; }
 .dp-tot { border: 2px solid #000; border-radius: 2mm; padding: 2mm 4mm; display: flex; align-items: baseline; gap: 6mm; white-space: nowrap; }
@@ -146,11 +147,11 @@
 .dp-page { break-before: page; page-break-before: always; }
 .dp-top2 { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 3mm; text-align: right; font-size: 10pt; font-weight: 800; }
 .dp-cont-note { text-align: right; font-size: 9pt; margin-top: 2mm; }
-.dp-uk { border-collapse: collapse; margin: 3mm 0 0 auto; width: 60%; font-size: 10pt; }
-.dp-uk th, .dp-uk td { border: 1px solid #000; padding: 1.2mm 2mm; white-space: nowrap; }
-.dp-uk th { background: #eee; text-align: left; font-weight: 700; width: 22%; }
-.dp-uk td.r { text-align: right; }
-.dp-uk tr.dp-uk-now th, .dp-uk tr.dp-uk-now td { font-weight: 900; font-size: 11pt; }
+.dp-sheet .dp-uk { border-collapse: collapse; margin: 3mm 0 0 auto; width: 60%; font-size: 10pt; }
+.dp-sheet .dp-uk th, .dp-sheet .dp-uk td { border: 1px solid #000; text-align: left; font-weight: 400; padding: 1.2mm 2mm; white-space: nowrap; }
+.dp-sheet .dp-uk th { background: #eee; text-align: left; font-weight: 700; width: 22%; }
+.dp-sheet .dp-uk td.r { text-align: right; }
+.dp-sheet .dp-uk tr.dp-uk-now th, .dp-sheet .dp-uk tr.dp-uk-now td { font-weight: 900; font-size: 11pt; }
 .dp-mi-party { display: flex; justify-content: space-between; gap: 6mm; margin-top: 3mm; align-items: flex-start; }
 .dp-mi-to { flex: 1; font-size: 10pt; padding-top: 2mm; }
 .dp-mi-to .dp-cname { font-size: 15pt; }
@@ -161,12 +162,12 @@
 .dp-mi-from .dp-co img.dp-seal { position: absolute; right: -21mm; top: 50%; transform: translateY(-50%); width: 30mm; height: 30mm; opacity: .9; }
 .dp-mi-from .dp-tanto { position: absolute; right: 0; bottom: -6mm; width: 16mm; height: 17mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
 .dp-mi-from .dp-tanto img { width: 13mm; height: 13mm; object-fit: contain; display: block; margin: 0 auto; }
-.dp-mi-box { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 10pt; }
-.dp-mi-box th, .dp-mi-box td { border: 1px solid #000; padding: 1.2mm 2mm; }
-.dp-mi-box th { background: #eee; font-weight: 700; text-align: center; width: 20mm; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.dp-mi-box td.amt { font-size: 16pt; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; }
-.dp-mi-box td.tax { font-size: 9pt; }
-.dp-mi-box th.sub { width: 18mm; font-weight: 700; }
+.dp-sheet .dp-mi-box { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 10pt; }
+.dp-sheet .dp-mi-box th, .dp-sheet .dp-mi-box td { border: 1px solid #000; text-align: left; font-weight: 400; white-space: normal; padding: 1.2mm 2mm; }
+.dp-sheet .dp-mi-box th { background: #eee; font-weight: 700; text-align: center; width: 20mm; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dp-sheet .dp-mi-box td.amt { font-size: 16pt; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; }
+.dp-sheet .dp-mi-box td.tax { font-size: 9pt; }
+.dp-sheet .dp-mi-box th.sub { width: 18mm; font-weight: 700; }
 .dp-mi-foot { display: flex; gap: 0; margin-top: 3mm; border: 1px solid #000; font-size: 9pt; }
 .dp-mi-foot > div { padding: 1.5mm 2mm; }
 .dp-mi-notes { flex: 1; border-right: 1px solid #000; white-space: pre-wrap; line-height: 1.6; min-height: 26mm; }
