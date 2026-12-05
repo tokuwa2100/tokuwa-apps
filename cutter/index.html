@@ -176,6 +176,12 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .pnote .key{display:inline-block;padding:0 6px;border-radius:6px;background:var(--orange-lt);box-shadow:0 0 0 2px var(--orange);color:var(--orange-dk);font-weight:800;margin-right:4px}
   .savebar{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:13px;color:var(--muted)}
   .savebar > span{flex:1 1 180px;min-width:0}
+  .savebar button:disabled{opacity:.4;cursor:not-allowed}
+  .lockbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;background:#f2f4f7;border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--muted)}
+  .lockbar > span{flex:1 1 200px;min-width:0}
+  .lockbar button{border:1px solid var(--field);background:#fff;color:var(--text);border-radius:10px;padding:8px 14px;font-size:14px;font-weight:800;cursor:pointer}
+  .lockbar.editing{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
+  .panel input:disabled,.panel select:disabled{background:#f2f4f7;color:#344054;-webkit-text-fill-color:#344054;opacity:1;cursor:not-allowed}
   .aspv{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
   .aspv img{height:44px;border:1px solid var(--line);border-radius:6px;background:#fff}
 
@@ -376,8 +382,13 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   <div class="pv" id="pv"><div id="pv-in"></div></div>
 </div>
 
-<details class="card">
+<details class="card" id="set-box">
   <summary>単価設定</summary>
+  <div class="lockbar" id="lockbar">
+    <span id="lock-msg">🔒 まちがって変えないよう、入力できないようにしています</span>
+    <button type="button" id="b-edit" onclick="editSettings()">編集する</button>
+    <button type="button" id="b-cancel" onclick="cancelSettings()" hidden>やめる（元に戻す）</button>
+  </div>
   <div class="panel">
 
     <h3>単価表（円/m）　<em>空欄＝その深さは扱わない</em></h3>
@@ -418,17 +429,17 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
     <div class="row"><label>最低金額への移行幅 <span class="hint">総額±この幅でなめらかに移る。0で折れ線</span></label>
       <input type="text" class="n" id="smooth" value="6000"><span class="unit">円</span></div>
     <div class="savebar">
-      <button type="button" onclick="saveSettings()">この単価・諸率を共有に保存</button>
+      <button type="button" id="b-save" onclick="saveSettings()" disabled>変更点を確かめて保存</button>
       <span id="set-msg"></span>
     </div>
 
   </div>
 </details>
 
-<div class="card">
-  <h2>計算式</h2>
-  <footer id="formula"></footer>
-</div>
+<details class="card">
+  <summary>計算式</summary>
+  <footer id="formula" style="margin-top:10px"></footer>
+</details>
 
 </div><!-- /.main -->
 </div>
@@ -635,7 +646,7 @@ function calc(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ。docs/他アプリ連携_指示書.md）
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.6.0';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
   authDomain: "tokuwa-apps.firebaseapp.com",
@@ -674,17 +685,56 @@ function applySettings(o){
   if (!o || !o.table) return;
   WIDTHS.forEach(w => DEPTHS.forEach(d => { const v = o.table[w] && o.table[w][d]; $(`p${w}_${d}`).value = (v == null ? '' : v); }));
   SET_FIELDS.forEach(k => { if (o[k] != null) $(k).value = o[k]; });
+  SAVED = readSettings();
   calc();
 }
 function loadLocalSettings(){ try { return JSON.parse(localStorage.getItem(LS_SET) || 'null'); } catch(e) { return null; } }
 function saveLocalSettings(o){ try { localStorage.setItem(LS_SET, JSON.stringify(o)); } catch(e) {} }
+/* 単価設定はふだん入力できない。「編集する」で確認してから開け、保存の前に変更点（前→後）を見せて確かめる */
+let SAVED = null, EDITING = false;
+const SET_NAME = { hu: '端部手切り単価', fr: '法定福利費率', fmin: '法定福利費の最低額', gr: '諸経費率', min: '最低請負金額', smooth: '最低金額への移行幅', hr: '休日割増率' };
+function lockSettings(on){
+  EDITING = !on;
+  document.querySelectorAll('#set-box .panel input, #set-box .panel select').forEach(el => { el.disabled = on; });
+  $('b-save').disabled = on; $('b-edit').hidden = !on; $('b-cancel').hidden = on;
+  $('lockbar').classList.toggle('editing', !on);
+  $('lock-msg').textContent = on ? '🔒 まちがって変えないよう、入力できないようにしています' : '✏️ 編集中です。まだ保存していません（上の金額には今の入力がそのまま出ます）';
+}
+function editSettings(){
+  if (!confirm('単価設定を編集します。\nここを変えると、見積り・納品書・請求書の金額が変わります。\n\n［OK］編集する\n［キャンセル］やめる')) return;
+  $('set-msg').textContent = '';
+  lockSettings(false);
+}
+function cancelSettings(){
+  if (SAVED) { SET_FIELDS.forEach(k => { $(k).value = SAVED[k] ?? ''; }); applySettings(SAVED); }
+  lockSettings(true);
+  $('set-msg').textContent = '元に戻しました（保存していません）';
+}
+function settingsDiff(a, b){
+  const show = v => (v == null || v === '') ? '空欄' : Number(v).toLocaleString('ja-JP'), out = [];
+  WIDTHS.forEach(w => DEPTHS.forEach(d => { const x = a && a.table && a.table[w] ? a.table[w][d] : null, y = b.table[w][d];
+    if ((x ?? null) !== (y ?? null)) out.push(`単価 w${w}・${dLabel(d)}：${show(x)} → ${show(y)}`); }));
+  SET_FIELDS.forEach(k => { const x = a ? a[k] : null, y = b[k]; if ((x ?? null) !== (y ?? null)) out.push(`${SET_NAME[k] || k}：${show(x)} → ${show(y)}`); });
+  return out;
+}
 async function saveSettings(){
+  if (!EDITING) return;
   const o = readSettings();
-  saveLocalSettings(o);
-  if (!db || !USER) { $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
+  const bad = [];
+  WIDTHS.forEach(w => DEPTHS.forEach(d => { const v = $(`p${w}_${d}`).value; if (v !== '' && !(Number(v) > 0)) bad.push(`単価 w${w}・${dLabel(d)}`); }));
+  SET_FIELDS.forEach(k => { const v = $(k).value; if (v !== '' && !(Number(v) >= 0)) bad.push(SET_NAME[k] || k); });
+  if (bad.length) { $('set-msg').textContent = '数字として読めない欄があります：' + bad.join('、'); return; }
   if (!settingsOk()) { $('set-msg').textContent = '単価表と最低請負金額を入れてから保存してください'; return; }
+  const changes = settingsDiff(SAVED, o);
+  if (!changes.length) { $('set-msg').textContent = '変更はありません'; lockSettings(true); return; }
+  const shared = !!(db && USER);
+  if (!confirm(`次の ${changes.length} か所を変えて保存します。まちがいがないか確かめてください。\n\n${changes.slice(0, 25).join('\n')}${changes.length > 25 ? `\n…ほか ${changes.length - 25} か所` : ''}\n\n［OK］${shared ? '共有に保存（全員の金額が変わります）' : 'このPCにだけ保存'}\n［キャンセル］保存しない（編集にもどる）`)) return;
+  if (!shared) { saveLocalSettings(o); SAVED = o; lockSettings(true); $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
   try {
-    await db.collection('cutter').doc('settings').set(Object.assign({}, o, { updatedAt: new Date().toISOString(), updatedBy: USER.email || '' }));
+    const now = new Date().toISOString(), by = USER.email || '';
+    await db.collection('cutter').doc('settings').set(Object.assign({}, o, { updatedAt: now, updatedBy: by }));
+    saveLocalSettings(o); SAVED = o;
+    lockSettings(true);
     $('set-msg').textContent = '共有に保存しました（' + new Date().toLocaleTimeString('ja-JP') + '）';
   } catch(e) { console.error(e); $('set-msg').textContent = '共有に保存できませんでした：' + (e.message || e); }
 }
@@ -720,9 +770,7 @@ function startListen(){
   unsubs.push(db.collection('cutter').doc('settings').onSnapshot(d => {
     if (!d.exists) { calc(); return; }
     const o = d.data();
-    // 単価設定の入力中は上書きしない
-    const a = document.activeElement;
-    if (a && a.closest && a.closest('details')) return;
+    if (EDITING) return;                 // 単価設定の編集中は上書きしない
     applySettings(o); saveLocalSettings({ table: o.table, ...Object.fromEntries(SET_FIELDS.map(k => [k, o[k]])) });
   }, e => console.error('settings', e)));
   unsubs.push(db.collection('torihiki').doc('master').onSnapshot(d => {
@@ -1194,6 +1242,8 @@ function resetToDefaults(){
   });
   $('d-date').value = todayStr();
   applySettings(loadLocalSettings());
+  if (!SAVED) SAVED = readSettings();
+  lockSettings(true);
 }
 resetToDefaults();
 $('ver').textContent = 'v' + APP_VERSION;
