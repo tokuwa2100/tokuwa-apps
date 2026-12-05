@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>誘発目地カッター 積算</title>
+<!-- 集計表と同じ Firebase（tokuwa-apps）。版も集計表に合わせる -->
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
+<script src="../shukei/jszip.min.js"></script>
+<script src="../docs/denpyo/denpyo_print.js"></script>
+<style>
+  :root{
+    --paper:#E8E6E0;
+    --card:#F3F1EC;
+    --ink:#14171A;
+    --ink60:#585D61;
+    --ink30:#9CA1A5;
+    --line:#CFCCC4;
+    --chalk:#1D5C7A;
+    --chalk-lt:#E0EDF3;
+    --amber:#8A6410;
+    --amber-lt:#F3EEDD;
+    --mono: ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+    --sans: system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:var(--sans);font-size:14px;line-height:1.6;
+    padding:24px 20px 60px;
+  }
+  .wrap{max-width:760px;margin:0 auto}
+
+  header{
+    border-bottom:2px solid var(--ink);
+    padding-bottom:10px;margin-bottom:22px;
+    display:flex;align-items:baseline;justify-content:space-between;
+    gap:16px;flex-wrap:wrap;
+  }
+  h1{font-size:19px;font-weight:700;letter-spacing:.06em}
+  .sub{font-family:var(--mono);font-size:11px;color:var(--ink60);letter-spacing:.08em}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  @media(max-width:680px){.grid{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);padding:18px}
+  .card h2{
+    font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--ink60);
+    border-bottom:1px solid var(--line);padding-bottom:7px;margin-bottom:14px;
+  }
+
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:11px}
+  .row label{font-size:13px;flex:1}
+  .row .hint{display:block;font-size:11px;color:var(--ink30);font-family:var(--mono)}
+
+  input[type=number],select{
+    font-family:var(--mono);font-size:14px;text-align:right;
+    width:104px;padding:6px 8px;
+    border:1px solid var(--line);border-radius:0;background:#fff;color:var(--ink);
+  }
+  select{text-align:left;width:150px}
+  input[type=checkbox]{width:18px;height:18px;accent-color:var(--amber);margin-right:112px}
+  .row.hol label{cursor:pointer}
+  input:focus,select:focus{outline:2px solid var(--chalk);outline-offset:1px}
+  .unit{font-family:var(--mono);font-size:11px;color:var(--ink30);width:26px;text-align:left}
+
+  .band{
+    display:flex;align-items:center;gap:9px;
+    margin-top:14px;padding:9px 11px;
+    background:#fff;border:1px solid var(--line);
+  }
+  .band .tag{
+    font-family:var(--mono);font-size:15px;font-weight:700;
+    width:22px;height:22px;line-height:22px;text-align:center;
+    background:var(--ink);color:var(--paper);
+  }
+  .band .txt{font-size:12px;line-height:1.4}
+  .band .txt b{display:block;font-size:12px}
+  .band .txt span{font-family:var(--mono);font-size:10.5px;color:var(--ink30)}
+
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px}
+  td{padding:7px 0;border-bottom:1px dotted var(--line)}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  td.lbl{font-family:var(--sans);font-size:13px;color:var(--ink60)}
+  tr.sum td{border-bottom:1px solid var(--ink);font-weight:700}
+  tr.sum td.lbl{color:var(--ink)}
+
+  .total{
+    margin-top:16px;padding:14px 16px;
+    background:var(--ink);color:var(--paper);
+    display:flex;align-items:baseline;justify-content:space-between;
+  }
+  .total .k{font-size:11px;letter-spacing:.14em}
+  .total .v{
+    font-family:var(--mono);font-size:30px;font-weight:700;
+    font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  }
+  .total .v small{font-size:14px;font-weight:400;margin-left:3px}
+
+  .meta{
+    display:flex;justify-content:space-between;gap:10px;margin-top:8px;
+    font-family:var(--mono);font-size:11px;color:var(--ink60);
+  }
+  .note{
+    display:none;margin-top:8px;padding:7px 9px;
+    font-family:var(--mono);font-size:11px;border-left:3px solid;
+  }
+  .note.on{display:block}
+  .note.floor{background:var(--chalk-lt);border-color:var(--chalk);color:var(--chalk)}
+  .note.warn{background:var(--amber-lt);border-color:var(--amber);color:var(--amber)}
+
+  details{margin-top:20px;background:var(--card);border:1px solid var(--line)}
+  summary{padding:12px 18px;cursor:pointer;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--ink60)}
+  summary:focus-visible{outline:2px solid var(--chalk)}
+  .panel{padding:0 18px 18px;display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+  @media(max-width:680px){.panel{grid-template-columns:1fr}}
+  .panel h3{
+    grid-column:1/-1;font-size:11px;letter-spacing:.1em;color:var(--ink30);
+    margin:14px 0 8px;padding-top:10px;border-top:1px solid var(--line);
+  }
+  .panel h3 em{font-style:normal;color:var(--amber)}
+  .ptbl{font-size:12px}
+  .ptbl th,.ptbl td{padding:5px 6px;border-bottom:1px dotted var(--line);text-align:right;font-weight:400}
+  .ptbl th{color:var(--ink60);font-family:var(--sans);font-size:11px}
+  .ptbl td input{width:80px}
+  .ptbl td.na{color:var(--ink30);text-align:center}
+  .ptbl td.cur{outline:2px solid var(--amber);outline-offset:-2px}
+  footer{
+    margin-top:26px;padding-top:14px;border-top:1px solid var(--line);
+    font-family:var(--mono);font-size:11px;color:var(--ink30);
+    line-height:1.9;white-space:pre-wrap;
+  }
+
+  /* ── 帳票入力 ── */
+  .docform{margin-top:20px}
+  .docform .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+  @media(max-width:680px){.docform .fgrid{grid-template-columns:1fr}}
+  .docform input[type=text],.docform input[type=date]{
+    font-family:var(--sans);font-size:13px;text-align:left;width:200px;padding:6px 8px;
+    border:1px solid var(--line);border-radius:0;background:#fff;color:var(--ink);
+  }
+  .docform .full{grid-column:1/-1}
+  .docform .full input[type=text]{width:100%}
+  .docform .full label{flex:0 0 120px}
+  .docform h3{grid-column:1/-1;font-size:11px;letter-spacing:.1em;color:var(--ink30);margin:12px 0 8px;padding-top:10px;border-top:1px solid var(--line)}
+  .docform h3:first-child{border-top:none;padding-top:0;margin-top:0}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .btns button{font-family:var(--sans);font-size:14px;font-weight:700;padding:10px 18px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer;letter-spacing:.1em}
+  .btns button:hover{background:var(--chalk);border-color:var(--chalk)}
+  .btns .hint{align-self:center;font-size:11px;color:var(--ink60)}
+
+  #doc{display:none}
+  .cloud{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-10px 0 18px;font-size:12px;color:var(--ink60)}
+  .cloud .dot{width:9px;height:9px;border-radius:50%;background:var(--ink30)}
+  .cloud.ok .dot{background:#2e7d32} .cloud.ng .dot{background:#c62828}
+  .cloud input{font-size:12px;padding:5px 7px;border:1px solid var(--line);width:170px}
+  .cloud button,.savebar button{font-size:12px;padding:5px 12px;border:1px solid var(--ink);background:#fff;cursor:pointer}
+  .cl-login{display:flex;gap:6px;flex-wrap:wrap}
+  .savebar{grid-column:1/-1;display:flex;gap:12px;align-items:center;margin-top:16px;font-size:12px;color:var(--ink60)}
+  .cpick{display:flex;gap:6px;flex:1}
+  .cpick input{width:120px!important}
+  .cpick select{flex:1;width:auto;font-family:var(--sans);font-size:13px}
+  .toview{flex:1;font-size:12px;color:var(--ink60);line-height:1.5}
+  .docform output{font-family:var(--mono);font-size:13px;width:200px}
+  .btns button:disabled{opacity:.4;cursor:not-allowed}
+  @media print{
+    body.printing{padding:0;background:#fff}
+    body.printing .wrap{display:none}
+    body.printing #doc{display:block}
+  }
+  @media print{
+    body{background:#fff;padding:0}
+    details,.docform{display:none}
+    .card{border:none;background:#fff;padding:0 0 16px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>誘発目地カッター 積算</h1>
+  <div class="sub">乾式 &nbsp;/&nbsp; <span id="ver"></span></div>
+</header>
+
+<div class="cloud" id="cloud">
+  <span class="dot" id="cl-dot"></span><span id="cl-msg">共有につないでいます…</span>
+  <span class="cl-login" id="cl-login" style="display:none">
+    <input type="email" id="cl-email" placeholder="メールアドレス" autocomplete="username">
+    <input type="password" id="cl-pass" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')cloudLogin()">
+    <button type="button" onclick="cloudLogin()">ログイン</button>
+  </span>
+  <button type="button" id="cl-out" style="display:none" onclick="cloudLogout()">ログアウト</button>
+</div>
+
+<div class="grid">
+
+  <div class="card">
+    <h2>切断条件</h2>
+
+    <div class="row">
+      <label>目地幅 <span class="hint">W</span></label>
+      <input type="number" id="W" value="3" min="3" max="20" step="1"><span class="unit">mm</span>
+    </div>
+
+    <div class="row">
+      <label>切断深さ <span class="hint">D</span></label>
+      <input type="number" id="D" value="30" min="5" max="45" step="5"><span class="unit">mm</span>
+    </div>
+
+    <div class="row">
+      <label>切断延長 <span class="hint">L</span></label>
+      <input type="number" id="L" value="25" min="0" step="1"><span class="unit">m</span>
+    </div>
+
+    <div class="row">
+      <label>端部手切り延長 <span class="hint">壁際等</span></label>
+      <input type="number" id="hand" value="0" min="0" step="0.5"><span class="unit">m</span>
+    </div>
+
+    <div class="row">
+      <label>出張費 <span class="hint">遠方・単発</span></label>
+      <input type="number" id="trip" value="0" min="0" step="1000"><span class="unit">円</span>
+    </div>
+
+    <div class="row hol">
+      <label for="hol">休日施工 <span class="hint" id="hol-hint">工事費 +25%</span></label>
+      <input type="checkbox" id="hol">
+    </div>
+
+    <div class="band">
+      <span class="tag" id="b-tag">A</span>
+      <span class="txt"><b id="b-name">—</b><span id="b-range">—</span></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>内訳</h2>
+    <table>
+      <tr><td class="lbl">基本単価 P</td><td id="o-P">—</td></tr>
+      <tr id="r-rate"><td class="lbl">補正単価 <span class="hint">最低金額への移行補正</span></td><td id="o-rate">—</td></tr>
+      <tr><td class="lbl">切断費 &nbsp;単価×L</td><td id="o-cut">—</td></tr>
+      <tr><td class="lbl">端部手切り <span class="hint" id="o-handd"></span></td><td id="o-hand">—</td></tr>
+      <tr id="r-ih"><td class="lbl">手切り込み単価 <span class="hint">（切断費＋手切り）÷切断延長</span></td><td id="o-ih">—</td></tr>
+      <tr><td class="lbl">出張費</td><td id="o-trip">—</td></tr>
+      <tr class="sum"><td class="lbl">直接工事費 C</td><td id="o-C">—</td></tr>
+      <tr><td class="lbl">法定福利費 <span id="o-fr"></span></td><td id="o-F">—</td></tr>
+      <tr><td class="lbl">諸経費 <span id="o-gr"></span></td><td id="o-G">—</td></tr>
+      <tr class="sum"><td class="lbl">小計</td><td id="o-sub">—</td></tr>
+      <tr id="r-hol"><td class="lbl">休日割増 <span class="hint" id="o-holr"></span></td><td id="o-hol">—</td></tr>
+      <tr id="r-adj"><td class="lbl">端数調整</td><td id="o-adj">—</td></tr>
+    </table>
+
+    <div class="total">
+      <span class="k">請負金額（税抜）</span>
+      <span class="v" id="o-T">—<small>円</small></span>
+    </div>
+
+    <div class="note floor" id="n-floor"></div>
+    <div class="note warn" id="n-warn"></div>
+
+    <div class="meta">
+      <span>実質単価 <b id="o-eff">—</b> 円/m</span>
+      <span>分岐点 <b id="o-bp">—</b> m</span>
+    </div>
+  </div>
+</div>
+
+
+<div class="card docform">
+  <div class="fgrid">
+    <h3>帳票（見積書・納品書・請求書）</h3>
+    <div class="row full"><label>取引先 <span class="hint">集計表の取引先マスタ</span></label>
+      <span class="cpick"><input type="text" id="d-q" placeholder="探す（例：北陸）" oninput="renderClients()"><select id="d-client" onchange="pickClient()"></select></span></div>
+    <div class="row full"><label>宛先</label><div id="d-to" class="toview">—</div></div>
+    <div class="row"><label>担当者 <span class="hint">「様」は自動・空欄可</span></label><input type="text" id="d-person"></div>
+    <div class="row"><label>発行日 <span class="hint">見積書の日付</span></label><input type="date" id="d-date"></div>
+
+    <h3>現場</h3>
+    <div class="row full"><label>現場名（工事名）</label><input type="text" id="d-site" oninput="docChanged()"></div>
+    <div class="row full"><label>工事場所 <span class="hint">見積書に記載</span></label><input type="text" id="d-place"></div>
+    <div class="row"><label>施工日（開始）</label><input type="date" id="d-from" onchange="docChanged()"></div>
+    <div class="row"><label>施工日（終了）</label><input type="date" id="d-to-date" onchange="docChanged()"></div>
+    <div class="row full"><label>締め期間 <span class="hint">取引先の締日で区切る</span></label><div id="d-range" class="toview">—</div></div>
+
+    <h3>番号 <span class="hint" style="display:inline">集計表と共通（年度・種類ごと）。印刷するときに取ります</span></h3>
+    <div class="row"><label>見積書 No.</label><output id="no-mitsumori">—</output></div>
+    <div class="row"><label>納品書 No.</label><output id="no-nouhin">—</output></div>
+    <div class="row"><label>請求書 No.</label><output id="no-seikyu">—</output></div>
+  </div>
+  <div class="btns">
+    <button type="button" onclick="printDoc('mitsumori')">見積書</button>
+    <button type="button" onclick="printDoc('nouhin')">納品書</button>
+    <button type="button" onclick="printDoc('seikyu')">請求書</button>
+    <span class="hint">押すと印刷画面が開きます。PDFは送信先で「PDFに保存」を選んでください</span>
+  </div>
+  <div class="note warn" id="d-msg"></div>
+</div>
+
+<details>
+  <summary>単価設定</summary>
+  <div class="panel">
+
+    <h3>単価表（円/m）　<em>空欄＝その深さは扱わない</em></h3>
+    <div style="grid-column:1/-1">
+      <table class="ptbl" id="ptbl">
+        <tr><th>深さ＼幅</th><th>w3</th><th>w5</th><th>w6</th><th>w10</th></tr>
+        <tr><th>25mm以下</th><td id="c3_25"><input type="number" id="p3_25" value="" step="10"></td><td id="c5_25"><input type="number" id="p5_25" value="" step="10"></td><td id="c6_25"><input type="number" id="p6_25" value="" step="10"></td><td id="c10_25"><input type="number" id="p10_25" value="" step="10"></td></tr>
+        <tr><th>30mm</th><td id="c3_30"><input type="number" id="p3_30" value="" step="10"></td><td id="c5_30"><input type="number" id="p5_30" value="" step="10"></td><td id="c6_30"><input type="number" id="p6_30" value="" step="10"></td><td id="c10_30"><input type="number" id="p10_30" value="" step="10"></td></tr>
+        <tr><th>35mm</th><td id="c3_35"><input type="number" id="p3_35" value="" step="10"></td><td id="c5_35"><input type="number" id="p5_35" value="" step="10"></td><td id="c6_35"><input type="number" id="p6_35" value="" step="10"></td><td id="c10_35"><input type="number" id="p10_35" value="" step="10"></td></tr>
+        <tr><th>40mm</th><td id="c3_40"><input type="number" id="p3_40" value="" step="10"></td><td id="c5_40"><input type="number" id="p5_40" value="" step="10"></td><td id="c6_40"><input type="number" id="p6_40" value="" step="10"></td><td id="c10_40"><input type="number" id="p10_40" value="" step="10"></td></tr>
+        <tr><th>45mm</th><td id="c3_45"><input type="number" id="p3_45" value="" step="10"></td><td id="c5_45"><input type="number" id="p5_45" value="" step="10"></td><td id="c6_45"><input type="number" id="p6_45" value="" step="10"></td><td id="c10_45"><input type="number" id="p10_45" value="" step="10"></td></tr>
+      </table>
+      <div style="margin-top:8px;font-family:var(--mono);font-size:11px;color:var(--ink60)">表の間の深さ・幅はひとつ上の区分の単価を使う（例：深さ28mm→30mm、幅4mm→w5、幅7〜9mm→w10）<br><span style="outline:2px solid var(--amber);padding:0 4px">枠</span> いま使っている単価</div>
+    </div>
+
+    <h3>休日割増</h3>
+    <div class="row"><label>休日割増率 <span class="hint">小計（工事費全体）に対して</span></label>
+      <input type="number" id="hr" value="25" step="5"><span class="unit">%</span></div>
+
+    <h3>諸率・下限</h3>
+    <div class="row"><label>端部手切り単価 <span class="hint">1mあたり</span></label>
+      <input type="number" id="hu" value="" step="100"><span class="unit">円/m</span></div>
+    <div class="row"><label>法定福利費率 <span class="hint">直接工事費に対して</span></label>
+      <input type="number" id="fr" value="5" step="0.5"><span class="unit">%</span></div>
+    <div class="row"><label>法定福利費の最低額 <span class="hint">下回ったらこの額で計上</span></label>
+      <input type="number" id="fmin" value="" step="10"><span class="unit">円</span></div>
+    <div class="row"><label>諸経費率 <span class="hint">直接工事費に対して</span></label>
+      <input type="number" id="gr" value="10" step="0.5"><span class="unit">%</span></div>
+    <div class="row"><label>最低請負金額 <span class="hint">法定福利費・諸経費込み</span></label>
+      <input type="number" id="min" value="" step="1000"><span class="unit">円</span></div>
+    <div class="row"><label>端数処理</label>
+      <select id="round">
+        <option value="100" selected>100円止め（切捨）</option>
+        <option value="1000">1,000円止め（切捨）</option>
+        <option value="1">円止め</option>
+      </select>
+    </div>
+    <div class="row"><label>最低金額への移行幅 <span class="hint">総額±この幅でなめらかに移る。0で折れ線</span></label>
+      <input type="number" id="smooth" value="6000" min="0" step="1000"><span class="unit">円</span></div>
+    <div class="savebar">
+      <button type="button" onclick="saveSettings()">この単価・諸率を共有に保存</button>
+      <span id="set-msg"></span>
+    </div>
+  </div>
+</details>
+
+<footer id="formula"></footer>
+
+</div>
+<div id="doc"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const yen = n => Math.round(n).toLocaleString('ja-JP');
+
+// ── 単価表（幅 × 深さ） ──
+const WIDTHS = [3, 5, 6, 10];
+const DEPTHS = [25, 30, 35, 40, 45];          // 25 は「25mm以下」
+const dLabel = d => d === 25 ? '25mm以下' : `${d}mm`;
+const price = (w, d) => +$(`p${w}_${d}`).value || 0;
+// 幅ごとに扱う最大の深さ（単価表で値が入っている一番深い段）
+const maxDepth = w => [...DEPTHS].reverse().find(d => price(w, d) > 0) ?? DEPTHS[0];
+
+function markTable(wCol, dRow){
+  document.querySelectorAll('#ptbl td').forEach(td => td.classList.remove('cur'));
+  $(`c${wCol}_${dRow}`).classList.add('cur');
+}
+
+let LAST = null;
+
+function calc(){
+  const W     = +$('W').value || 3;
+  const D     = +$('D').value || 0;
+  const L     = +$('L').value || 0;
+  const nH    = +$('hand').value || 0;
+  const trip  = +$('trip').value || 0;
+  const hu  = +$('hu').value || 0;
+  const fr  = +$('fr').value / 100;
+  const gr  = +$('gr').value / 100;
+  const MIN = +$('min').value || 0;
+  const R   = +$('round').value;
+
+  // ── 機種区分の判定 ──
+  // ── 単価表の引き当て ──
+  //   表にない幅・深さは、ひとつ上の区分に切り上げる（例：幅4mm→w5、深さ28mm→30mm）
+  //   表の範囲（幅10mm・深さ45mm、w10は35mm）を超えるときは最上位の区分を仮適用して警告
+  const wCol = WIDTHS.find(w => W <= w) ?? WIDTHS[WIDTHS.length - 1];
+  const dMax = maxDepth(wCol);
+  const dRow = DEPTHS.find(d => D <= d && d <= dMax && price(wCol, d) > 0) ?? dMax;
+  const wOut = W > WIDTHS[WIDTHS.length - 1];
+  const dOut = D > dMax;
+  const bandB = W >= 7;
+
+  $('b-tag').textContent   = bandB ? 'B' : 'A';
+  $('b-name').textContent  = bandB ? 'フラットソー級' : '小型乾式';
+  $('b-range').textContent = `単価表 w${wCol}・深さ${dLabel(dRow)}`;
+
+  // ① 基本単価
+  const P0  = price(wCol, dRow);                     // 通常単価
+  markTable(wCol, dRow);
+  const hol = $('hol').checked;
+  const hr  = (+$('hr').value || 0) / 100;
+  const P   = P0;
+  $('hol-hint').textContent = `工事費 +${(hr*100).toFixed(0)}%`;
+
+  // ③ 積み上げ
+  let   cut  = P * L;
+  const hand = Math.round(hu * nH);            // 手切り：単価(円/m) × 延長(m)
+  let   C    = cut + hand + trip;
+
+  const FMIN = +$('fmin').value || 0;
+  // 直接工事費C → 法定福利費・諸経費・合計
+  const Fof   = c => Math.max(Math.round(c * fr), FMIN);
+  const total = c => c + Fof(c) + Math.round(c * gr);
+  // 合計T → 直接工事費C（逆算）
+  const Cof = t => {
+    const c1 = t / (1 + fr + gr);
+    return c1 * fr >= FMIN ? c1 : (t - FMIN) / (1 + gr);
+  };
+
+  // ④ 最低金額は「法定福利費・諸経費込みの総額」で判定する
+  const Craw = Math.round(C);
+  const Traw = total(Craw);
+  const Cmin = Math.round(Cof(MIN));
+
+  // ⑤ なめらかな下限（総額ベース）
+  //    Traw ≤ MIN−h … 総額 = MIN（一式）
+  //    Traw ≥ MIN+h … 総額 = Traw（本来の単価のまま）
+  //    その間       … 2次曲線でつなぐ（上乗せは最大 h/4）
+  const h = Math.max(0, +$('smooth').value || 0);
+  let Tt;
+  if (h === 0)                Tt = Math.max(MIN, Traw);
+  else if (Traw <= MIN - h)   Tt = MIN;
+  else if (Traw >= MIN + h)   Tt = Traw;
+  else                        Tt = MIN + Math.pow(Traw - MIN + h, 2) / (4 * h);
+
+  const floored  = Tt <= MIN && Traw < MIN;
+  const adjusted = Tt > Traw;
+
+  let rate = P;
+  C = Craw;
+  if (adjusted) {
+    const Cadj = Math.ceil(Cof(Tt));               // 切上げ：小計が最低金額を割らないように
+    if (L > 0) {
+      rate = Math.ceil((Cadj - hand - trip) / L / 10) * 10;   // 補正単価は10円単位・切上げ
+      cut  = rate * L;
+      C    = cut + hand + trip;
+    } else {
+      C = Cadj;                                     // 延長0：切断費に配分できない
+    }
+  }
+
+  // 費目ごとの丸めで小計が最低金額を1円でも割る場合は、単価（延長0ならC）を1円ずつ上げる
+  //  → 端数調整を必ずマイナス側にするための前提
+  if (adjusted) {
+    let guard = 0;
+    while (total(C) < MIN && guard++ < 1000) {
+      if (L > 0) { rate += 10; cut = rate * L; C = cut + hand + trip; }
+      else       { C += 1; }
+    }
+  }
+
+  const Fcalc = Math.round(C * fr);
+  const Fmin_applied = Fcalc < FMIN;
+  const F   = Math.max(Fcalc, FMIN);
+  const G   = Math.round(C * gr);
+  const sub = C + F + G;
+
+  // ⑥ 端数処理 → そのうえで下限を保証（順序を逆にすると最低金額を割る）
+  // ⑦ 端数処理は切捨てのみ（調整は必ずマイナス）。
+  //    切捨てで最低金額を下回るときは最低金額ちょうどで止める（小計 ≥ 最低金額なので、これもマイナス調整）
+  // 休日割増：法定福利費・諸経費を含めた工事費全体に掛ける（最低金額も同率で上がる）
+  const H    = hol ? Math.round(sub * hr) : 0;
+  const tot  = sub + H;
+  const MINh = hol ? Math.round(MIN * (1 + hr)) : MIN;
+
+  let T = Math.floor(tot / R) * R;
+  if (T < MINh) T = Math.min(MINh, tot);
+  const adj = T - tot;
+  LAST = { W, D, L, nH, hu, hand, trip, rate, cut, C, F, G, H, hol, hr, adj, T, wCol, dRow };
+
+  $('o-P').textContent    = yen(P0) + ' 円/m';
+  $('o-hol').textContent  = yen(H) + ' 円';
+  $('o-holr').textContent = `(+${(hr*100).toFixed(0)}%)`;
+  $('r-hol').style.display = hol ? '' : 'none';
+  $('o-rate').textContent = yen(rate) + ' 円/m';
+  $('r-rate').style.display = (adjusted && L > 0) ? '' : 'none';
+  $('o-cut').textContent  = yen(cut) + ' 円';
+  $('o-hand').textContent = hand ? yen(hand) + ' 円' : '—';
+  const ih = (L > 0 && hand) ? (cut + hand) / L : 0;   // 手切り込み単価
+  const ihTxt = ih ? (Math.round(ih * 10) / 10).toLocaleString('ja-JP', {maximumFractionDigits: 1}) : '';
+  $('o-ih').textContent = ih ? ihTxt + ' 円/m' : '—';
+  $('r-ih').style.display = ih ? '' : 'none';
+  $('o-handd').textContent = hand ? `${yen(hu)}円/m×${nH}m` : '';
+  $('o-trip').textContent = trip ? yen(trip) + ' 円' : '—';
+  $('o-C').textContent    = yen(C) + ' 円';
+  $('o-F').textContent    = yen(F) + ' 円';
+  $('o-G').textContent    = yen(G) + ' 円';
+  $('o-fr').textContent   = Fmin_applied ? '(最低額)' : '(' + (fr*100).toFixed(1) + '%)';
+  $('o-gr').textContent   = '(' + (gr*100).toFixed(1) + '%)';
+  $('o-sub').textContent  = yen(sub) + ' 円';
+  $('o-adj').textContent  = yen(adj) + ' 円';
+  $('r-adj').style.display = adj === 0 ? 'none' : '';
+  $('o-T').innerHTML      = yen(T) + '<small>円</small>';
+  $('o-eff').textContent  = L > 0 ? yen(T / L) : '—';
+
+  $('n-floor').textContent = floored
+    ? `最低金額 ${yen(MIN)} 円（法定福利費・諸経費込み）を適用`
+    : `最低金額へ移る途中の補正　本来の総額 ${yen(Traw)} 円 → ${yen(Math.round(Tt))} 円`;
+  $('n-floor').classList.toggle('on', adjusted);
+
+  // ── 校正範囲の外れ値を警告 ──
+  const w = [];
+  if (!settingsOk()) w.push('単価が未設定です。共有にログインするか、単価設定に入力して「共有に保存」してください');
+  if (wOut) w.push(`幅${W}mm は単価表（最大w10）の範囲外。w10 の単価を仮適用・要確認`);
+  else if (W !== wCol) w.push(`幅${W}mm は表にないため w${wCol} の単価を適用`);
+  if (dOut) w.push(`深さ${D}mm は w${wCol} の単価表（最大${dMax}mm）の範囲外。${dMax}mm の単価を仮適用・要確認`);
+  else if (D > 25 && D !== dRow) w.push(`深さ${D}mm は表にないため ${dRow}mm の単価を適用`);
+  $('n-warn').innerHTML = w.join('<br>');
+  $('n-warn').classList.toggle('on', w.length > 0);
+
+  const bp  = P > 0 ? (Cmin - hand - trip) / P : 0;
+  $('o-bp').textContent = bp > 0 ? bp.toFixed(1) : '—';
+
+  $('formula').textContent =
+    `P = 単価表 w${wCol}・深さ${dLabel(dRow)}（入力 幅${W}mm・深さ${D}mm）= ${yen(P0)} 円/m\n` +
+    (adjusted ? `本来の総額 ${yen(Traw)} 円 → 補正後 ${yen(Math.round(Tt))} 円（最低 ${yen(MIN)} 円・移行幅 ${yen(h)} 円）` + (L>0?`　→ 単価 ${yen(rate)} 円/m`:'') + `\n` : '') +
+    (L>0 ? `C = ${yen(rate)} × ${L}m` : `C = 最低金額から逆算`) +
+      (hand?` + 手切り ${yen(hand)}（${yen(hu)}×${nH}m）`:'') + (trip?` + ${yen(trip)}`:'') +
+      ` = ${yen(C)} 円\n` +
+    (ih ? `手切り込み単価 = (${yen(cut)} + ${yen(hand)}) ÷ ${L}m = ${ihTxt} 円/m\n` : '') +
+    (Fmin_applied ? `法定福利費 = ${yen(Fcalc)} 円（${(fr*100).toFixed(1)}%）< 最低額 ${yen(FMIN)} 円 → ${yen(FMIN)} 円で計上\n` : '') +
+    `小計 = ${yen(C)} + ${yen(F)} + ${yen(G)} = ${yen(sub)} 円` +
+      (hol ? `\n休日割増 = ${yen(sub)} × ${(hr*100).toFixed(0)}% = ${yen(H)} 円　計 ${yen(tot)} 円` : '') +
+      (adj ? `　端数調整 ${yen(adj)} 円` : '') + `\n` +
+    `請負金額 = ${yen(T)} 円（税抜）`;
+}
+
+
+// ════════ 共有（集計表と同じ Firebase・取引先マスタ・番号・請求もれチェック） ════════
+// 単価・自社情報（住所・振込先・登録番号）・取引先の情報はこのファイルに書かない。
+//   単価と諸率   … Firestore cutter/settings（この画面の「単価設定」から保存）
+//   取引先       … Firestore torihiki/master の clients（集計表の取引先マスタ。読むだけ）
+//   自社情報     … このPCの集計表の雛形（納品書・請求書.xlsx の「自社情報」シート）
+//   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
+//   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
+const APP_VERSION = '1.0.0';
+const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
+  apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
+  authDomain: "tokuwa-apps.firebaseapp.com",
+  projectId: "tokuwa-apps",
+  storageBucket: "tokuwa-apps.firebasestorage.app",
+  messagingSenderId: "839555718133",
+  appId: "1:839555718133:web:678fb31e9b6a036fc59ebc"
+};
+const NOS_TYPE   = 'cutter';                        // 発行記録の nos に入れるときの種類名
+const LS_SET     = 'TOKUWA_CUTTER_SETTINGS_V1';     // 単価・諸率のこのPC内の控え（オフライン用）
+const SET_FIELDS = ['hu', 'fr', 'fmin', 'gr', 'min', 'round', 'smooth', 'hr'];
+const VALID_MONTHS = 2;                             // 見積書の有効期限：発行日から2か月
+
+let db = null, auth = null, USER = null, CLIENTS = [], JISHA = null;
+const unsubs = [];
+const NOS = { mitsumori: '', nouhin: '', seikyu: '' };
+
+const pad2 = n => String(n).padStart(2, '0');
+const isoOf = dt => `${dt.getFullYear()}-${pad2(dt.getMonth()+1)}-${pad2(dt.getDate())}`;
+const todayStr = () => isoOf(new Date());
+const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const jdate = dt => dt ? `${dt.getFullYear()}年${dt.getMonth()+1}月${dt.getDate()}日` : '';
+const sdate = dt => dt ? `${dt.getFullYear()}/${dt.getMonth()+1}/${dt.getDate()}` : '';
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const val = id => $(id).value.trim();
+const settingsOk = () => WIDTHS.some(w => DEPTHS.some(d => price(w, d) > 0)) && (+$('min').value > 0);
+
+/* ---------- 単価・諸率（cutter/settings） ---------- */
+function readSettings(){
+  const table = {};
+  WIDTHS.forEach(w => { table[w] = {}; DEPTHS.forEach(d => { const v = $(`p${w}_${d}`).value; table[w][d] = v === '' ? null : +v; }); });
+  const o = { table };
+  SET_FIELDS.forEach(k => { o[k] = $(k).value === '' ? null : ($(k).tagName === 'SELECT' ? $(k).value : +$(k).value); });
+  return o;
+}
+function applySettings(o){
+  if (!o || !o.table) return;
+  WIDTHS.forEach(w => DEPTHS.forEach(d => { const v = o.table[w] && o.table[w][d]; $(`p${w}_${d}`).value = (v == null ? '' : v); }));
+  SET_FIELDS.forEach(k => { if (o[k] != null) $(k).value = o[k]; });
+  calc();
+}
+function loadLocalSettings(){ try { return JSON.parse(localStorage.getItem(LS_SET) || 'null'); } catch(e) { return null; } }
+function saveLocalSettings(o){ try { localStorage.setItem(LS_SET, JSON.stringify(o)); } catch(e) {} }
+async function saveSettings(){
+  const o = readSettings();
+  saveLocalSettings(o);
+  if (!db || !USER) { $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
+  if (!settingsOk()) { $('set-msg').textContent = '単価表と最低請負金額を入れてから保存してください'; return; }
+  try {
+    await db.collection('cutter').doc('settings').set(Object.assign({}, o, { updatedAt: new Date().toISOString(), updatedBy: USER.email || '' }));
+    $('set-msg').textContent = '共有に保存しました（' + new Date().toLocaleTimeString('ja-JP') + '）';
+  } catch(e) { console.error(e); $('set-msg').textContent = '共有に保存できませんでした：' + (e.message || e); }
+}
+
+/* ---------- 接続・ログイン（集計表と同じアカウント） ---------- */
+function cloudState(kind, msg){
+  $('cloud').classList.toggle('ok', kind === 'ok');
+  $('cloud').classList.toggle('ng', kind === 'ng');
+  $('cl-msg').textContent = msg;
+}
+function cloudInit(){
+  if (typeof firebase === 'undefined') { cloudState('ng', '共有の部品を読み込めませんでした（インターネット接続を確かめてください）。計算だけ使えます'); updateButtons(); return; }
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.firestore(app);
+  auth = firebase.auth(app);
+  auth.onAuthStateChanged(u => {
+    USER = u || null;
+    $('cl-login').style.display = USER ? 'none' : '';
+    $('cl-out').style.display = USER ? '' : 'none';
+    if (USER) { cloudState('ok', `共有につながっています（${USER.email || ''}）`); startListen(); }
+    else { cloudState('ng', '共有にログインしていません。集計表と同じメールアドレスでログインしてください'); stopListen(); }
+    updateButtons();
+  });
+}
+async function cloudLogin(){
+  try { await auth.signInWithEmailAndPassword(val('cl-email'), $('cl-pass').value); $('cl-pass').value = ''; }
+  catch(e) { cloudState('ng', 'ログインできませんでした：' + (e.code || e.message || e)); }
+}
+function cloudLogout(){ if (auth) auth.signOut(); }
+function stopListen(){ unsubs.splice(0).forEach(u => { try { u(); } catch(e) {} }); }
+function startListen(){
+  stopListen();
+  unsubs.push(db.collection('cutter').doc('settings').onSnapshot(d => {
+    if (!d.exists) { calc(); return; }
+    const o = d.data();
+    // 単価設定の入力中は上書きしない
+    const a = document.activeElement;
+    if (a && a.closest && a.closest('details')) return;
+    applySettings(o); saveLocalSettings({ table: o.table, ...Object.fromEntries(SET_FIELDS.map(k => [k, o[k]])) });
+  }, e => console.error('settings', e)));
+  unsubs.push(db.collection('torihiki').doc('master').onSnapshot(d => {
+    const data = d.exists ? (d.data() || {}) : {};
+    CLIENTS = Array.isArray(data.clients) ? data.clients.filter(c => String(c['得意先名'] || '').trim()) : [];
+    renderClients();
+  }, e => console.error('master', e)));
+}
+function updateButtons(){
+  document.querySelectorAll('.btns button').forEach(b => b.disabled = !USER);
+}
+
+/* ---------- 取引先（torihiki/master の clients。読むだけ） ---------- */
+function renderClients(){
+  const q = val('d-q');
+  const sel = $('d-client'), cur = sel.value;
+  const list = CLIENTS.map((c, i) => ({ c, i })).filter(({ c }) => !q ||
+    ['得意先名', 'フリガナ', '日報での表記', 'お客様コード'].some(k => String(c[k] || '').indexOf(q) >= 0));
+  sel.innerHTML = '<option value="">' + (CLIENTS.length ? '選んでください' : (USER ? '取引先マスタが空です' : 'ログインすると選べます')) + '</option>' +
+    list.map(({ c, i }) => `<option value="${i}">${esc(c['得意先名'])}${c['住所1'] ? '　' + esc(c['住所1']) : ''}</option>`).join('');
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  showClient();
+}
+const curClient = () => { const i = $('d-client').value; return i === '' ? null : CLIENTS[+i] || null; };
+function pickClient(){
+  const c = curClient();
+  $('d-person').value = c ? (c['担当者'] || '') : '';
+  docChanged();
+}
+function showClient(){
+  const c = curClient();
+  if (!c) { $('d-to').textContent = '—'; return; }
+  const f = k => String(c[k] || '').trim();
+  $('d-to').innerHTML = esc([f('郵便番号') && '〒' + f('郵便番号'), [f('住所1'), f('住所2')].filter(Boolean).join('　')].filter(Boolean).join(' ')) +
+    '<br>' + esc([f('TEL') && 'TEL ' + f('TEL'), f('FAX') && 'FAX ' + f('FAX'), f('お客様コード') && 'コード ' + f('お客様コード'), '締日 ' + (f('締日') || '末（空欄）')].filter(Boolean).join('　'));
+}
+
+/* ---------- 締め期間（集計表の getPeriodRange・nbCutoffOf と同じ決まり） ---------- */
+function cutoffOf(c){
+  const v = String((c && c['締日']) || '').trim();
+  if (!v || v === '末' || v === '月末') return 0;
+  const n = parseInt(v.replace(/[^0-9]/g, ''), 10);
+  return isFinite(n) && n > 0 && n < 31 ? n : 0;
+}
+function getPeriodRange(yearMonth, cutoff){
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (cutoff === 0) {
+    const end = new Date(y, m, 0);
+    return { start: `${y}-${pad2(m)}-01`, end: `${y}-${pad2(m)}-${pad2(end.getDate())}` };
+  }
+  const prevY = m === 1 ? y - 1 : y, prevM = m === 1 ? 12 : m - 1;
+  return { start: `${prevY}-${pad2(prevM)}-${pad2(cutoff + 1)}`, end: `${y}-${pad2(m)}-${pad2(cutoff)}` };
+}
+// 施工日（なければ発行日）を含む締め期間
+function rangeOf(c){
+  const base = pd(val('d-to-date') || val('d-from') || val('d-date') || todayStr());
+  const N = cutoffOf(c);
+  let y = base.getFullYear(), m = base.getMonth() + 1;
+  if (N > 0 && base.getDate() > N) { m++; if (m > 12) { m = 1; y++; } }
+  return getPeriodRange(`${y}-${pad2(m)}`, N);
+}
+// 請求もれチェックのキーとドキュメント名（集計表の nbKey・nbSeikyuId と同じ）
+const nbKey = (client, site, range) => [client, site || '*', range.start, range.end].join('\u0001');
+function seikyuId(key){
+  let id = String(key).replace(/\u0001/g, '~').replace(/[\/.#$\[\]]/g, '-');
+  if (id.length > 280) {
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+    id = id.slice(0, 260) + '_' + (h >>> 0).toString(16);
+  }
+  return id;
+}
+
+/* 取引先・現場・施工日が変わったら、番号の表示を記録から取り直す（見積番号は新しく取る） */
+let docSeq = 0;
+async function docChanged(){
+  showClient();
+  NOS.mitsumori = ''; NOS.nouhin = ''; NOS.seikyu = '';
+  const c = curClient(), site = val('d-site');
+  if (!c) { $('d-range').textContent = '—'; showNos(); return; }
+  const rg = rangeOf(c);
+  $('d-range').textContent = `${sdate(pd(rg.start))} 〜 ${sdate(pd(rg.end))}（締日 ${String(c['締日'] || '').trim() || '末'}）`;
+  showNos();
+  if (!db || !USER || !site) return;
+  const my = ++docSeq;
+  try {
+    const rec = await getRecord(nbKey(c['得意先名'], site, rg));
+    if (my !== docSeq) return;
+    NOS.nouhin = noIn(rec.nouhin); NOS.seikyu = noIn(rec.seikyu);
+    showNos();
+  } catch(e) { console.error(e); }
+}
+const noIn = r => (r && r.nos && r.nos[NOS_TYPE]) ? String(r.nos[NOS_TYPE]) : '';
+function showNos(){ ['mitsumori', 'nouhin', 'seikyu'].forEach(k => $('no-' + k).textContent = NOS[k] || '—'); }
+
+async function getRecord(key){
+  const d = await db.collection('seikyu').doc(seikyuId(key)).get();
+  return d.exists ? (d.data().val || {}) : {};
+}
+// 発行の記録を書く（他の種類・他のアプリの記録は消さずに足す）
+async function markIssued(key, kind, no){
+  const ref = db.collection('seikyu').doc(seikyuId(key));
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? Object.assign({}, snap.data().val || {}) : {};
+    const prev = cur[kind] || {};
+    const nos = Object.assign({}, prev.nos || (prev.no ? { core: prev.no } : {}), { [NOS_TYPE]: no });
+    cur[kind] = Object.assign({}, prev, { at: new Date().toISOString(), no, nos });
+    tx.set(ref, { key, val: cur });
+  });
+}
+
+/* ---------- 自社情報（このPCの集計表の雛形「自社情報」シート） ---------- */
+function idbTemplate(){
+  return new Promise(res => {
+    let q;
+    try { q = indexedDB.open('tokuwa_shukei_files', 1); } catch(e) { res(null); return; }
+    q.onupgradeneeded = () => { try { q.result.createObjectStore('files'); } catch(e) {} };   // 集計表と同じ作り方
+    q.onerror = () => res(null);
+    q.onsuccess = () => {
+      try {
+        const g = q.result.transaction('files').objectStore('files').get('template');
+        g.onsuccess = () => res(g.result || null);
+        g.onerror = () => res(null);
+      } catch(e) { res(null); }
+    };
+  });
+}
+async function loadJisha(){
+  if (JISHA) return JISHA;
+  const buf = await idbTemplate();
+  if (!buf || typeof JSZip === 'undefined') return null;
+  const zip = await JSZip.loadAsync(buf);
+  const xml = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+  const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels');
+  if (!wb || !rels) return null;
+  const sh = [...wb.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === '自社情報');
+  if (!sh) return null;
+  const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === rid);
+  if (!rel) return null;
+  let target = rel.getAttribute('Target');
+  target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+  const ws = await xml(target), ss = await xml('xl/sharedStrings.xml');
+  const textOf = node => [...node.getElementsByTagName('t')].filter(t => !(t.parentNode && t.parentNode.nodeName === 'rPh') && !(t.parentNode && t.parentNode.parentNode && t.parentNode.parentNode.nodeName === 'rPh')).map(t => t.textContent).join('');
+  const shared = ss ? [...ss.getElementsByTagName('si')].map(textOf) : [];
+  const cells = {};
+  [...ws.getElementsByTagName('c')].forEach(c => {
+    const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+    let x = '';
+    if (t === 's') x = v ? (shared[+v.textContent] || '') : '';
+    else if (t === 'inlineStr') { const is = c.getElementsByTagName('is')[0]; x = is ? textOf(is) : ''; }
+    else x = v ? v.textContent : '';
+    cells[c.getAttribute('r')] = String(x).trim();
+  });
+  const g = a => cells[a] || '';
+  JISHA = { name: g('B5'), rep: g('B6'), zip: g('B7'), addr: g('B8'), tel: g('B9'), fax: g('B10'), reg: g('B11'),
+    taxRate: Number(g('B13')) || 0.1, round: g('B14') || '切り捨て',
+    bank: [[g('B16'), g('B17'), g('B18')].filter(Boolean).join(' '), [g('B19'), g('B20'), g('B21')].filter(Boolean).join(' ')].filter(x => x.trim()),
+    holder: g('B22'), seikyuNote: g('B23'), nouhinNote: g('B24') };
+  return JISHA;
+}
+
+/* ---------- 帳票の中身（金額は積算のまま。部品の自動計算は使わない） ---------- */
+function lineRows(r){
+  const rows = [];
+  if (r.L > 0) rows.push({ name: '誘発目地カッター', spec: `幅${r.W}mm×深さ${r.D}mm`, qty: r.L, unit: 'm', price: r.rate });
+  else         rows.push({ name: '誘発目地カッター', spec: `幅${r.W}mm×深さ${r.D}mm`, qty: 1, unit: '式', price: r.C - r.hand - r.trip });
+  if (r.hand) rows.push({ name: '端部手切り', spec: '', qty: r.nH, unit: 'm', price: r.hu });
+  if (r.trip) rows.push({ name: '出張費', spec: '', qty: 1, unit: '式', price: r.trip });
+  if (r.H)    rows.push({ name: `休日割増（${Math.round(r.hr * 100)}%）`, spec: '', qty: 1, unit: '式', price: r.H });
+  return rows;
+}
+function sumRows(r){
+  const s = [ { key: 'keihi', name: '諸経費', amt: r.G, fixed: true },
+              { key: 'fukuri', name: '法定福利費', amt: r.F, fixed: true } ];
+  if (r.adj) s.push({ key: 'adj', name: '調整金額', amt: r.adj, fixed: true });   // 積算に端数調整があるときだけ
+  return s;
+}
+function periodText(){
+  const f = pd(val('d-from')), t = pd(val('d-to-date'));
+  if (!f && !t) return '';
+  if (!f || !t || isoOf(f) === isoOf(t)) return `施工日　${sdate(f || t)}`;
+  return `施工期間　${sdate(f)}〜${sdate(t)}`;
+}
+
+function docMsg(m){ $('d-msg').innerHTML = m || ''; $('d-msg').classList.toggle('on', !!m); }
+
+let printing = false;
+async function printDoc(kind){
+  if (printing) return;
+  docMsg('');
+  calc();
+  const r = LAST, c = curClient(), site = val('d-site');
+  if (!USER || !db)        return docMsg('共有にログインしてください（番号を集計表と共通で取るため）');
+  if (!settingsOk())       return docMsg('単価が未設定です');
+  if (!c)                  return docMsg('取引先を選んでください');
+  if (!site)               return docMsg('現場名（工事名）を入れてください');
+  if (!(r.T > 0))          return docMsg('金額が0円です');
+  const jisha = await loadJisha().catch(e => { console.error(e); return null; });
+  if (!jisha || !jisha.name) return docMsg('このPCに集計表の雛形（納品書・請求書.xlsx）がありません。集計表で雛形を読み込んでから、もう一度押してください');
+  printing = true;
+  try {
+    const rg = rangeOf(c), key = nbKey(c['得意先名'], site, rg);
+    const closeDate = pd(rg.end);
+    const issue = pd(val('d-date') || todayStr());
+    let no, dateObj, rows, sums = [], rec = {};
+    if (kind === 'mitsumori') {
+      dateObj = issue;
+      no = NOS.mitsumori || await Denpyo.nextDocNo(db, 'mitsumori', dateObj);
+      const exp = new Date(dateObj); exp.setMonth(exp.getMonth() + VALID_MONTHS);
+      rows = [ { kind: 'head', name: site } ];
+      if (val('d-place')) rows.push({ kind: 'head', name: `工事場所　${val('d-place')}` });
+      if (periodText())   rows.push({ kind: 'head', name: periodText() });
+      rows.push({ kind: 'head', name: `有効期限　${jdate(exp)}（発行日より${VALID_MONTHS}か月）` });
+      rows = rows.concat(lineRows(r));
+      sums = sumRows(r);
+    } else {
+      dateObj = closeDate;                                   // 集計表と同じく締め日の日付
+      rec = await getRecord(key);
+      no = noIn(rec[kind]) || await Denpyo.nextDocNo(db, kind, dateObj);   // 同じ取引先・現場・期間なら同じ番号
+      await markIssued(key, kind, no);
+      if (kind === 'nouhin') {
+        rows = [ { kind: 'head', name: site } ];
+        if (periodText()) rows.push({ kind: 'head', name: periodText() });
+        rows = rows.concat(lineRows(r));
+        sums = sumRows(r);
+      } else {
+        const nh = rec.nouhin || {};
+        rows = [ { name: `【${site}】`, qty: 1, unit: '式', price: r.T,
+                   ddate: nh.at ? sdate(new Date(nh.at)) : '', dno: noIn(nh) } ];
+      }
+    }
+    NOS[kind] = no; showNos();
+    const f = k => String(c[k] || '').trim();
+    const doc = { kind, type: 'core', no, dateText: jdate(dateObj),
+      to: { name: f('得意先名'), keisho: f('敬称') || '御中', person: val('d-person'), zip: f('郵便番号'),
+            addr: [f('住所1'), f('住所2')].filter(Boolean).join('　'), tel: f('TEL'), fax: f('FAX'), code: f('お客様コード') },
+      from: jisha, rows, sums, taxRate: jisha.taxRate, round: jisha.round };
+    const out = Denpyo.render(doc);
+    if (out.total !== r.T) console.warn('帳票の合計が積算と違います', out.total, r.T);
+    $('doc').innerHTML = `<style>${Denpyo.CSS}</style>` + out.html;
+    const old = document.title;
+    document.title = `${Denpyo.TITLE[kind].replace(/\s/g, '')}_${no}_${f('得意先名')}_${site}`;   // PDFのファイル名
+    document.body.classList.add('printing');
+    setTimeout(() => { window.print(); document.title = old; }, 50);
+  } catch(e) {
+    console.error(e);
+    docMsg('帳票を作れませんでした：' + (e.message || e));
+  } finally { printing = false; }
+}
+window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
+
+// ブラウザが前回の入力値を復元してしまうのを防ぎ、必ず初期値から始める
+function resetToDefaults(){
+  document.querySelectorAll('input').forEach(el => {
+    el.setAttribute('autocomplete', el.type === 'password' ? 'current-password' : (el.type === 'email' ? 'username' : 'off'));
+    if (el.type === 'checkbox') el.checked = el.defaultChecked;
+    else if (el.type !== 'email' && el.type !== 'password') el.value = el.defaultValue;
+  });
+  document.querySelectorAll('select').forEach(el => {
+    const d = [...el.options].find(o => o.defaultSelected);
+    if (d) el.value = d.value;
+  });
+  $('d-date').value = todayStr();
+  applySettings(loadLocalSettings());
+}
+resetToDefaults();
+$('ver').textContent = 'v' + APP_VERSION;
+window.addEventListener('pageshow', e => { if (e.persisted) { resetToDefaults(); calc(); } });
+document.querySelectorAll('input,select').forEach(el => { el.addEventListener('input', calc); el.addEventListener('change', calc); });
+calc();
+renderClients();
+updateButtons();
+cloudInit();
+</script>
+</body>
+</html>
