@@ -1029,7 +1029,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.40.4";
+const APP_VERSION   = "1.40.5";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9598,7 +9598,8 @@ function dpRender(){
 })();
 </script>
 
-<script src="../docs/denpyo/denpyo_print.js"></script>
+<script>/* 帳票の共通部品は、直したらすぐ届くように1時間ごとに新しいものを取りにいく（古い控えを使い続けない） */
+document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Date.now() / 3600000) + '"><\/script>');</script>
 <style id="dp-css"></style>
 <script>
 /* ===== 画面で仕上げて印刷する帳票 v1.26.0 =====

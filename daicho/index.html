@@ -7,7 +7,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="../docs/denpyo/denpyo_print.js"></script>
+<script>/* 帳票の共通部品は、直したらすぐ届くように1時間ごとに新しいものを取りにいく（古い控えを使い続けない） */
+document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Date.now() / 3600000) + '"><\/script>');</script>
 <style>
 :root { --bg:#f3f5f9; --card:#fff; --text:#1e293b; --text2:#64748b; --border:#d7dde7; --blue:#1d4ed8; --green:#15803d; --orange:#c2410c; }
 * { box-sizing: border-box; }
