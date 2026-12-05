@@ -921,12 +921,18 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <!-- 出した帳票 -->
   <div class="card hidden" id="dp-card">
     <details id="dp-det">
-    <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
+    <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・見積書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
     <p class="tk-p" style="margin-top:8px;">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
-      <label style="font-size:12px;">探す<br><input id="dp-q" class="tk-in" placeholder="取引先・現場・№" oninput="dpRender()" style="width:200px;"></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px;">
       <label style="font-size:12px;">種類<br><select id="dp-kind" onchange="dpRender()"><option value="">すべて</option><option value="nouhin">納品書</option><option value="seikyu">請求書</option><option value="uchiwake">内訳書</option><option value="mitsumori">見積書</option></select></label>
+      <label style="font-size:12px;">月（締め月。見積書は出した月）<br><select id="dp-month" onchange="dpRender()"><option value="">すべて</option></select></label>
+      <label style="font-size:12px;">お客様<br><input id="dp-client" class="tk-in" list="dp-client-list" placeholder="名前の一部でも可" oninput="dpRender()" style="width:190px;"><datalist id="dp-client-list"></datalist></label>
+      <label style="font-size:12px;">現場・工事名<br><input id="dp-site" class="tk-in" list="dp-site-list" placeholder="名前の一部でも可" oninput="dpRender()" style="width:190px;"><datalist id="dp-site-list"></datalist></label>
+      <label style="font-size:12px;">№<br><input id="dp-no" class="tk-in" placeholder="例 0026007" oninput="dpRender()" style="width:110px;"></label>
+      <label style="font-size:12px;">状態<br><select id="dp-state" onchange="dpRender()"><option value="">すべて</option><option value="unprinted">未印刷（保存のみ）</option><option value="live">差し替え済みを除く</option></select></label>
+      <button class="btn btn-outline" onclick="dpClearFilter()">絞り込みを解除</button>
     </div>
+    <div id="dp-count" class="hint" style="margin:0 0 8px;"></div>
     <div id="dp-body"></div>
     </details>
   </div>
@@ -1029,7 +1035,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.40.5";
+const APP_VERSION   = "1.41.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9545,6 +9551,10 @@ function dpDelete(id){
   delete dpItems[id]; dpRender();
   if(nbBackend && nbBackend.delDenpyo) Promise.resolve(nbBackend.delDenpyo(id)).catch(e => console.error(e));
 }
+function dpClearFilter(){
+  ["dp-kind", "dp-month", "dp-client", "dp-site", "dp-no", "dp-state"].forEach(id => { const el = document.getElementById(id); if(el) el.value = ""; });
+  dpRender();
+}
 function dpCloudStart(backend){
   if(!backend || !backend.listenDenpyo) return;
   backend.listenDenpyo(ch => {
@@ -9564,12 +9574,35 @@ function dpRender(){
     badge.style.background = un ? "#ffe0b2" : ""; badge.style.color = un ? "#e65100" : "";
   }
   if(!all.length){ body.innerHTML = ""; return; }
-  const q = (document.getElementById("dp-q") || {}).value || "";
-  const kind = (document.getElementById("dp-kind") || {}).value || "";
-  const norm = s => String(s == null ? "" : s).normalize("NFKC").toLowerCase();
+  const gv = id => (document.getElementById(id) || {}).value || "";
+  const norm = s => String(s == null ? "" : s).normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  // 月の候補（締め月。期間の無い見積書などは出した月）と、お客様・現場の候補を、いまあるものから作る
+  const monthOf = x => String(x.end || x.at || "").slice(0, 7);
+  const fill = (id, vals, fmt) => {
+    const el = document.getElementById(id); if(!el) return;
+    const sig = vals.join("\u0001"); if(el.dataset.sig === sig) return; el.dataset.sig = sig;
+    if(el.tagName === "SELECT"){ const cur = el.value; el.innerHTML = `<option value="">すべて</option>` + vals.map(v => `<option value="${esc(v)}">${esc(fmt ? fmt(v) : v)}</option>`).join(""); el.value = vals.indexOf(cur) >= 0 ? cur : ""; }
+    else el.innerHTML = vals.map(v => `<option value="${esc(v)}"></option>`).join("");
+  };
+  const uniq = a => Array.from(new Set(a.filter(Boolean)));
+  fill("dp-month", uniq(all.map(monthOf)).sort().reverse(), v => `${v.slice(0, 4)}年${Number(v.slice(5, 7))}月`);
+  fill("dp-client-list", uniq(all.map(x => x.client)).sort((a, b) => a.localeCompare(b, "ja")));
+  const kind = gv("dp-kind"), month = gv("dp-month"), fc = norm(gv("dp-client")), fs = norm(gv("dp-site")), fn = norm(gv("dp-no")), st = gv("dp-state");
+  fill("dp-site-list", uniq(all.filter(x => !fc || norm(x.client).indexOf(fc) >= 0).map(x => x.site || x.title)).sort((a, b) => a.localeCompare(b, "ja")));
   const list = all.filter(x => (!kind || x.kind === kind)
-      && (!q || norm([x.client, x.site, x.no, x.name].join(" ")).indexOf(norm(q)) >= 0))
+      && (!month || monthOf(x) === month)
+      && (!fc || norm(x.client).indexOf(fc) >= 0)
+      && (!fs || norm([x.site, x.title].join(" ")).indexOf(fs) >= 0)
+      && (!fn || norm(x.no).indexOf(fn) >= 0)
+      && (st !== "unprinted" || (x.saved && !x.printed))
+      && (st !== "live" || !x.supersededBy))
     .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  const cnt = document.getElementById("dp-count");
+  if(cnt){
+    const on = kind || month || fc || fs || fn || st;
+    const sum = list.reduce((t, x) => t + (Number(x.total) || 0), 0);
+    cnt.textContent = on ? `${list.length}件を表示（全${all.length}件）　金額の合計 ${sum.toLocaleString()}円` : `全${all.length}件`;
+  }
   if(!list.length){ body.innerHTML = `<div class="hint">見つかりませんでした。</div>`; return; }
   const yen = v => (v == null || v === "") ? "" : Number(v).toLocaleString() + "円";
   let h = `<div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;">
