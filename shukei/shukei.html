@@ -1029,7 +1029,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.40.1";
+const APP_VERSION   = "1.40.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10443,6 +10443,21 @@ document.addEventListener("keydown", e => {
     if(inp){ e.preventDefault(); inp.focus(); inp.select(); return; }
     row = (e.key === "ArrowUp") ? row.previousElementSibling : row.nextElementSibling;
   }
+});
+/* 日本語入力（全角）のまま打っても、数字・英字は半角にそろえる。
+   金額・数量の欄は変換を確定した瞬間に半角の数字へ、品名などの欄は欄を離れたときに 全角の数字・英字・＝．－ だけ半角へ（かな・漢字はそのまま） */
+function dcHankaku(t){ return String(t).replace(/[０-９Ａ-Ｚａ-ｚ＝．－＋／]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)); }
+document.addEventListener("compositionend", e => {
+  const el = e.target;
+  if(!el || !el.classList || !el.classList.contains("dc-in") || !el.classList.contains("n")) return;
+  const v = dcHankaku(el.value).replace(/[ー―]/g, "-").replace(/[、，]/g, ",").replace(/[。]/g, ".");
+  if(v !== el.value){ el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
+});
+document.addEventListener("focusout", e => {
+  const el = e.target;
+  if(!el || !el.classList || !el.classList.contains("dc-in") || el.classList.contains("n") || el.type === "checkbox") return;
+  const v = dcHankaku(el.value);
+  if(v !== el.value){ el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
 });
 window.addEventListener("beforeunload", e => { if(dcDoc && dcDirty){ e.preventDefault(); e.returnValue = ""; } });
 // 帳票台帳の「見積書を新しく作る」から来たとき（#new-mitsumori）
