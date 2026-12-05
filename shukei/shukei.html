@@ -1029,7 +1029,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.40.2";
+const APP_VERSION   = "1.40.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9832,7 +9832,7 @@ function dcSheetHtml(d, edit){
   const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const inp = (val, cls, ds) => edit
-    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' inputmode="decimal" onblur="dcTidy(this)"' : ""}>`
+    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isMi = d.kind === "mitsumori";
   if(isMi && !edit) return dcMiPrintHtml(d);
@@ -9893,22 +9893,22 @@ function dcSheetHtml(d, edit){
       + `<td class="r">${head ? "" : inp(r.qty, "n", `data-i="${i}" data-k="qty"`)}</td>`
       + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
       + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
-      + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : r.amt}" data-i="${i}" data-k="amt" inputmode="decimal" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
+      + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : r.amt}" data-i="${i}" data-k="amt" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
       + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`);
   });
   d.sums.forEach((s, k) => {
     trs.push(`<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
       + `<td class="l">${edit ? `<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(s.qty == null ? (String(s.name).trim() ? 1 : "") : s.qty)}" data-sn="${k}" data-f="qty" inputmode="decimal" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.qty == null ? 1 : s.qty) : "")}</td>`
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(s.qty == null ? (String(s.name).trim() ? 1 : "") : s.qty)}" data-sn="${k}" data-f="qty" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.qty == null ? 1 : s.qty) : "")}</td>`
       + `<td class="c">${edit ? `<input class="dc-in u" value="${esc(s.unit == null ? (String(s.name).trim() ? "式" : "") : s.unit)}" data-sn="${k}" data-f="unit" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.unit == null ? "式" : s.unit) : "")}</td>`
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" inputmode="decimal" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`);
   });
   const uk = d.ukeoi;
-  const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : val)}" data-u="${k}" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
+  const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : val)}" data-u="${k}" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
   const ukeoiHtml = !uk ? "" : `<table class="dc-uk">
-      <tr><th>取極金額</th><td class="r">${ukIn("torikime", uk.torikime)}</td><th>出来高率</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.rate == null ? (uk.rateCalc == null ? "" : uk.rateCalc) : uk.rate)}" data-u="rate" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)">` : esc(uk.rateCalc == null ? "" : uk.rateCalc)}％</td></tr>
-      <tr><th>出来高累計</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.ruikei == null ? (uk.ruikeiCalc == null ? "" : uk.ruikeiCalc) : uk.ruikei)}" data-u="ruikei" inputmode="decimal" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(uk.ruikeiCalc))}</td><th>既払金額</th><td class="r">${ukIn("kibarai", uk.kibarai)}</td></tr>
+      <tr><th>取極金額</th><td class="r">${ukIn("torikime", uk.torikime)}</td><th>出来高率</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.rate == null ? (uk.rateCalc == null ? "" : uk.rateCalc) : uk.rate)}" data-u="rate" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)">` : esc(uk.rateCalc == null ? "" : uk.rateCalc)}％</td></tr>
+      <tr><th>出来高累計</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.ruikei == null ? (uk.ruikeiCalc == null ? "" : uk.ruikeiCalc) : uk.ruikei)}" data-u="ruikei" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(uk.ruikeiCalc))}</td><th>既払金額</th><td class="r">${ukIn("kibarai", uk.kibarai)}</td></tr>
       <tr class="dc-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${esc(dcYen(uk.konkai))}</td></tr>
     </table>`;
   const foot = isMi ? "" : ukeoiHtml + `<div class="dc-foot">
