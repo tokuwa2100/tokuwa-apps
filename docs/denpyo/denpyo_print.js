@@ -269,12 +269,12 @@
         + `<td class="r">${on ? esc(s.qty) : ""}</td><td class="c">${on ? esc(s.unit) : ""}</td><td class="r">${yen(s.amt)}</td><td class="r money">${yen(s.amt)}</td><td></td></tr>`);
     });
     if (attached) {
-      // 見積書などに付ける内訳書：集計表の内訳書と同じ簡単な形（件名・内訳書・No.、表、右下に社名）。1ページ30行
+      // 見積書などに付ける内訳書：どのページも同じ簡単な形（「内訳書」と、右に見積No.・ページ数だけ。宛名・社名なし）。1ページ30行
       const per = ROWSN, blankTr = `<tr>${"<td></td>".repeat(ncol)}</tr>`, pgs = [];
       for (let i = 0; i < Math.max(trs.length, 1); i += per) pgs.push(trs.slice(i, i + per));
       const last = pgs[pgs.length - 1]; while (last.length < per) last.push(blankTr);
       const html = pgs.map((rows, pi) => `<div class="dp-sheet dp-page">
-  <div class="dp-uc-head"><span>${esc(d.title || "")}</span><b>内　訳　書</b><span class="r">No.${pi + 1}</span></div>` + tblOpen + rows.join("") + `</table><div class="dp-uc-co">${esc(fr.name || "")}</div></div>`).join("");
+  <div class="dp-uc-head"><span></span><b>内　訳　書</b><span class="r">${d.no ? "見積No. " + esc(d.no) + "　" : ""}${pi + 1}／${pgs.length} ページ</span></div>` + tblOpen + rows.join("") + `</table></div>`).join("");
       return { html, css: CSS, total: d.total, tax: null, grand: d.total, pages: pgs.length };
     }
     const uk = d.ukeoi;
