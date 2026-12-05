@@ -175,6 +175,10 @@
 .dp-mi-jigyo .dp-jg span { flex: 0 0 50%; white-space: nowrap; overflow: hidden; }
 .dp-mi-qr { width: 22mm; display: flex; align-items: center; justify-content: center; }
 .dp-mi-qr img { width: 19mm; height: 19mm; }
+.dp-uc-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; padding-bottom: 1.5mm; font-size: 10pt; }
+.dp-uc-head b { font-size: 16pt; letter-spacing: .4em; }
+.dp-uc-head .r { text-align: right; }
+.dp-uc-co { text-align: right; font-size: 9pt; margin-top: 1.5mm; }
 @page { size: A4; margin: 14mm 12mm; }
 @media print { .dp-sheet { width: auto; } }
 `;
@@ -264,6 +268,15 @@
         + `<td class="l">${esc(s.name || "")}</td>` + (hasSpec ? `<td></td>` : "")
         + `<td class="r">${on ? esc(s.qty) : ""}</td><td class="c">${on ? esc(s.unit) : ""}</td><td class="r">${yen(s.amt)}</td><td class="r money">${yen(s.amt)}</td><td></td></tr>`);
     });
+    if (attached) {
+      // 見積書などに付ける内訳書：集計表の内訳書と同じ簡単な形（件名・内訳書・No.、表、右下に社名）。1ページ30行
+      const per = ROWSN, blankTr = `<tr>${"<td></td>".repeat(ncol)}</tr>`, pgs = [];
+      for (let i = 0; i < Math.max(trs.length, 1); i += per) pgs.push(trs.slice(i, i + per));
+      const last = pgs[pgs.length - 1]; while (last.length < per) last.push(blankTr);
+      const html = pgs.map((rows, pi) => `<div class="dp-sheet dp-page">
+  <div class="dp-uc-head"><span>${esc(d.title || "")}</span><b>内　訳　書</b><span class="r">No.${pi + 1}</span></div>` + tblOpen + rows.join("") + `</table><div class="dp-uc-co">${esc(fr.name || "")}</div></div>`).join("");
+      return { html, css: CSS, total: d.total, tax: null, grand: d.total, pages: pgs.length };
+    }
     const uk = d.ukeoi;
     const ukeoiHtml = !uk ? "" : `<table class="dp-uk">
   <tr><th>取極金額</th><td class="r">${yen(num(uk.torikime))}</td><th>出来高率</th><td class="r">${uk.rateCalc == null ? "" : uk.rateCalc}％</td></tr>

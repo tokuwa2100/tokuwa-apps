@@ -1027,7 +1027,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.39.0";
+const APP_VERSION   = "1.39.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9867,7 +9867,7 @@ function dcSheetHtml(d, edit){
     // 見出しの行（現場名・施工日・断り書き）は、品名の欄が狭くて切れないよう、行をまたいで1つの欄にする
     if(head && !(isUchi && String(r.spec || "").trim())){
       const ncol = isUchi ? 8 : isSk ? 8 : 6;
-      trs.push(`<tr class="dc-h"><td class="l" colspan="${ncol}">${inp(nm, "nm", `data-i="${i}" data-k="name"`)}</td></tr>`);
+      trs.push(`<tr class="dc-h"><td class="l" colspan="${ncol}">${inp(nm, "nm", `data-i="${i}" data-k="name"` + (isMi ? ` placeholder="工種名を入れる（例：コア穿孔工）" style="font-weight:800;"` : ""))}</td></tr>`);
       return;
     }
     trs.push(`<tr${head ? ' class="dc-h"' : ""}>`
@@ -9934,7 +9934,16 @@ function dcEditMi(el){
     if(el.checked && !dcDoc.sums.length) dcDoc.sums = (dcDoc.type === "joyou")
       ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
       : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }];
+    // 最初から工種を入れられるよう、1行目に工種の見出しを置く
+    if(el.checked && !dcDoc.rows.some(r => r.kind === "head")){
+      const R = dcDoc.rows, lastR = R[R.length - 1];
+      if(lastR && !String(lastR.name || "").trim() && lastR.qty == null && lastR.price == null && lastR.amtFixed == null) R.pop();
+      R.unshift({ kind: "head", name: "", spec: "", unit: "", qty: null, price: null });
+    }
+    // 外したときは、空のままの見出し行をふつうの行に戻す
+    if(!el.checked) dcDoc.rows.forEach(r => { if(r.kind === "head" && !String(r.name || "").trim()){ delete r.kind; } });
     dcRefresh();
+    if(el.checked){ const h0 = document.querySelector('#dc-body tr.dc-h input[data-k="name"]'); if(h0 && !h0.value) h0.focus(); }
   }
 }
 function dcHeadTo(el){
@@ -9990,7 +9999,7 @@ function dcEdit(el){
   }
   dcDirty = true; dcSavedNote("");
   // 見出しの行（現場名・施工日・断り書き）の文字を消したら、ふつうの明細の行に戻す（数量・単価が打てるように）
-  if(r.kind === "head" && k === "name" && el.value.trim() === "" && !String(r.spec || "").trim()){
+  if(r.kind === "head" && k === "name" && el.value.trim() === "" && !String(r.spec || "").trim() && !(dcDoc.kind === "mitsumori" && dcDoc.mitsumori && dcDoc.mitsumori.uchiwake)){
     delete r.kind; r.spec = ""; r.unit = ""; r.qty = null; r.price = null; r.memo = "";
     dcRefresh();
     const again = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="name"]`);
@@ -10118,11 +10127,11 @@ function dcAddHead(){
   if(!dcDoc) return;
   let i = dcDoc.rows.length;
   while(i > 0 && dcDoc.rows[i - 1].kind !== "head" && !String(dcDoc.rows[i - 1].name || "").trim() && dcDoc.rows[i - 1].qty == null && dcDoc.rows[i - 1].price == null && dcDoc.rows[i - 1].amtFixed == null) i--;
-  const head = { kind: "head", name: "（工種名を入れる）", spec: "", unit: "", qty: null, price: null };
+  const head = { kind: "head", name: "", spec: "", unit: "", qty: null, price: null };
   if(i < dcDoc.rows.length) dcDoc.rows[i] = head; else dcDoc.rows.push(head);
   if(i >= dcDoc.rows.length - 2) for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
   dcDirty = true; dcSavedNote(""); dcRefresh();
-  const el = document.querySelector(`#dc-body input[data-i="${i}"][data-k="name"]`); if(el){ el.focus(); el.select(); }
+  const el = document.querySelector(`#dc-body input[data-i="${i}"][data-k="name"]`); if(el){ el.focus(); }
 }
 /* 明細の行を5行足す */
 function dcAddRows(){
