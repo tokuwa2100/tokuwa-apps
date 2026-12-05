@@ -274,7 +274,7 @@
       for (let i = 0; i < Math.max(trs.length, 1); i += per) pgs.push(trs.slice(i, i + per));
       const last = pgs[pgs.length - 1]; while (last.length < per) last.push(blankTr);
       const html = pgs.map((rows, pi) => `<div class="dp-sheet dp-page">
-  <div class="dp-uc-head"><span></span><b>内　訳　書</b><span class="r">${d.no ? "見積No. " + esc(d.no) + "　" : ""}${pi + 1}／${pgs.length} ページ</span></div>` + tblOpen + rows.join("") + `</table></div>`).join("");
+  <div class="dp-uc-head"><span></span><b>内　訳　書</b><span class="r">${d.no ? "見積No. " + esc(d.no) + "　" : ""}${pi + 1}／${pgs.length} ページ</span></div>` + tblOpen + rows.join("") + `</table><div class="dp-uc-co">${esc(fr.name || "")}</div></div>`).join("");
       return { html, css: CSS, total: d.total, tax: null, grand: d.total, pages: pgs.length };
     }
     const uk = d.ukeoi;
