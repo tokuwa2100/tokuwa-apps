@@ -158,9 +158,9 @@
 .dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; position: relative; width: max-content; }
 .dp-mi-from .dp-co img.dp-logo { width: 11mm; height: 11mm; object-fit: contain; }
 .dp-mi-from .dp-co b { font-size: 12.5pt; white-space: nowrap; }
-.dp-mi-from .dp-co img.dp-seal { position: absolute; right: -9mm; top: 50%; transform: translateY(-52%); width: 21mm; height: 21mm; opacity: .9; }
-.dp-mi-from .dp-tanto { position: absolute; right: 0; bottom: -1mm; width: 14mm; height: 14mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
-.dp-mi-from .dp-tanto img { width: 10mm; height: 10mm; object-fit: contain; display: block; margin: 0 auto; }
+.dp-mi-from .dp-co img.dp-seal { position: absolute; right: -21mm; top: 50%; transform: translateY(-50%); width: 30mm; height: 30mm; opacity: .9; }
+.dp-mi-from .dp-tanto { position: absolute; right: 0; bottom: -6mm; width: 16mm; height: 17mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
+.dp-mi-from .dp-tanto img { width: 13mm; height: 13mm; object-fit: contain; display: block; margin: 0 auto; }
 .dp-mi-box { width: 100%; border-collapse: collapse; margin-top: 3mm; font-size: 10pt; }
 .dp-mi-box th, .dp-mi-box td { border: 1px solid #000; padding: 1.2mm 2mm; }
 .dp-mi-box th { background: #eee; font-weight: 700; text-align: center; width: 20mm; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
