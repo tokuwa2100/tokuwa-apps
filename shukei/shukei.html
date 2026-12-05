@@ -1035,7 +1035,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.41.1";
+const APP_VERSION   = "1.42.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9872,6 +9872,11 @@ function dcSheetHtml(d, edit){
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isMi = d.kind === "mitsumori";
   if(isMi && !edit) return dcMiPrintHtml(d);
+  // 印刷するもの（印刷イメージ・保管するものも同じ）は、どの帳票も共通部品の書式で作る。書式を直すと他のアプリにも同じ直しが届く
+  // （共通部品を読み込めなかったときだけ、下の作りで出す）
+  if(!edit && typeof Denpyo !== "undefined" && !window.__dcLegacy){
+    try{ return Denpyo.render(dcToDenpyo(d)).html; }catch(e){ console.error(e); }
+  }
   const isUchi = d.kind === "uchiwake" || isMi, isSk = d.kind === "seikyu";
   let h = `<div class="dc-sheet">
     <div class="dc-top">
@@ -10196,19 +10201,22 @@ function dcAddRows(){
   for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
   dcDirty = true; dcSavedNote(""); dcRefresh();
 }
-/* 画面の帳票を共通部品の形にする（見積書の印刷に使う） */
+/* 画面の帳票を共通部品の形にする（印刷・印刷イメージ・保管に使う） */
 function dcToDenpyo(d){
   const j = d.jisha || {}, cm = d.c || {}, f = k => String(cm[k] == null ? "" : cm[k]).trim();
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const to = d.to || { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
   const m = Object.assign({}, d.mitsumori || {});
   m.notes = String(m.notes || "").split(/\n/).map(x => x.trim()).filter(Boolean);
-  return { kind: d.kind, type: d.type, no: d.no || "", dateText: ymd,
+  const isMi = d.kind === "mitsumori";
+  return Object.assign({ kind: d.kind, type: d.type, no: d.no || "", dateText: ymd,
     to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: to.tel, fax: to.fax, code: to.code },
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
-    rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed })),
-    sums: (d.sums || []).filter(s => String(s.name || "").trim() && s.amt != null).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt, fixed: true })),   // 金額の無い行（搬入費など）は見積書に出さない
-    mc: d.mc, taxRate: j.taxRate, round: j.round, mitsumori: m };
+    rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed, ddate: r.ddate, dno: r.dno })),
+    // 合計欄（諸経費など）は画面で計算した金額をそのまま渡す。見積書は金額の無い行（搬入費など）を出さない。納品書・請求書・内訳書は枠としてそのまま出す
+    sums: (d.sums || []).filter(s => !isMi || (String(s.name || "").trim() && s.amt != null)).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt == null ? null : s.amt, fixed: true })),
+    mc: d.mc, taxRate: j.taxRate, round: j.round },
+    isMi ? { mitsumori: m } : { title: d.title || "", showTax: !!d.showTax, ukeoi: d.ukeoi ? { torikime: d.ukeoi.torikime, ruikei: d.ukeoi.ruikei, rate: d.ukeoi.rate, kibarai: d.ukeoi.kibarai } : undefined });
 }
 /* 常用：0.25人工上乗せの断り書きを明細の最後に入れる */
 function dcAddNote(){
