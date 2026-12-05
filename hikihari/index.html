@@ -235,18 +235,12 @@
   .keditor{border:1px solid #c7ced6;border-radius:8px;padding:12px;background:#fcfdfe;margin-top:8px;}
   .kpages{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:8px 0;}
   .kpg{border:1px solid #c7ced6;border-radius:6px;padding:4px;text-align:center;font-size:11px;background:#fff;}
-  .kpg.off .kth{opacity:.3;}
   .kpg .kth{height:118px;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:3px;}
-  .kpg .kth img{max-width:84px;max-height:84px;border:1px solid #ddd;}
-  .kpg .kth img.r0,.kpg .kth img.r180{max-width:84px;max-height:112px;}
-  .kpg label{display:flex;gap:3px;align-items:center;justify-content:center;cursor:pointer;}
-  .kpg button{font-family:inherit;font-size:11px;margin-top:3px;padding:2px 6px;border:1px solid #c7ced6;border-radius:4px;background:#f6f8fa;cursor:pointer;}
+  .kpg .kth img{max-width:84px;max-height:112px;border:1px solid #ddd;}
   .kmsg{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5;}
   .kchk{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:var(--navy);margin:4px 0 10px;cursor:pointer;}
   .kimg-box{position:absolute;left:12mm;right:12mm;top:12mm;bottom:14mm;display:flex;align-items:center;justify-content:center;overflow:hidden;}
   .kimg-box img{max-width:100%;max-height:100%;object-fit:contain;}
-  .kimg-box img.rot{position:absolute;left:50%;top:50%;max-width:none;max-height:none;width:270mm;height:186mm;}
-  .kdiv-note{font-size:12.5px;margin:10px 0 0;}
 
   /* ===== 印刷（PDF） ===== */
   @page{size:A4;margin:0;}
@@ -608,7 +602,7 @@ function renderReport(){
   const kName = val("f_eq_machine");
   const km = KOSEI[kName] || null;
   const kImgs = koseiAttachList(kName);
-  const kPgStart = 1 + 2 + Math.ceil(anchors.length/3) + 1 + 1;   // 表紙・概要2枚・結果・考察の次が仕切りページ
+  const kPgStart = 1 + 2 + Math.ceil(anchors.length/3) + 1 + 1;   // 表紙・概要2枚・結果・考察の次から校正書
   let kRows = "";
   if(km){
     kRows += `<tr><th>校正日</th><td>${esc(jpDate(km.calDate))}（有効期限 ${esc(jpDate(km.expiry))}）</td></tr>`;
@@ -760,31 +754,11 @@ function renderReport(){
     <div class="pg-num">${PN()}</div>
   </div>`;
 
-  // 校正証明書（仕切りページ＋校正書の各ページ）
+  // 校正証明書（校正書のページをそのまま巻末に付ける）
   if(kImgs && km){
-    html += `
-  <div class="page">
-    <div class="rep-head"><div class="rh-title">試験機校正証明書</div><div class="rh-proj">${proj}</div></div>
-    <div class="sec">
-      <div class="sec-h">使用した試験機の校正</div>
-      <table class="rt">
-        <tr><th>試験機（形式）</th><td>${v("f_eq_model")}</td></tr>
-        ${km.issuer?`<tr><th>校正・検査実施</th><td>${esc(km.issuer)}</td></tr>`:""}
-        <tr><th>校正日</th><td>${esc(jpDate(km.calDate))}</td></tr>
-        <tr><th>有効期限</th><td>${esc(jpDate(km.expiry))}</td></tr>
-        ${km.certNo?`<tr><th>検査成績書番号</th><td>${esc(km.certNo)}</td></tr>`:""}
-      </table>
-      <p class="kdiv-note">次ページ以降に、本試験で使用した試験機の校正証明書を添付します。</p>
-    </div>
-    <div class="pg-num">${PN()}</div>
-  </div>`;
-    kImgs.forEach(k => {
-      const rot = k.rot % 360;
-      const img = (rot === 90 || rot === 270)
-        ? `<img class="rot" src="${k.img}" style="transform:translate(-50%,-50%) rotate(${rot}deg)">`
-        : `<img src="${k.img}"${rot ? ` style="transform:rotate(${rot}deg)"` : ""}>`;
+    kImgs.forEach(img => {
       html += `
-  <div class="page kpage"><div class="kimg-box">${img}</div><div class="pg-num">${PN()}</div></div>`;
+  <div class="page kpage"><div class="kimg-box"><img src="${img}"></div><div class="pg-num">${PN()}</div></div>`;
     });
   }
 
@@ -1258,8 +1232,7 @@ function koseiAttachList(name){
   if(!$("f_kosei_on") || !$("f_kosei_on").checked) return null;
   const m = KOSEI[name], c = KOSEI_PAGES[name];
   if(!m || !c || c.ver !== m.ver) return null;
-  const list = (m.pages || []).map((p, i) => ({ img: c.imgs[i], rot: +p.rot || 0, inc: p.inc !== false }))
-    .filter(x => x.inc && x.img);
+  const list = c.imgs.filter(Boolean);
   return list.length ? list : null;
 }
 
@@ -1349,7 +1322,7 @@ function renderKoseiCur(msg){
   const m = KOSEI[name];
   if(!m){ el.innerHTML = `<span class="kst na">未登録</span>　${esc(name)} の校正書はまだ登録されていません（下の「試験機の校正書」で登録します）。`; return; }
   const st = koseiStatus(name);
-  const n = (m.pages || []).filter(p => p.inc !== false).length;
+  const n = (m.pages || []).length;
   el.innerHTML = `<span class="kst ${st.cls}">${esc(st.text)}</span>　校正日 ${esc(jpDate(m.calDate))}／有効期限 ${esc(jpDate(m.expiry))}／${n}ページを添付`;
 }
 
@@ -1387,7 +1360,7 @@ function renderKoseiList(){
 async function koseiOpenEditor(name){
   const m = KOSEI[name];
   KED = {
-    name, newFile: false, imgs: [], pages: [],
+    name, newFile: false, imgs: [],
     calDate: m ? m.calDate : "", expiry: m ? m.expiry : "", expiryTouched: !!m,
     certNo: m ? (m.certNo || "") : "", issuer: m ? (m.issuer || "") : "", fileName: m ? (m.fileName || "") : "",
     msg: ""
@@ -1398,7 +1371,6 @@ async function koseiOpenEditor(name){
       const c = await koseiLoadPages(name);
       if(!KED || KED.name !== name) return;
       KED.imgs = c ? c.imgs.slice() : [];
-      KED.pages = (m.pages || []).map(p => ({ inc: p.inc !== false, rot: +p.rot || 0 }));
       KED.msg = "";
     }catch(e){ KED.msg = "読み込めませんでした：" + (e.code || e.message || e); }
   }
@@ -1411,27 +1383,20 @@ function renderKoseiEditor(){
   const box = $("koseiEditor"); if(!box) return;
   if(!KED){ box.innerHTML = ""; return; }
   const k = KED;
-  const pagesHtml = k.imgs.map((img, i) => {
-    const p = k.pages[i];
-    return `<div class="kpg ${p.inc ? "" : "off"}">
-      <div class="kth"><img class="r${p.rot}" src="${img}" style="transform:rotate(${p.rot}deg)"></div>
-      <label><input type="checkbox" data-kinc="${i}" ${p.inc ? "checked" : ""}> ${i+1}ページ</label>
-      <button type="button" data-krot="${i}">↻ 回転</button>
-    </div>`;
-  }).join("");
+  const pagesHtml = k.imgs.map((img, i) => `<div class="kpg"><div class="kth"><img src="${img}"></div>${i+1}ページ</div>`).join("");
   box.innerHTML = `<div class="keditor">
     <div class="ac-head"><span class="ac-no">${esc(k.name)} の校正書</span><button type="button" class="btn btn-ghost" id="kClose">閉じる</button></div>
     <div class="field"><label>校正書のファイル（PDF または 画像）${k.fileName ? `<span class="hint">今：${esc(k.fileName)}</span>` : ""}</label>
       <button type="button" class="btn btn-add" id="kPick">${k.imgs.length ? "別のファイルに差し替える" : "ファイルを選ぶ"}</button></div>
     <div class="row2">
       <div class="field"><label>校正日</label><input type="date" id="kCal" value="${esc(k.calDate)}"></div>
-      <div class="field"><label>有効期限 <span class="hint">校正日から1年（直せます）</span></label><input type="date" id="kExp" value="${esc(k.expiry)}"></div>
+      <div class="field"><label>有効期限 <span class="hint">校正日から1年（自動）</span></label><input type="date" id="kExp" value="${esc(k.expiry)}"></div>
     </div>
     <div class="row2">
       <div class="field"><label>検査成績書番号（任意）</label><input type="text" id="kNo" value="${esc(k.certNo)}" placeholder="例：TC-AT10DⅡ-2611-22"></div>
       <div class="field"><label>校正・検査をした会社（任意）</label><input type="text" id="kIss" value="${esc(k.issuer)}" placeholder="例：サンコーテクノ株式会社"></div>
     </div>
-    ${k.imgs.length ? `<div class="kmsg" style="margin-top:0;">報告書に載せるページに印を付けます。横向きのページは「回転」で向きを直せます。</div><div class="kpages">${pagesHtml}</div>` : ""}
+    ${k.imgs.length ? `<div class="kmsg" style="margin-top:0;">この${k.imgs.length}ページを、そのまま報告書の最後に付けます。</div><div class="kpages">${pagesHtml}</div>` : ""}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <button type="button" class="btn btn-add" id="kSave">保存する</button>
       <span class="kmsg" id="kMsg" style="margin:0;">${esc(k.msg)}</span>
@@ -1443,20 +1408,13 @@ function renderKoseiEditor(){
     k.calDate = e.target.value;
     const d = parseIso(k.calDate);
     if(d && !k.expiryTouched){
-      const exp = addMonths(d, 12); exp.setDate(exp.getDate() - 1);
+      const exp = addMonths(d, 12);
       k.expiry = isoOf(exp); $("kExp").value = k.expiry;
     }
   };
   $("kExp").oninput = e => { k.expiry = e.target.value; k.expiryTouched = true; };
   $("kNo").oninput = e => { k.certNo = e.target.value; };
   $("kIss").oninput = e => { k.issuer = e.target.value; };
-  box.querySelectorAll("[data-kinc]").forEach(c => c.onchange = e => {
-    k.pages[+e.target.dataset.kinc].inc = e.target.checked;
-    e.target.closest(".kpg").classList.toggle("off", !e.target.checked);
-  });
-  box.querySelectorAll("[data-krot]").forEach(b => b.onclick = e => {
-    const p = k.pages[+e.target.dataset.krot]; p.rot = (p.rot + 90) % 360; renderKoseiEditor();
-  });
   $("kSave").onclick = koseiSave;
 }
 function koseiMsg(t){ if(KED) KED.msg = t; const el = $("kMsg"); if(el) el.textContent = t; }
@@ -1536,11 +1494,11 @@ function koseiPickFile(){
         else{ koseiMsg("画像を読み込んでいます…"); imgs.push(await imageFileToJpeg(f)); }
       }
       if(KED !== k) return;
-      k.imgs = imgs; k.pages = imgs.map(() => ({ inc: true, rot: 0 }));
+      k.imgs = imgs;
       k.newFile = true; k.fileName = files.map(f => f.name).join("、");
       const d = (k.fileName.match(/(20\d{2})[.\-\/年](\d{1,2})[.\-\/月](\d{1,2})/) || []);
       if(d.length && !k.calDate){ k.calDate = `${d[1]}-${pad2(d[2])}-${pad2(d[3])}`; k.expiryTouched = false;
-        const exp = addMonths(parseIso(k.calDate), 12); exp.setDate(exp.getDate() - 1); k.expiry = isoOf(exp); }
+        const exp = addMonths(parseIso(k.calDate), 12); k.expiry = isoOf(exp); }
       k.msg = `${imgs.length}ページを読み込みました。校正日・有効期限を確かめて「保存する」を押してください。`;
       renderKoseiEditor();
     }catch(e){ console.error(e); koseiMsg("読み込めませんでした：" + (e.message || e)); }
@@ -1553,7 +1511,6 @@ async function koseiSave(){
   if(!k.imgs.length){ alert("校正書のファイルを選んでください。"); return; }
   if(!parseIso(k.calDate) || !parseIso(k.expiry)){ alert("校正日と有効期限を入れてください。"); return; }
   if(parseIso(k.expiry) <= parseIso(k.calDate)){ alert("有効期限が校正日より前になっています。"); return; }
-  if(!k.pages.some(p => p.inc)){ alert("報告書に載せるページを1つ以上選んでください。"); return; }
   const old = KOSEI[k.name];
   const id = koseiId(k.name);
   const btn = $("kSave"); if(btn) btn.disabled = true;
@@ -1570,7 +1527,7 @@ async function koseiSave(){
     const meta = {
       machine: k.name, ver, calDate: k.calDate, expiry: k.expiry,
       certNo: k.certNo.trim(), issuer: k.issuer.trim(), fileName: k.fileName,
-      pages: k.pages.map(p => ({ inc: !!p.inc, rot: +p.rot || 0 })),
+      pages: k.imgs.map(() => ({ inc: true, rot: 0 })),
       updatedAt: new Date().toISOString(), updatedBy: USER.email || ""
     };
     KOSEI_PAGES[k.name] = { ver, imgs: k.imgs.slice() };
