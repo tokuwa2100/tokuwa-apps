@@ -158,6 +158,9 @@
   .cloud input{font-size:12px;padding:5px 7px;border:1px solid var(--line);width:170px}
   .cloud button,.savebar button{font-size:12px;padding:5px 12px;border:1px solid var(--ink);background:#fff;cursor:pointer}
   .cl-login{display:flex;gap:6px;flex-wrap:wrap}
+  .filebtn{font-size:12px;padding:5px 12px;border:1px solid var(--ink);background:#fff;cursor:pointer;color:var(--ink)}
+  .aspv{grid-column:1/-1;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--ink60)}
+  .aspv img{height:44px;border:1px solid var(--line);background:#fff}
   .savebar{grid-column:1/-1;display:flex;gap:12px;align-items:center;margin-top:16px;font-size:12px;color:var(--ink60)}
   .cpick{display:flex;gap:6px;flex:1}
   .cpick input{width:120px!important}
@@ -344,6 +347,13 @@
       <button type="button" onclick="saveSettings()">この単価・諸率を共有に保存</button>
       <span id="set-msg"></span>
     </div>
+
+    <h3>見積書のロゴ・社印・担当印・事業内容・QRコード</h3>
+    <div class="savebar" style="margin-top:0">
+      <label class="filebtn">見積書の雛形（Excel）を読み込む<input type="file" id="as-file" accept=".xlsx" onchange="pickAssets(event)" hidden></label>
+      <span id="as-msg">—</span>
+    </div>
+    <div class="aspv" id="as-pv"></div>
   </div>
 </details>
 
@@ -551,7 +561,7 @@ function calc(){
 //   自社情報     … このPCの集計表の雛形（納品書・請求書.xlsx の「自社情報」シート）
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
   authDomain: "tokuwa-apps.firebaseapp.com",
@@ -642,6 +652,10 @@ function startListen(){
     if (a && a.closest && a.closest('details')) return;
     applySettings(o); saveLocalSettings({ table: o.table, ...Object.fromEntries(SET_FIELDS.map(k => [k, o[k]])) });
   }, e => console.error('settings', e)));
+  unsubs.push(db.collection('cutter').doc('mitsumoriAssets').onSnapshot(d => {
+    ASSETS = d.exists ? d.data() : null;
+    showAssets();
+  }, e => console.error('assets', e)));
   unsubs.push(db.collection('torihiki').doc('master').onSnapshot(d => {
     const data = d.exists ? (d.data() || {}) : {};
     CLIENTS = Array.isArray(data.clients) ? data.clients.filter(c => String(c['得意先名'] || '').trim()) : [];
@@ -768,39 +782,173 @@ function idbTemplate(){
     };
   });
 }
+/* xlsx（zip）を開いて、シート名でセルの文字と図を読む小さな道具 */
+async function openXlsx(buf){
+  const zip = await JSZip.loadAsync(buf);
+  const xml = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+  const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels'), ss = await xml('xl/sharedStrings.xml');
+  if (!wb || !rels) return null;
+  const textOf = node => [...node.getElementsByTagName('t')].filter(t => !(t.parentNode && t.parentNode.nodeName === 'rPh') && !(t.parentNode && t.parentNode.parentNode && t.parentNode.parentNode.nodeName === 'rPh')).map(t => t.textContent).join('');
+  const shared = ss ? [...ss.getElementsByTagName('si')].map(textOf) : [];
+  const RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const resolve = (base, target) => {                       // base のフォルダから見た相対パスを直す
+    if (target.startsWith('/')) return target.slice(1);
+    const parts = base.split('/').slice(0, -1);
+    target.split('/').forEach(x => { if (x === '..') parts.pop(); else if (x !== '.') parts.push(x); });
+    return parts.join('/');
+  };
+  const relsOf = async path => {
+    const d = await xml(path.replace(/([^\/]+)$/, '_rels/$1.rels'));
+    const m = {};
+    if (d) [...d.getElementsByTagName('Relationship')].forEach(e => { m[e.getAttribute('Id')] = { target: resolve(path, e.getAttribute('Target')), type: e.getAttribute('Type') || '' }; });
+    return m;
+  };
+  const sheetPath = name => {
+    const sh = [...wb.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === name);
+    if (!sh) return null;
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS(RNS, 'id');
+    const rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === rid);
+    return rel ? resolve('xl/workbook.xml', rel.getAttribute('Target')) : null;
+  };
+  return {
+    sheetNames: [...wb.getElementsByTagName('sheet')].map(e => e.getAttribute('name')),
+    async cells(name){
+      const p = sheetPath(name); if (!p) return null;
+      const ws = await xml(p); if (!ws) return null;
+      const cells = {};
+      [...ws.getElementsByTagName('c')].forEach(c => {
+        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+        let x = '';
+        if (t === 's') x = v ? (shared[+v.textContent] || '') : '';
+        else if (t === 'inlineStr') { const is = c.getElementsByTagName('is')[0]; x = is ? textOf(is) : ''; }
+        else x = v ? v.textContent : '';
+        cells[c.getAttribute('r')] = String(x).trim();
+      });
+      return cells;
+    },
+    // そのシートに貼ってある図（位置と中身）
+    async images(name){
+      const p = sheetPath(name); if (!p) return [];
+      const sr = await relsOf(p);
+      const dr = Object.values(sr).find(x => /\/drawing$/.test(x.type));
+      if (!dr) return [];
+      const d = await xml(dr.target), drels = await relsOf(dr.target);
+      if (!d) return [];
+      const out = [];
+      for (const a of [...d.documentElement.children]) {
+        const from = a.getElementsByTagName('xdr:from')[0];
+        const blip = a.getElementsByTagName('a:blip')[0];
+        if (!from || !blip) continue;
+        const rid = blip.getAttribute('r:embed') || blip.getAttributeNS(RNS, 'embed');
+        const rel = drels[rid]; if (!rel) continue;
+        const f = zip.file(rel.target); if (!f) continue;
+        const ext = rel.target.split('.').pop().toLowerCase();
+        const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : 'image/png';
+        out.push({ col: +from.getElementsByTagName('xdr:col')[0].textContent, row: +from.getElementsByTagName('xdr:row')[0].textContent,
+                   url: `data:${mime};base64,` + await f.async('base64') });
+      }
+      return out;
+    }
+  };
+}
+
 async function loadJisha(){
   if (JISHA) return JISHA;
   const buf = await idbTemplate();
   if (!buf || typeof JSZip === 'undefined') return null;
-  const zip = await JSZip.loadAsync(buf);
-  const xml = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
-  const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels');
-  if (!wb || !rels) return null;
-  const sh = [...wb.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === '自社情報');
-  if (!sh) return null;
-  const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-  const rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === rid);
-  if (!rel) return null;
-  let target = rel.getAttribute('Target');
-  target = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
-  const ws = await xml(target), ss = await xml('xl/sharedStrings.xml');
-  const textOf = node => [...node.getElementsByTagName('t')].filter(t => !(t.parentNode && t.parentNode.nodeName === 'rPh') && !(t.parentNode && t.parentNode.parentNode && t.parentNode.parentNode.nodeName === 'rPh')).map(t => t.textContent).join('');
-  const shared = ss ? [...ss.getElementsByTagName('si')].map(textOf) : [];
-  const cells = {};
-  [...ws.getElementsByTagName('c')].forEach(c => {
-    const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
-    let x = '';
-    if (t === 's') x = v ? (shared[+v.textContent] || '') : '';
-    else if (t === 'inlineStr') { const is = c.getElementsByTagName('is')[0]; x = is ? textOf(is) : ''; }
-    else x = v ? v.textContent : '';
-    cells[c.getAttribute('r')] = String(x).trim();
-  });
+  const x = await openXlsx(buf);
+  const cells = x && await x.cells('自社情報');
+  if (!cells) return null;
   const g = a => cells[a] || '';
   JISHA = { name: g('B5'), rep: g('B6'), zip: g('B7'), addr: g('B8'), tel: g('B9'), fax: g('B10'), reg: g('B11'),
     taxRate: Number(g('B13')) || 0.1, round: g('B14') || '切り捨て',
     bank: [[g('B16'), g('B17'), g('B18')].filter(Boolean).join(' '), [g('B19'), g('B20'), g('B21')].filter(Boolean).join(' ')].filter(x => x.trim()),
     holder: g('B22'), seikyuNote: g('B23'), nouhinNote: g('B24') };
   return JISHA;
+}
+
+/* ---------- 見積書のロゴ・社印・担当印・事業内容・QRコード ----------
+   見積書の雛形（Excel）の「御見積書」シートから読み、Firestore cutter/mitsumoriAssets に置く。
+   公開リポジトリには画像を置かない（印影があるため）。 */
+let ASSETS = null;
+const colNum = ref => { let n = 0; for (const ch of ref.replace(/[0-9]/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+async function readAssets(buf){
+  const x = await openXlsx(buf);
+  if (!x) throw new Error('Excelファイルを読めませんでした');
+  const sheet = x.sheetNames.find(n => n === '御見積書') || x.sheetNames.find(n => /見積書/.test(n) && !/内訳/.test(n));
+  if (!sheet) throw new Error('「御見積書」のシートが見つかりません');
+  const imgs = await x.images(sheet), cells = await x.cells(sheet);
+  const o = { logo: '', seal: '', tanto: '', qr: '', jigyo: [] };
+  // 図の見分け方：一番下＝QRコード、残りで一番下＝担当印、残りの左＝ロゴ・右＝社印
+  const rest = imgs.slice().sort((a, b) => a.row - b.row);
+  if (rest.length >= 4) {
+    o.qr = rest.pop().url; o.tanto = rest.pop().url;
+    rest.sort((a, b) => a.col - b.col);
+    o.logo = rest[0].url; o.seal = rest[rest.length - 1].url;
+  } else throw new Error(`図が${imgs.length}個しか見つかりません（ロゴ・社印・担当印・QRコードの4つが必要です）`);
+  // 事業内容：「【事業内容】」のセルの下に続く行
+  const head = Object.keys(cells).find(k => /事業内容/.test(cells[k]));
+  if (head) {
+    const col = head.replace(/[0-9]/g, ''), row = +head.replace(/[A-Z]/g, '');
+    for (let r = row + 1; r < row + 15; r++) { const t = cells[col + r]; if (!t) break; o.jigyo.push(t.replace(/\s+/g, ' ').trim()); }
+  }
+  return o;
+}
+async function pickAssets(ev){
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  if (!db || !USER) { $('as-msg').textContent = '先に共有にログインしてください'; return; }
+  $('as-msg').textContent = '読み込んでいます…';
+  try {
+    const o = await readAssets(await file.arrayBuffer());
+    await db.collection('cutter').doc('mitsumoriAssets').set(Object.assign({}, o, { fileName: file.name, updatedAt: new Date().toISOString(), updatedBy: USER.email || '' }));
+    $('as-msg').textContent = '共有に保存しました';
+  } catch(e) { console.error(e); $('as-msg').textContent = '読み込めませんでした：' + (e.message || e); }
+}
+function showAssets(){
+  const a = ASSETS;
+  if (!a) { $('as-pv').innerHTML = ''; if (USER) $('as-msg').textContent = 'まだ読み込まれていません（見積書はロゴ・印なしで出ます）'; return; }
+  $('as-msg').textContent = `読み込み済み（${a.fileName || ''}　${a.updatedAt ? new Date(a.updatedAt).toLocaleDateString('ja-JP') : ''}）`;
+  $('as-pv').innerHTML = [['logo', 'ロゴ'], ['seal', '社印'], ['tanto', '担当印'], ['qr', 'QR']].filter(([k]) => a[k])
+    .map(([k, n]) => `<span>${n}</span><img src="${a[k]}" alt="${n}">`).join('') + `<span>事業内容 ${(a.jigyo || []).length}行</span>`;
+}
+/* 部品が作った見積書に、ロゴ・社印・担当印・事業内容・QRコードを足す（部品そのものは変えない） */
+const DECOR_CSS = `
+.dp-from.mt-from { position: relative; }
+.mt-logo { height: 9mm; vertical-align: middle; margin-right: 2mm; }
+.mt-seal { position: absolute; right: 0; top: -2mm; width: 22mm; opacity: .9; }
+.dp-stamp span.mt-tanto { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 6.5pt; line-height: 1.1; }
+.dp-stamp span.mt-tanto img { width: 10mm; height: 10mm; object-fit: contain; }
+.mt-foot { display: flex; justify-content: flex-end; align-items: flex-end; gap: 5mm; margin-top: 3mm; }
+.mt-jigyo { font-size: 7.5pt; line-height: 1.45; }
+.mt-jigyo b { font-size: 8pt; }
+.mt-qr { width: 21mm; height: 21mm; image-rendering: pixelated; }
+`;
+function decorateMitsumori(root){
+  const a = ASSETS;
+  if (!a) return;
+  const from = root.querySelector('.dp-from');
+  if (from) {
+    from.classList.add('mt-from');
+    const b = from.querySelector('b');
+    if (a.logo && b) { const i = document.createElement('img'); i.className = 'mt-logo'; i.src = a.logo; from.insertBefore(i, b); }
+    if (a.seal) { const i = document.createElement('img'); i.className = 'mt-seal'; i.src = a.seal; from.appendChild(i); }
+    const boxes = from.querySelectorAll('.dp-stamp span');
+    if (a.tanto && boxes.length) { const box = boxes[boxes.length - 1]; box.classList.add('mt-tanto'); box.innerHTML = `担当<img src="${a.tanto}">`; }
+  }
+  const sheets = root.querySelectorAll('.dp-sheet'), last = sheets[sheets.length - 1];
+  if (last && ((a.jigyo && a.jigyo.length) || a.qr)) {
+    // 1枚に収めるため、下の空いた枠行を少し減らす
+    if (sheets.length === 1) {
+      const trs = [...last.querySelectorAll('.dp-tbl tr')];
+      let cut = 3;
+      for (let i = trs.length - 1; i > 0 && cut > 0; i--) { if (trs[i].textContent.trim() === '') { trs[i].remove(); cut--; } else break; }
+    }
+    const f = document.createElement('div'); f.className = 'mt-foot';
+    f.innerHTML = ((a.jigyo && a.jigyo.length) ? `<div class="mt-jigyo"><b>【事業内容】</b><br>${a.jigyo.map(esc).join('<br>')}</div>` : '') + (a.qr ? `<img class="mt-qr" src="${a.qr}">` : '');
+    last.appendChild(f);
+  }
 }
 
 /* ---------- 帳票の中身（金額は積算のまま。部品の自動計算は使わない） ---------- */
@@ -852,7 +1000,6 @@ async function printDoc(kind){
       const exp = new Date(dateObj); exp.setMonth(exp.getMonth() + VALID_MONTHS);
       rows = [ { kind: 'head', name: site } ];
       if (val('d-place')) rows.push({ kind: 'head', name: `工事場所　${val('d-place')}` });
-      if (periodText())   rows.push({ kind: 'head', name: periodText() });
       rows.push({ kind: 'head', name: `有効期限　${jdate(exp)}（発行日より${VALID_MONTHS}か月）` });
       rows = rows.concat(lineRows(r));
       sums = sumRows(r);
@@ -880,7 +1027,8 @@ async function printDoc(kind){
       from: jisha, rows, sums, taxRate: jisha.taxRate, round: jisha.round };
     const out = Denpyo.render(doc);
     if (out.total !== r.T) console.warn('帳票の合計が積算と違います', out.total, r.T);
-    $('doc').innerHTML = `<style>${Denpyo.CSS}</style>` + out.html;
+    $('doc').innerHTML = `<style>${Denpyo.CSS}${DECOR_CSS}</style>` + out.html;
+    if (kind === 'mitsumori') decorateMitsumori($('doc'));
     const old = document.title;
     document.title = `${Denpyo.TITLE[kind].replace(/\s/g, '')}_${no}_${f('得意先名')}_${site}`;   // PDFのファイル名
     document.body.classList.add('printing');
