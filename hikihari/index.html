@@ -9,6 +9,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="引張試験">
 <title>あと施工アンカー引張試験報告書 作成ツール</title>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
 <style>
   :root{
     --navy:#1f3a5f;
@@ -213,6 +216,38 @@
     .report{transform:scale(.62);transform-origin:top center;}
   }
 
+  /* ===== 共有（Firebase）・校正書 ===== */
+  .cloud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;border:1px solid #d8dde3;border-radius:8px;background:var(--field);font-size:13px;}
+  .cloud .dot{width:10px;height:10px;border-radius:50%;background:#98a2b3;flex:0 0 auto;}
+  .cloud.ok .dot{background:var(--ok);} .cloud.ng .dot{background:var(--ng);}
+  .cloud.ok #cl-msg{color:var(--ok);} .cloud.ng #cl-msg{color:var(--ng);}
+  .cl-login{display:flex;gap:6px;flex-wrap:wrap;flex:1 1 100%;}
+  .cl-login input{flex:1 1 160px;font-family:inherit;font-size:13px;padding:7px 9px;border:1px solid #c7ced6;border-radius:5px;}
+  .kalert{border-radius:8px;padding:9px 12px;margin:0 0 10px;font-size:13px;font-weight:700;line-height:1.55;}
+  .kalert.warn{background:#fff8e1;border:1px solid #f0b400;color:#7a5200;}
+  .kalert.bad{background:#fdecea;border:1px solid var(--ng);color:#9b1c13;}
+  table.ks{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px;}
+  table.ks th,table.ks td{border:1px solid #d8dde3;padding:5px 6px;text-align:left;vertical-align:middle;}
+  table.ks th{background:var(--field);color:var(--muted);font-weight:700;white-space:nowrap;}
+  .kst{font-weight:800;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap;display:inline-block;}
+  .kst.ok{background:#dff3e4;color:var(--ok);} .kst.warn{background:#fff3c4;color:#7a5200;}
+  .kst.bad{background:#fae0dc;color:var(--ng);} .kst.na{background:#eceff2;color:var(--muted);}
+  .keditor{border:1px solid #c7ced6;border-radius:8px;padding:12px;background:#fcfdfe;margin-top:8px;}
+  .kpages{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:8px 0;}
+  .kpg{border:1px solid #c7ced6;border-radius:6px;padding:4px;text-align:center;font-size:11px;background:#fff;}
+  .kpg.off .kth{opacity:.3;}
+  .kpg .kth{height:118px;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:3px;}
+  .kpg .kth img{max-width:84px;max-height:84px;border:1px solid #ddd;}
+  .kpg .kth img.r0,.kpg .kth img.r180{max-width:84px;max-height:112px;}
+  .kpg label{display:flex;gap:3px;align-items:center;justify-content:center;cursor:pointer;}
+  .kpg button{font-family:inherit;font-size:11px;margin-top:3px;padding:2px 6px;border:1px solid #c7ced6;border-radius:4px;background:#f6f8fa;cursor:pointer;}
+  .kmsg{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5;}
+  .kchk{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:var(--navy);margin:4px 0 10px;cursor:pointer;}
+  .kimg-box{position:absolute;left:12mm;right:12mm;top:12mm;bottom:14mm;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+  .kimg-box img{max-width:100%;max-height:100%;object-fit:contain;}
+  .kimg-box img.rot{position:absolute;left:50%;top:50%;max-width:none;max-height:none;width:270mm;height:186mm;}
+  .kdiv-note{font-size:12.5px;margin:10px 0 0;}
+
   /* ===== 印刷（PDF） ===== */
   @page{size:A4;margin:0;}
   .ver{text-align:right;font-size:11px;line-height:1.4;color:#777;white-space:nowrap;font-variant-numeric:tabular-nums;margin-right:4px}
@@ -240,7 +275,7 @@
       <div style="display:flex;gap:8px;align-items:center;">
         <div class="ver" id="verBadge"></div>
         <button class="btn btn-add" id="importBtn">日報データを読み込む</button>
-        <button class="btn btn-print" onclick="window.print()">PDFで保存</button>
+        <button class="btn btn-print" onclick="printReport()">PDFで保存</button>
       </div>
     </div>
     <div id="updateBar" class="noprint" style="display:none;background:#fff3e0;border:1px solid #ef6c00;border-radius:10px;padding:14px 16px;margin:0 0 12px;">
@@ -249,6 +284,16 @@
       <button id="btnUpdate" style="margin-top:10px;padding:12px 18px;font-size:16px;font-weight:800;border:0;border-radius:10px;background:#ef6c00;color:#fff;">最新版に更新する</button>
     </div>
     <div id="importInfo" style="display:none;margin:0 0 10px;padding:8px 10px;border-radius:8px;background:#e8f5e9;color:#1b5e20;font-size:13px;font-weight:700;"></div>
+    <div class="cloud ng" id="cloud">
+      <span class="dot"></span><span id="cl-msg">共有につないでいます…</span>
+      <span class="cl-login" id="cl-login" style="display:none">
+        <input type="email" id="cl-email" placeholder="メールアドレス" autocomplete="username">
+        <input type="password" id="cl-pass" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')cloudLogin()">
+        <button type="button" class="btn btn-add" onclick="cloudLogin()">ログイン</button>
+      </span>
+      <button type="button" class="btn btn-ghost" id="cl-out" style="display:none" onclick="cloudLogout()">ログアウト</button>
+    </div>
+    <div id="koseiAlert"></div>
 
     <details class="group" open>
       <summary>基本情報 <span class="hint">表紙・概要に反映</span></summary>
@@ -335,6 +380,20 @@
           <label class="flabel">試験機の写真</label>
           <div class="photo-drop" id="drop_equip">＋ クリックで画像を選択</div>
         </div>
+        <label class="kchk" style="margin-top:10px;"><input type="checkbox" id="f_kosei_on" checked> この試験機の校正証明書を報告書の最後に付ける</label>
+        <div id="koseiCur" class="kmsg" style="margin-top:0;"></div>
+      </div>
+    </details>
+
+    <details class="group" id="koseiGroup">
+      <summary>試験機の校正書 <span class="hint">試験機ごとに登録・共有</span></summary>
+      <div class="group-body">
+        <table class="ks">
+          <thead><tr><th>試験機</th><th>校正日</th><th>有効期限</th><th>状態</th><th></th></tr></thead>
+          <tbody id="koseiList"></tbody>
+        </table>
+        <div class="kmsg" style="margin-top:0;">校正書はPDF（スキャンしたもの）か画像で登録します。登録した校正書は会社のどのパソコン・スマホからも使えます。有効期限の3か月前から、この画面の上でお知らせします。</div>
+        <div id="koseiEditor"></div>
       </div>
     </details>
 
@@ -545,6 +604,18 @@ function renderReport(){
   const v = id => esc(val(id));
   const proj = v("f_proj");
 
+  // 校正書（選んだ試験機）。付ける場合は、使用機材の表に校正日などを載せ、巻末の開始ページを書く
+  const kName = val("f_eq_machine");
+  const km = KOSEI[kName] || null;
+  const kImgs = koseiAttachList(kName);
+  const kPgStart = 1 + 2 + Math.ceil(anchors.length/3) + 1 + 1;   // 表紙・概要2枚・結果・考察の次が仕切りページ
+  let kRows = "";
+  if(km){
+    kRows += `<tr><th>校正日</th><td>${esc(jpDate(km.calDate))}（有効期限 ${esc(jpDate(km.expiry))}）</td></tr>`;
+    if(km.certNo) kRows += `<tr><th>検査成績書番号</th><td>${esc(km.certNo)}</td></tr>`;
+    if(kImgs) kRows += `<tr><th>校正証明書</th><td>巻末に添付（${kPgStart}ページ〜）</td></tr>`;
+  }
+
   let pg = 0;
   const PN = () => `- ${++pg} -`;
 
@@ -621,6 +692,7 @@ function renderReport(){
         <tr><th>負荷方式</th><td>${v("f_eq_load")}</td></tr>
         <tr><th>${sensorLabel}</th><td>${v("f_eq_sensor")}</td></tr>
         <tr><th>センターシャフト</th><td>${v("f_eq_shaft")}</td></tr>
+        ${kRows}
       </table>
       ${equipImg?`<div class="equip-img"><img src="${equipImg}"></div>`:""}
     </div>
@@ -688,6 +760,34 @@ function renderReport(){
     <div class="pg-num">${PN()}</div>
   </div>`;
 
+  // 校正証明書（仕切りページ＋校正書の各ページ）
+  if(kImgs && km){
+    html += `
+  <div class="page">
+    <div class="rep-head"><div class="rh-title">試験機校正証明書</div><div class="rh-proj">${proj}</div></div>
+    <div class="sec">
+      <div class="sec-h">使用した試験機の校正</div>
+      <table class="rt">
+        <tr><th>試験機（形式）</th><td>${v("f_eq_model")}</td></tr>
+        ${km.issuer?`<tr><th>校正・検査実施</th><td>${esc(km.issuer)}</td></tr>`:""}
+        <tr><th>校正日</th><td>${esc(jpDate(km.calDate))}</td></tr>
+        <tr><th>有効期限</th><td>${esc(jpDate(km.expiry))}</td></tr>
+        ${km.certNo?`<tr><th>検査成績書番号</th><td>${esc(km.certNo)}</td></tr>`:""}
+      </table>
+      <p class="kdiv-note">次ページ以降に、本試験で使用した試験機の校正証明書を添付します。</p>
+    </div>
+    <div class="pg-num">${PN()}</div>
+  </div>`;
+    kImgs.forEach(k => {
+      const rot = k.rot % 360;
+      const img = (rot === 90 || rot === 270)
+        ? `<img class="rot" src="${k.img}" style="transform:translate(-50%,-50%) rotate(${rot}deg)">`
+        : `<img src="${k.img}"${rot ? ` style="transform:rotate(${rot}deg)"` : ""}>`;
+      html += `
+  <div class="page kpage"><div class="kimg-box">${img}</div><div class="pg-num">${PN()}</div></div>`;
+    });
+  }
+
   $("report").innerHTML = html;
 }
 
@@ -741,6 +841,7 @@ function applyMachine(name){
   sensorLabel = m.sensorLabel;
   equipImg = m.img;
   refreshEquip();
+  koseiOnMachine();
   renderReport();
 }
 $("f_eq_machine").addEventListener('change', e=>applyMachine(e.target.value));
@@ -817,7 +918,7 @@ $("f_common_type").addEventListener('input', ()=>{ if(designMode==='common'){ ap
 $("f_testdate").addEventListener('input', ()=>{
   const d = $("f_testdate").value;
   anchors.forEach(a => a.date = d);
-  renderAnchorInputs(); renderReport();
+  renderAnchorInputs(); renderReport(); renderKoseiAlert();
 });
 
 /* ---------- 施工条件セット（穿孔径・穿孔長・施工方向） ---------- */
@@ -879,8 +980,8 @@ $("addCondBtn").addEventListener("click", ()=>{
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "hikihari";
-const APP_VERSION   = "1.1.0";
-const APP_BUILD     = "2026-11-23";
+const APP_VERSION   = "1.2.0";
+const APP_BUILD     = "2026-12-05";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -1095,10 +1196,424 @@ $("importBtn").addEventListener("click", ()=>{
   inp.click();
 });
 
+/* =============================
+  共有（Firebase）と試験機の校正書
+  ・ログインは集計表・目地カッターツールと同じアカウント
+  ・Firestore kosei/{試験機ID}      … 校正日・有効期限・成績書番号・ページの載せる/回転・版
+  ・Firestore koseiPage/{ID_版_n}   … 校正書の各ページの画像（1ページ1件。1件1MB未満に収める）
+============================= */
+const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
+  apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
+  authDomain: "tokuwa-apps.firebaseapp.com",
+  projectId: "tokuwa-apps",
+  storageBucket: "tokuwa-apps.firebasestorage.app",
+  messagingSenderId: "839555718133",
+  appId: "1:839555718133:web:678fb31e9b6a036fc59ebc"
+};
+const PDFJS_URL    = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const KOSEI_WARN_MONTHS = 3;        // 有効期限の何か月前から知らせるか
+const KOSEI_PAGE_W = 1240;          // 校正書1ページの画像の幅（A4で約150dpi）
+const KOSEI_MAX_CHARS = 900000;     // 1ページの画像（dataURL）の上限。Firestoreの1件1MBに収める
+
+let db = null, auth = null, USER = null, koseiUnsub = null;
+let KOSEI = {};                     // 試験機名 → 校正の情報
+const KOSEI_PAGES = {};             // 試験機名 → {ver, imgs:[dataURL]}（読み込んだページ）
+const KOSEI_LOADING = {};           // 試験機名 → 読み込み中の Promise
+let KED = null;                     // 校正書の登録・編集中の内容
+
+function koseiId(name){ return String(name).replace(/Ⅱ/g, "2").replace(/[^A-Za-z0-9_-]/g, "_"); }
+function pad2(n){ return String(n).padStart(2, "0"); }
+function isoOf(d){ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+function parseIso(s){ const m = String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; }
+function jpDate(s){ const d = parseIso(s); return d ? `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日` : (s || ""); }
+function addMonths(d, n){
+  const r = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const last = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
+  r.setDate(Math.min(d.getDate(), last));
+  return r;
+}
+function todayDate(){ const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+function dayDiff(a, b){ return Math.round((b - a) / 86400000); }
+/* 試験日の欄（例「2026年1月19日」「2026/1/19」）を日付に直す。読めなければ null */
+function parseTestDate(s){
+  const m = String(s||"").match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  return m ? new Date(+m[1], +m[2]-1, +m[3]) : null;
+}
+
+/* 校正書の状態（今日を基準）：ok 有効 / warn 3か月を切った / bad 期限切れ / na 未登録 */
+function koseiStatus(name){
+  const m = KOSEI[name];
+  const exp = m && parseIso(m.expiry);
+  if(!m || !exp) return { cls:"na", text:"未登録", days:null };
+  const t = todayDate();
+  const days = dayDiff(t, exp);
+  if(days < 0) return { cls:"bad", text:"期限切れ", days };
+  if(t >= addMonths(exp, -KOSEI_WARN_MONTHS)) return { cls:"warn", text:`あと${days}日`, days };
+  return { cls:"ok", text:"有効", days };
+}
+
+/* 報告書に付けるページ（載せる印の付いたもの）。付けない・未登録・未読込なら null */
+function koseiAttachList(name){
+  if(!$("f_kosei_on") || !$("f_kosei_on").checked) return null;
+  const m = KOSEI[name], c = KOSEI_PAGES[name];
+  if(!m || !c || c.ver !== m.ver) return null;
+  const list = (m.pages || []).map((p, i) => ({ img: c.imgs[i], rot: +p.rot || 0, inc: p.inc !== false }))
+    .filter(x => x.inc && x.img);
+  return list.length ? list : null;
+}
+
+/* ---------- 接続・ログイン ---------- */
+function cloudState(kind, msg){
+  $("cloud").classList.toggle("ok", kind === "ok");
+  $("cloud").classList.toggle("ng", kind === "ng");
+  $("cl-msg").textContent = msg;
+}
+function cloudInit(){
+  if(typeof firebase === "undefined"){
+    cloudState("ng", "共有の部品を読み込めませんでした（インターネット接続を確かめてください）。校正書なしで報告書は作れます");
+    return;
+  }
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.firestore(app);
+  auth = firebase.auth(app);
+  auth.onAuthStateChanged(u => {
+    USER = u || null;
+    $("cl-login").style.display = USER ? "none" : "";
+    $("cl-out").style.display = USER ? "" : "none";
+    if(USER){ cloudState("ok", `共有につながっています（${USER.email || ""}）`); koseiListen(); }
+    else{
+      cloudState("ng", "共有にログインしていません。校正書を使うには、集計表と同じメールアドレスでログインしてください");
+      if(koseiUnsub){ try{ koseiUnsub(); }catch(e){} koseiUnsub = null; }
+    }
+    renderKoseiList(); renderKoseiAlert(); koseiOnMachine();
+  });
+}
+async function cloudLogin(){
+  try{ await auth.signInWithEmailAndPassword($("cl-email").value.trim(), $("cl-pass").value); $("cl-pass").value = ""; }
+  catch(e){ cloudState("ng", "ログインできませんでした：" + (e.code || e.message || e)); }
+}
+function cloudLogout(){ if(auth) auth.signOut(); }
+
+function koseiListen(){
+  if(koseiUnsub){ try{ koseiUnsub(); }catch(e){} }
+  koseiUnsub = db.collection("kosei").onSnapshot(snap => {
+    const next = {};
+    snap.forEach(d => { const o = d.data() || {}; if(o.machine) next[o.machine] = o; });
+    KOSEI = next;
+    renderKoseiList(); renderKoseiAlert(); koseiOnMachine();
+  }, e => { console.error("kosei", e); cloudState("ng", "校正書を読み込めませんでした：" + (e.code || e.message || e)); });
+}
+
+/* 校正書のページを読み込む（版が同じなら読み直さない） */
+function koseiLoadPages(name){
+  const m = KOSEI[name];
+  if(!db || !m || !m.ver) return Promise.resolve(null);
+  const c = KOSEI_PAGES[name];
+  if(c && c.ver === m.ver) return Promise.resolve(c);
+  const key = name + "@" + m.ver;
+  if(KOSEI_LOADING[key]) return KOSEI_LOADING[key];
+  const n = (m.pages || []).length;
+  const ids = Array.from({ length: n }, (_, i) => `${koseiId(name)}_${m.ver}_${i}`);
+  const pr = Promise.all(ids.map(id => db.collection("koseiPage").doc(id).get()))
+    .then(docs => {
+      const out = { ver: m.ver, imgs: docs.map(d => d.exists ? (d.data().img || "") : "") };
+      KOSEI_PAGES[name] = out;
+      return out;
+    })
+    .finally(() => { delete KOSEI_LOADING[key]; });
+  KOSEI_LOADING[key] = pr;
+  return pr;
+}
+function koseiBusy(){ return Object.keys(KOSEI_LOADING).length > 0; }
+
+/* 選んだ試験機が変わった・校正の情報が届いた → ページを読み込んで報告書を描き直す */
+function koseiOnMachine(){
+  const name = val("f_eq_machine");
+  renderKoseiCur();
+  renderKoseiAlert();
+  if(!KOSEI[name] || !$("f_kosei_on").checked){ renderReport(); return; }
+  const c = KOSEI_PAGES[name];
+  if(c && c.ver === KOSEI[name].ver){ renderReport(); return; }
+  renderKoseiCur("校正書を読み込んでいます…");
+  koseiLoadPages(name).then(() => { renderKoseiCur(); renderReport(); })
+    .catch(e => { console.error(e); renderKoseiCur("校正書を読み込めませんでした：" + (e.code || e.message || e)); });
+}
+
+/* 試験機の欄の下に、選んだ試験機の校正の状態を出す */
+function renderKoseiCur(msg){
+  const el = $("koseiCur"); if(!el) return;
+  const name = val("f_eq_machine");
+  if(msg){ el.textContent = msg; return; }
+  if(!USER){ el.textContent = "校正書は、共有にログインすると付けられます。"; return; }
+  const m = KOSEI[name];
+  if(!m){ el.innerHTML = `<span class="kst na">未登録</span>　${esc(name)} の校正書はまだ登録されていません（下の「試験機の校正書」で登録します）。`; return; }
+  const st = koseiStatus(name);
+  const n = (m.pages || []).filter(p => p.inc !== false).length;
+  el.innerHTML = `<span class="kst ${st.cls}">${esc(st.text)}</span>　校正日 ${esc(jpDate(m.calDate))}／有効期限 ${esc(jpDate(m.expiry))}／${n}ページを添付`;
+}
+
+/* 画面の上のお知らせ（期限が3か月を切った・切れた／試験日が期限外） */
+function renderKoseiAlert(){
+  const box = $("koseiAlert"); if(!box) return;
+  const out = [];
+  Object.keys(MACHINES).forEach(name => {
+    const st = koseiStatus(name), m = KOSEI[name];
+    if(st.cls === "bad") out.push(`<div class="kalert bad">⚠ ${esc(name)} の校正の有効期限が切れています（${esc(jpDate(m.expiry))}まで）。校正を受けて、新しい校正書を登録してください。</div>`);
+    else if(st.cls === "warn") out.push(`<div class="kalert warn">🔔 ${esc(name)} の校正の有効期限まで、あと${st.days}日です（${esc(jpDate(m.expiry))}まで）。校正の手配をしてください。</div>`);
+  });
+  const name = val("f_eq_machine"), m = KOSEI[name], td = parseTestDate(val("f_testdate"));
+  if(m && td && $("f_kosei_on").checked){
+    const exp = parseIso(m.expiry), cal = parseIso(m.calDate);
+    if(exp && td > exp) out.push(`<div class="kalert bad">⚠ 試験日（${esc(val("f_testdate"))}）が、${esc(name)} の校正の有効期限（${esc(jpDate(m.expiry))}）を過ぎています。</div>`);
+    else if(cal && td < cal) out.push(`<div class="kalert warn">🔔 試験日（${esc(val("f_testdate"))}）が、登録している ${esc(name)} の校正日（${esc(jpDate(m.calDate))}）より前です。試験した時の校正書と違うかもしれません。</div>`);
+  }
+  box.innerHTML = out.join("");
+}
+
+/* 校正書の一覧（試験機ごと） */
+function renderKoseiList(){
+  const tb = $("koseiList"); if(!tb) return;
+  tb.innerHTML = Object.keys(MACHINES).map(name => {
+    const m = KOSEI[name], st = koseiStatus(name);
+    return `<tr><td><b>${esc(name)}</b></td><td>${m ? esc(jpDate(m.calDate)) : "—"}</td><td>${m ? esc(jpDate(m.expiry)) : "—"}</td>
+      <td><span class="kst ${st.cls}">${esc(st.text)}</span></td>
+      <td><button type="button" class="btn btn-ghost" data-kedit="${esc(name)}" ${USER ? "" : "disabled"}>${m ? "確認・差し替え" : "登録する"}</button></td></tr>`;
+  }).join("");
+  tb.querySelectorAll("[data-kedit]").forEach(b => b.addEventListener("click", () => koseiOpenEditor(b.dataset.kedit)));
+}
+
+/* ---------- 校正書の登録・差し替え ---------- */
+async function koseiOpenEditor(name){
+  const m = KOSEI[name];
+  KED = {
+    name, newFile: false, imgs: [], pages: [],
+    calDate: m ? m.calDate : "", expiry: m ? m.expiry : "", expiryTouched: !!m,
+    certNo: m ? (m.certNo || "") : "", issuer: m ? (m.issuer || "") : "", fileName: m ? (m.fileName || "") : "",
+    msg: ""
+  };
+  if(m){
+    KED.msg = "読み込んでいます…"; renderKoseiEditor();
+    try{
+      const c = await koseiLoadPages(name);
+      if(!KED || KED.name !== name) return;
+      KED.imgs = c ? c.imgs.slice() : [];
+      KED.pages = (m.pages || []).map(p => ({ inc: p.inc !== false, rot: +p.rot || 0 }));
+      KED.msg = "";
+    }catch(e){ KED.msg = "読み込めませんでした：" + (e.code || e.message || e); }
+  }
+  renderKoseiEditor();
+  $("koseiEditor").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function koseiCloseEditor(){ KED = null; renderKoseiEditor(); }
+
+function renderKoseiEditor(){
+  const box = $("koseiEditor"); if(!box) return;
+  if(!KED){ box.innerHTML = ""; return; }
+  const k = KED;
+  const pagesHtml = k.imgs.map((img, i) => {
+    const p = k.pages[i];
+    return `<div class="kpg ${p.inc ? "" : "off"}">
+      <div class="kth"><img class="r${p.rot}" src="${img}" style="transform:rotate(${p.rot}deg)"></div>
+      <label><input type="checkbox" data-kinc="${i}" ${p.inc ? "checked" : ""}> ${i+1}ページ</label>
+      <button type="button" data-krot="${i}">↻ 回転</button>
+    </div>`;
+  }).join("");
+  box.innerHTML = `<div class="keditor">
+    <div class="ac-head"><span class="ac-no">${esc(k.name)} の校正書</span><button type="button" class="btn btn-ghost" id="kClose">閉じる</button></div>
+    <div class="field"><label>校正書のファイル（PDF または 画像）${k.fileName ? `<span class="hint">今：${esc(k.fileName)}</span>` : ""}</label>
+      <button type="button" class="btn btn-add" id="kPick">${k.imgs.length ? "別のファイルに差し替える" : "ファイルを選ぶ"}</button></div>
+    <div class="row2">
+      <div class="field"><label>校正日</label><input type="date" id="kCal" value="${esc(k.calDate)}"></div>
+      <div class="field"><label>有効期限 <span class="hint">校正日から1年（直せます）</span></label><input type="date" id="kExp" value="${esc(k.expiry)}"></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>検査成績書番号（任意）</label><input type="text" id="kNo" value="${esc(k.certNo)}" placeholder="例：TC-AT10DⅡ-2611-22"></div>
+      <div class="field"><label>校正・検査をした会社（任意）</label><input type="text" id="kIss" value="${esc(k.issuer)}" placeholder="例：サンコーテクノ株式会社"></div>
+    </div>
+    ${k.imgs.length ? `<div class="kmsg" style="margin-top:0;">報告書に載せるページに印を付けます。横向きのページは「回転」で向きを直せます。</div><div class="kpages">${pagesHtml}</div>` : ""}
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="btn btn-add" id="kSave">保存する</button>
+      <span class="kmsg" id="kMsg" style="margin:0;">${esc(k.msg)}</span>
+    </div>
+  </div>`;
+  $("kClose").onclick = koseiCloseEditor;
+  $("kPick").onclick = koseiPickFile;
+  $("kCal").oninput = e => {
+    k.calDate = e.target.value;
+    const d = parseIso(k.calDate);
+    if(d && !k.expiryTouched){
+      const exp = addMonths(d, 12); exp.setDate(exp.getDate() - 1);
+      k.expiry = isoOf(exp); $("kExp").value = k.expiry;
+    }
+  };
+  $("kExp").oninput = e => { k.expiry = e.target.value; k.expiryTouched = true; };
+  $("kNo").oninput = e => { k.certNo = e.target.value; };
+  $("kIss").oninput = e => { k.issuer = e.target.value; };
+  box.querySelectorAll("[data-kinc]").forEach(c => c.onchange = e => {
+    k.pages[+e.target.dataset.kinc].inc = e.target.checked;
+    e.target.closest(".kpg").classList.toggle("off", !e.target.checked);
+  });
+  box.querySelectorAll("[data-krot]").forEach(b => b.onclick = e => {
+    const p = k.pages[+e.target.dataset.krot]; p.rot = (p.rot + 90) % 360; renderKoseiEditor();
+  });
+  $("kSave").onclick = koseiSave;
+}
+function koseiMsg(t){ if(KED) KED.msg = t; const el = $("kMsg"); if(el) el.textContent = t; }
+
+function loadScript(src){
+  return new Promise((ok, ng) => {
+    const s = document.createElement("script"); s.src = src; s.onload = ok;
+    s.onerror = () => ng(new Error("部品を読み込めませんでした（" + src + "）"));
+    document.head.appendChild(s);
+  });
+}
+async function getPdfjs(){
+  if(!window.pdfjsLib){ await loadScript(PDFJS_URL); }
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  return window.pdfjsLib;
+}
+/* キャンバスをJPEGにする（1件の上限に収まるまで画質・大きさを下げる） */
+function canvasToJpeg(cv){
+  let q = 0.8, out = cv.toDataURL("image/jpeg", q);
+  while(out.length > KOSEI_MAX_CHARS && q > 0.45){ q -= 0.1; out = cv.toDataURL("image/jpeg", q); }
+  while(out.length > KOSEI_MAX_CHARS && cv.width > 600){
+    const c2 = document.createElement("canvas");
+    c2.width = Math.round(cv.width * 0.8); c2.height = Math.round(cv.height * 0.8);
+    const g = c2.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c2.width, c2.height);
+    g.drawImage(cv, 0, 0, c2.width, c2.height); cv = c2; out = cv.toDataURL("image/jpeg", q);
+  }
+  return out;
+}
+async function pdfToImages(file){
+  const lib = await getPdfjs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const out = [];
+  for(let i = 1; i <= pdf.numPages; i++){
+    koseiMsg(`ページを画像にしています… ${i} / ${pdf.numPages}`);
+    const page = await pdf.getPage(i);
+    const v1 = page.getViewport({ scale: 1 });
+    const scale = Math.min(KOSEI_PAGE_W / Math.min(v1.width, v1.height), 3);
+    const vp = page.getViewport({ scale });
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    out.push(canvasToJpeg(cv));
+  }
+  return out;
+}
+function imageFileToJpeg(file){
+  return new Promise((ok, ng) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, KOSEI_PAGE_W / Math.min(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+        const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+        g.drawImage(img, 0, 0, cv.width, cv.height);
+        ok(canvasToJpeg(cv));
+      };
+      img.onerror = () => ng(new Error("画像を読み込めませんでした"));
+      img.src = r.result;
+    };
+    r.onerror = () => ng(new Error("ファイルを読み込めませんでした"));
+    r.readAsDataURL(file);
+  });
+}
+function koseiPickFile(){
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".pdf,application/pdf,image/*"; inp.multiple = true;
+  inp.onchange = async () => {
+    const files = [...inp.files]; if(!files.length || !KED) return;
+    const k = KED;
+    try{
+      const imgs = [];
+      for(const f of files){
+        if(/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) imgs.push(...await pdfToImages(f));
+        else{ koseiMsg("画像を読み込んでいます…"); imgs.push(await imageFileToJpeg(f)); }
+      }
+      if(KED !== k) return;
+      k.imgs = imgs; k.pages = imgs.map(() => ({ inc: true, rot: 0 }));
+      k.newFile = true; k.fileName = files.map(f => f.name).join("、");
+      const d = (k.fileName.match(/(20\d{2})[.\-\/年](\d{1,2})[.\-\/月](\d{1,2})/) || []);
+      if(d.length && !k.calDate){ k.calDate = `${d[1]}-${pad2(d[2])}-${pad2(d[3])}`; k.expiryTouched = false;
+        const exp = addMonths(parseIso(k.calDate), 12); exp.setDate(exp.getDate() - 1); k.expiry = isoOf(exp); }
+      k.msg = `${imgs.length}ページを読み込みました。校正日・有効期限を確かめて「保存する」を押してください。`;
+      renderKoseiEditor();
+    }catch(e){ console.error(e); koseiMsg("読み込めませんでした：" + (e.message || e)); }
+  };
+  inp.click();
+}
+
+async function koseiSave(){
+  const k = KED; if(!k || !db || !USER) return;
+  if(!k.imgs.length){ alert("校正書のファイルを選んでください。"); return; }
+  if(!parseIso(k.calDate) || !parseIso(k.expiry)){ alert("校正日と有効期限を入れてください。"); return; }
+  if(parseIso(k.expiry) <= parseIso(k.calDate)){ alert("有効期限が校正日より前になっています。"); return; }
+  if(!k.pages.some(p => p.inc)){ alert("報告書に載せるページを1つ以上選んでください。"); return; }
+  const old = KOSEI[k.name];
+  const id = koseiId(k.name);
+  const btn = $("kSave"); if(btn) btn.disabled = true;
+  try{
+    let ver = old ? old.ver : "";
+    if(k.newFile || !old){
+      ver = Date.now().toString(36);
+      for(let i = 0; i < k.imgs.length; i++){
+        koseiMsg(`保存しています… ${i+1} / ${k.imgs.length}`);
+        await db.collection("koseiPage").doc(`${id}_${ver}_${i}`).set({ machine: k.name, ver, i, img: k.imgs[i] });
+      }
+    }
+    koseiMsg("保存しています…");
+    const meta = {
+      machine: k.name, ver, calDate: k.calDate, expiry: k.expiry,
+      certNo: k.certNo.trim(), issuer: k.issuer.trim(), fileName: k.fileName,
+      pages: k.pages.map(p => ({ inc: !!p.inc, rot: +p.rot || 0 })),
+      updatedAt: new Date().toISOString(), updatedBy: USER.email || ""
+    };
+    KOSEI_PAGES[k.name] = { ver, imgs: k.imgs.slice() };
+    await db.collection("kosei").doc(id).set(meta);
+    // 差し替えたときは、前の版のページを消す（消せなくても動きは変わらない）
+    if(old && old.ver && old.ver !== ver){
+      const n = (old.pages || []).length;
+      for(let i = 0; i < n; i++){ try{ await db.collection("koseiPage").doc(`${id}_${old.ver}_${i}`).delete(); }catch(e){ console.warn(e); } }
+    }
+    KED = null; renderKoseiEditor();
+    alert(`${k.name} の校正書を保存しました。`);
+  }catch(e){
+    console.error(e);
+    koseiMsg("保存できませんでした：" + (e.code || e.message || e));
+    if(btn) btn.disabled = false;
+  }
+}
+
+/* 「校正書を付ける」の切り替え */
+$("f_kosei_on").addEventListener("change", () => { koseiOnMachine(); });
+
+/* PDFで保存（印刷）：校正書の読み込み中・未登録・期限切れなら先に知らせる */
+function printReport(){
+  const name = val("f_eq_machine");
+  if($("f_kosei_on").checked){
+    if(koseiBusy()){ alert("校正書を読み込んでいます。少し待ってからもう一度押してください。"); return; }
+    if(!USER){ if(!confirm("共有にログインしていないため、校正書は付きません。\nこのまま保存しますか？")) return; }
+    else if(!KOSEI[name]){ if(!confirm(`${name} の校正書が登録されていないため、校正書は付きません。\nこのまま保存しますか？`)) return; }
+    else{
+      const exp = parseIso(KOSEI[name].expiry), td = parseTestDate(val("f_testdate"));
+      if(exp && td && td > exp && !confirm(`試験日が ${name} の校正の有効期限（${jpDate(KOSEI[name].expiry)}）を過ぎています。\nこのまま保存しますか？`)) return;
+    }
+  }
+  window.print();
+}
+
 /* ---------- 初期描画 ---------- */
 renderConditions();
 renderAnchorInputs();
 renderReport();
+renderKoseiList();
+renderKoseiAlert();
+cloudInit();
 </script>
 </body>
 </html>
