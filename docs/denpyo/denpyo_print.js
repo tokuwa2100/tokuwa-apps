@@ -146,8 +146,9 @@
 .dp-uk td.r { text-align: right; }
 .dp-uk tr.dp-uk-now th, .dp-uk tr.dp-uk-now td { font-weight: 900; font-size: 11pt; }
 .dp-mi-party { display: flex; justify-content: space-between; gap: 6mm; margin-top: 3mm; align-items: flex-start; }
-.dp-mi-to { flex: 1; font-size: 10pt; padding-top: 1mm; }
-.dp-mi-from { width: 86mm; margin-top: 12mm; font-size: 9pt; line-height: 1.5; position: relative; }
+.dp-mi-to { flex: 1; font-size: 10pt; padding-top: 2mm; }
+.dp-mi-to .dp-cname { font-size: 15pt; }
+.dp-mi-from { width: 86mm; margin-top: 16mm; font-size: 9pt; line-height: 1.5; position: relative; }
 .dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; position: relative; width: max-content; }
 .dp-mi-from .dp-co img.dp-logo { width: 11mm; height: 11mm; object-fit: contain; }
 .dp-mi-from .dp-co b { font-size: 12.5pt; white-space: nowrap; }
@@ -163,7 +164,9 @@
 .dp-mi-foot { display: flex; gap: 0; margin-top: 3mm; border: 1px solid #000; font-size: 9pt; }
 .dp-mi-foot > div { padding: 1.5mm 2mm; }
 .dp-mi-notes { flex: 1; border-right: 1px solid #000; white-space: pre-wrap; line-height: 1.6; min-height: 26mm; }
-.dp-mi-jigyo { width: 50mm; border-right: 1px solid #000; line-height: 1.45; font-size: 8pt; }
+.dp-mi-jigyo { width: 58mm; border-right: 1px solid #000; line-height: 1.5; font-size: 7.5pt; }
+.dp-mi-jigyo .dp-jg { display: flex; flex-wrap: wrap; }
+.dp-mi-jigyo .dp-jg span { flex: 0 0 50%; white-space: nowrap; overflow: hidden; }
 .dp-mi-qr { width: 22mm; display: flex; align-items: center; justify-content: center; }
 .dp-mi-qr img { width: 19mm; height: 19mm; }
 @page { size: A4; margin: 14mm 12mm; }
@@ -187,7 +190,6 @@
   </div>
   <div class="dp-mi-party">
     <div class="dp-mi-to">
-      ${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}
       <span class="dp-cname">${esc(to.name || "")}</span>　${esc(keisho)}
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
     </div>
@@ -257,7 +259,7 @@
     const qrSrc = fr.qr || (IMG + "qr.png");
     const foot = isMi ? `<div class="dp-mi-foot">
   <div class="dp-mi-notes"><b>備考</b>\n${esc((mi.notes || []).join("\n"))}</div>
-  <div class="dp-mi-jigyo"><b>【事業内容】</b><br>${JIGYO.map(x => `<span style="display:inline-block;width:49%;white-space:nowrap;">${esc(x)}</span>`).join("")}</div>
+  <div class="dp-mi-jigyo"><b>【事業内容】</b><div class="dp-jg">${JIGYO.map(x => `<span>${esc(x)}</span>`).join("")}</div></div>
   <div class="dp-mi-qr"><img src="${esc(qrSrc)}" alt=""></div>
 </div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
