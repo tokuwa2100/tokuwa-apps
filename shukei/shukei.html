@@ -1005,6 +1005,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" id="dc-note-btn" onclick="dcAddNote()" style="display:none;">＋断り書き</button>
       <button class="btn btn-outline" id="dc-ukeoi-btn" onclick="dcUkeoiToggle()" style="display:none;">請負（出来高）請求</button>
       <button class="btn btn-outline" id="dc-pick-btn" onclick="dcPickTo()">送付先を選ぶ</button>
+      <button class="btn btn-outline" id="dc-addhead-btn" onclick="dcAddHead()" style="display:none;">＋工種の見出し</button>
+      <button class="btn btn-outline" id="dc-addrow-btn" onclick="dcAddRows()">＋行を追加</button>
       <button class="btn btn-outline" id="dc-prev-btn" onclick="dcPreviewToggle()">👁 印刷イメージ</button>
       <button class="btn btn-green" id="dc-no-btn" onclick="dcAssignNo()">№を発番</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
@@ -1025,7 +1027,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.38.0";
+const APP_VERSION   = "1.39.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9818,7 +9820,7 @@ function dcSheetHtml(d, edit){
     ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' inputmode="decimal" onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isMi = d.kind === "mitsumori";
-  if(isMi && !edit) return Denpyo.render(dcToDenpyo(d)).html;
+  if(isMi && !edit) return dcMiPrintHtml(d);
   const isUchi = d.kind === "uchiwake" || isMi, isSk = d.kind === "seikyu";
   let h = `<div class="dc-sheet">
     <div class="dc-top">
@@ -9852,6 +9854,7 @@ function dcSheetHtml(d, edit){
       <tr><th></th><td><label style="font-size:9pt;"><input type="checkbox" data-m="taxIncluded" ${m.taxIncluded ? "checked" : ""} onchange="dcEditMi(this)"> 消費税を含める（税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span>）</label></td><th>支払い条件</th><td>${mIn("shiharai", "100%")}</td></tr>
       <tr><th>備考</th><td><textarea class="dc-in" data-m="notes" rows="3" oninput="dcEditMi(this)" onchange="dcEditMi(this)" style="width:100%;resize:vertical;">${esc(m.notes || "")}</textarea></td><th>有効期限</th><td>${mIn("yuko", "100%")}</td></tr>
       <tr><th>印</th><td colspan="3" style="font-size:9pt;"><label><input type="checkbox" data-m="seal" ${m.seal ? "checked" : ""} onchange="dcEditMi(this)"> 社印を入れる</label>　<label><input type="checkbox" data-m="tanto" ${m.tanto ? "checked" : ""} onchange="dcEditMi(this)"> 担当印を入れる</label></td></tr>
+      <tr><th>内訳書</th><td colspan="3" style="font-size:9pt;"><label><input type="checkbox" data-m="uchiwake" ${m.uchiwake ? "checked" : ""} onchange="dcEditMi(this)"> 内訳書を付ける（項目が多いとき）</label>${m.uchiwake ? `<div style="color:#555;margin-top:1mm;">「＋工種の見出し」で区切ると、見積書には工種ごとに「1 式」と下の諸経費などだけが載り、明細は内訳書として2枚目以降に印刷されます。「印刷イメージ」で確かめられます。</div>` : ""}</td></tr>
     </table>`;
   }
   const tblOpen = `<table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [12,11,31,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isMi ? "名称" : isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? (isMi ? "<th>仕様</th>" : "<th>規格・寸法</th>") : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
@@ -9926,6 +9929,13 @@ function dcEditMi(el){
   dcDoc.mitsumori[k] = (el.type === "checkbox") ? !!el.checked : el.value;
   dcDirty = true; dcSavedNote("");
   if(k === "taxIncluded") dcUpdate();
+  if(k === "uchiwake"){
+    // 内訳書を付けるときは、見積書の方に諸経費・法定福利費・調整金額の行を用意する（要らなければ名称を消す）
+    if(el.checked && !dcDoc.sums.length) dcDoc.sums = (dcDoc.type === "joyou")
+      ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
+      : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }];
+    dcRefresh();
+  }
 }
 function dcHeadTo(el){
   if(!dcDoc || !dcDoc.to) return;
@@ -10087,6 +10097,39 @@ async function nbNewDocNo(kind, date){
   const n = await nbBackend.nextNumber(name);
   return nbFiscalPrefix(date) + String(n).padStart(3, "0");
 }
+/* 見積書の印刷。「内訳書を付ける」のときは、見積書には工種ごとの一式（＋諸経費など）だけを載せ、明細は内訳書として後ろに付ける */
+function dcMiPrintHtml(d){
+  const base = dcToDenpyo(d);
+  if(!(d.mitsumori && d.mitsumori.uchiwake)) return Denpyo.render(base).html;
+  const map = r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed });
+  const used = d.rows.filter(r => r.kind === "head" ? String(r.name || "").trim() : (String(r.name || "").trim() || r.qty != null || r.price != null || r.amtFixed != null));
+  const groups = [], loose = []; let cur = null;
+  used.forEach(r => { if(r.kind === "head"){ cur = { name: r.name, rows: [], sum: 0 }; groups.push(cur); } else if(cur){ cur.rows.push(r); cur.sum += r.amt || 0; } else loose.push(r); });
+  if(!groups.length) return Denpyo.render(base).html;      // 見出しが無ければ、ふつうの見積書として出す
+  const top = Object.assign({}, base, { rows: loose.map(map).concat(groups.map(g => ({ name: g.name, spec: "", qty: 1, unit: "式", amtFixed: g.sum || null, memo: "内訳書参照" }))) });
+  const urows = [];
+  groups.forEach(g => { urows.push({ kind: "head", name: g.name }); g.rows.forEach(r => urows.push(map(r))); urows.push({ subtotal: true, name: "小計", amtFixed: g.sum || null }); });
+  const att = { kind: "uchiwake", attached: true, type: d.type, no: base.no, dateText: base.dateText, title: d.mitsumori.kouji || "", to: base.to,
+    from: Object.assign({}, base.from, { nouhinNote: "" }), rows: urows, sums: [], showTax: false, totalLabel: "内訳計" };
+  return Denpyo.render(top).html + Denpyo.render(att).html;
+}
+/* 工種の見出し行を足す（明細の最後、空いている行の先頭に） */
+function dcAddHead(){
+  if(!dcDoc) return;
+  let i = dcDoc.rows.length;
+  while(i > 0 && dcDoc.rows[i - 1].kind !== "head" && !String(dcDoc.rows[i - 1].name || "").trim() && dcDoc.rows[i - 1].qty == null && dcDoc.rows[i - 1].price == null && dcDoc.rows[i - 1].amtFixed == null) i--;
+  const head = { kind: "head", name: "（工種名を入れる）", spec: "", unit: "", qty: null, price: null };
+  if(i < dcDoc.rows.length) dcDoc.rows[i] = head; else dcDoc.rows.push(head);
+  if(i >= dcDoc.rows.length - 2) for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
+  dcDirty = true; dcSavedNote(""); dcRefresh();
+  const el = document.querySelector(`#dc-body input[data-i="${i}"][data-k="name"]`); if(el){ el.focus(); el.select(); }
+}
+/* 明細の行を5行足す */
+function dcAddRows(){
+  if(!dcDoc) return;
+  for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
+  dcDirty = true; dcSavedNote(""); dcRefresh();
+}
 /* 画面の帳票を共通部品の形にする（見積書の印刷に使う） */
 function dcToDenpyo(d){
   const j = d.jisha || {}, cm = d.c || {}, f = k => String(cm[k] == null ? "" : cm[k]).trim();
@@ -10098,7 +10141,7 @@ function dcToDenpyo(d){
     to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: to.tel, fax: to.fax, code: to.code },
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
     rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed })),
-    sums: (d.sums || []).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt, fixed: true })),
+    sums: (d.sums || []).filter(s => String(s.name || "").trim() && s.amt != null).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt, fixed: true })),   // 金額の無い行（搬入費など）は見積書に出さない
     mc: d.mc, taxRate: j.taxRate, round: j.round, mitsumori: m };
 }
 /* 常用：0.25人工上乗せの断り書きを明細の最後に入れる */
@@ -10121,6 +10164,8 @@ function dcShowDoc(d, suffix){
   document.getElementById("dc-ukeoi-btn").textContent = d.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
   document.getElementById("dc-pick-btn").style.display = "";
   document.getElementById("dc-pick").style.display = "none";
+  document.getElementById("dc-addhead-btn").style.display = (d.kind === "mitsumori") ? "" : "none";
+  document.getElementById("dc-addrow-btn").style.display = "";
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-overlay").classList.remove("hidden");
   dcRefresh(); dcButtons();
@@ -10326,6 +10371,8 @@ async function dcShow(id){
   document.getElementById("dc-ukeoi-btn").style.display = "none";
   document.getElementById("dc-pick-btn").style.display = "none";
   document.getElementById("dc-pick").style.display = "none";
+  document.getElementById("dc-addhead-btn").style.display = "none";
+  document.getElementById("dc-addrow-btn").style.display = "none";
   document.getElementById("dc-body").innerHTML = got.html;
   document.getElementById("dc-warn").textContent = "";
   document.getElementById("dc-overlay").classList.remove("hidden");

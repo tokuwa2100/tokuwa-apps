@@ -68,6 +68,7 @@
     let sub = 0;
     d.rows.forEach(r => {   // 数量×単価。単価が無いときは amtFixed（金額を直接入れたもの）
       const fx = num(r.amtFixed);
+      if (r.subtotal) { r.amt = fx; return; }          // 小計の行（合計には足さない）
       r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(num(r.qty) * num(r.price)) : (isLine(r) && fx != null ? fx : null);
       if (r.amt != null) sub += r.amt;
     });
@@ -185,7 +186,14 @@
     const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
     let head;
-    if (isMi) {
+    const attached = isUchi && d.attached;              // 見積書などの後ろに付ける内訳書（宛名・自社欄なしの簡単な見出し）
+    if (attached) {
+      head = `<div class="dp-sheet dp-page">
+  <div class="dp-top">
+    <div class="dp-ttl">内　訳　書</div>
+    <div class="dp-meta">No.　${esc(d.no || "")}<br>${esc(d.title || "")}</div>
+  </div>`;
+    } else if (isMi) {
       const logo = fr.logo || (IMG + "logo.png"), qr = fr.qr || (IMG + "qr.png"), seal = fr.seal || (IMG + "shain.png"), tanto = fr.tantoSeal || (IMG + "tanto.png");
       const amount = d.grand;
       head = `<div class="dp-sheet">
@@ -232,6 +240,7 @@
     </div>
   </div>
   <div class="dp-lead">${esc(isUchi ? (d.title || "") : (LEAD[kind] || ""))}</div>`;
+    if (attached) head = head.replace(/<div class="dp-lead">[^<]*<\/div>$/, "");
     const hasSpec = isUchi || isMi;
     const cols = isUchi ? [5, 28, 17, 8, 7, 11, 12, 12] : isMi ? [31, 18, 8, 7, 11, 13, 12] : isSk ? [12, 11, 31, 8, 7, 11, 12, 8] : [44, 9, 8, 12, 14, 13];
     const tblOpen = `<table class="dp-tbl${isSk ? " dp-sk" : ""}"><colgroup>${cols.map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isUchi ? "名　称" : isMi ? "名称" : "品番・品名"}</th>${isUchi ? "<th>規格・寸法</th>" : isMi ? "<th>仕様</th>" : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
@@ -243,7 +252,7 @@
       const nm = hasSpec ? r.name : [r.name, r.spec].filter(Boolean).join("　");
       blank[trs.length] = !isHead && !String(r.name || "").trim() && r.qty == null && r.price == null && !String(r.memo || "").trim();
       if (isHead && !(hasSpec && String(r.spec || "").trim())) { trs.push(`<tr><td class="l" colspan="${ncol}">${esc(nm)}</td></tr>`); return; }
-      trs.push(`<tr>` + (isUchi ? `<td class="c">${isHead ? "" : ++no}</td>` : "")
+      trs.push(`<tr${r.subtotal ? ' class="dp-s"' : ""}>` + (isUchi ? `<td class="c">${(isHead || r.subtotal) ? "" : ++no}</td>` : "")
         + (isSk ? `<td class="c">${esc(r.ddate || "")}</td><td class="c">${esc(r.dno || "")}</td>` : "")
         + `<td class="l">${esc(nm)}</td>` + (hasSpec ? `<td class="l">${esc(r.spec || "")}</td>` : "")
         + `<td class="r">${isHead ? "" : qty(num(r.qty))}</td><td class="c">${isHead ? "" : esc(r.unit || "")}</td>`
@@ -268,10 +277,10 @@
   <div class="dp-mi-qr"><img src="${esc(qrSrc)}" alt=""></div>
 </div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
-  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">税抜 ${yen(d.total)}　消費税 ${yen(d.tax)}</span>` : ""}<span class="dp-tl">合計</span><span class="dp-tv">${yen(d.grand)}</span></div>
-</div>` + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
+  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">税抜 ${yen(d.total)}　消費税 ${yen(d.tax)}</span>` : ""}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
+</div>` + (attached ? `<div style="text-align:right;font-size:9pt;margin-top:2mm;">${esc(fr.name || "")}</div>` : "") + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
     // 枠行で1枚分を埋める（足りない分は空の行）
-    const cap1 = (ROWS1[kind] || 20) - (uk ? 5 : 0);
+    const cap1 = attached ? ROWSN : (ROWS1[kind] || 20) - (uk ? 5 : 0);
     const emptyTr = `<tr>${"<td></td>".repeat(ncol)}</tr>`;
     while (trs.length < cap1) { blank[trs.length] = true; trs.push(emptyTr); }
     while (uk && trs.length > cap1 && blank[trs.length - 1]) trs.pop();
