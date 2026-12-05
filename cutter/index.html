@@ -241,16 +241,16 @@
     <table>
       <tr><td class="lbl">基本単価 P</td><td id="o-P">—</td></tr>
       <tr id="r-rate"><td class="lbl">補正単価 <span class="hint">最低金額への移行補正</span></td><td id="o-rate">—</td></tr>
+      <tr id="r-ih"><td class="lbl">m単価（手切り込み） <span class="hint">（P×L＋手切り）÷L を10円単位に切上げ</span></td><td id="o-ih">—</td></tr>
       <tr><td class="lbl">切断費 &nbsp;単価×L</td><td id="o-cut">—</td></tr>
-      <tr><td class="lbl">端部手切り <span class="hint" id="o-handd"></span></td><td id="o-hand">—</td></tr>
-      <tr id="r-ih"><td class="lbl">手切り込み単価 <span class="hint">（切断費＋手切り）÷切断延長</span></td><td id="o-ih">—</td></tr>
+      <tr id="r-hand"><td class="lbl">うち手切り分 <span class="hint" id="o-handd"></span></td><td id="o-hand">—</td></tr>
       <tr><td class="lbl">出張費</td><td id="o-trip">—</td></tr>
       <tr class="sum"><td class="lbl">直接工事費 C</td><td id="o-C">—</td></tr>
       <tr><td class="lbl">法定福利費 <span id="o-fr"></span></td><td id="o-F">—</td></tr>
       <tr><td class="lbl">諸経費 <span id="o-gr"></span></td><td id="o-G">—</td></tr>
       <tr class="sum"><td class="lbl">小計</td><td id="o-sub">—</td></tr>
       <tr id="r-hol"><td class="lbl">休日割増 <span class="hint" id="o-holr"></span></td><td id="o-hol">—</td></tr>
-      <tr id="r-adj"><td class="lbl">端数調整</td><td id="o-adj">—</td></tr>
+      <tr id="r-adj"><td class="lbl">調整金額 <span class="hint">端数の値引き</span></td><td id="o-adj">—</td></tr>
     </table>
 
     <div class="total">
@@ -333,8 +333,8 @@
       <input type="number" id="min" value="" step="1000"><span class="unit">円</span></div>
     <div class="row"><label>端数処理</label>
       <select id="round">
-        <option value="100" selected>100円止め（切捨）</option>
-        <option value="1000">1,000円止め（切捨）</option>
+        <option value="1000" selected>1,000円未満を値引き（調整金額）</option>
+        <option value="100">100円未満を値引き</option>
         <option value="1">円止め</option>
       </select>
     </div>
@@ -407,9 +407,13 @@ function calc(){
   $('hol-hint').textContent = `工事費 +${(hr*100).toFixed(0)}%`;
 
   // ③ 積み上げ
-  let   cut  = P * L;
   const hand = Math.round(hu * nH);            // 手切り：単価(円/m) × 延長(m)
-  let   C    = cut + hand + trip;
+  // 手切りは外に出さず、m単価に盛り込む（10円単位に切上げ）。延長0のときだけ盛り込めないので別に足す
+  const PinRaw = (L > 0) ? (P * L + hand) / L : P;
+  const Pin    = (L > 0 && hand) ? Math.ceil(PinRaw / 10 - 1e-9) * 10 : P;
+  const handX  = (L > 0) ? 0 : hand;
+  let   cut  = Pin * L;
+  let   C    = cut + handX + trip;
 
   const FMIN = +$('fmin').value || 0;
   // 直接工事費C → 法定福利費・諸経費・合計
@@ -440,14 +444,14 @@ function calc(){
   const floored  = Tt <= MIN && Traw < MIN;
   const adjusted = Tt > Traw;
 
-  let rate = P;
+  let rate = Pin;
   C = Craw;
   if (adjusted) {
     const Cadj = Math.ceil(Cof(Tt));               // 切上げ：小計が最低金額を割らないように
     if (L > 0) {
-      rate = Math.ceil((Cadj - hand - trip) / L / 10) * 10;   // 補正単価は10円単位・切上げ
+      rate = Math.ceil((Cadj - handX - trip) / L / 10) * 10;   // 補正単価は10円単位・切上げ
       cut  = rate * L;
-      C    = cut + hand + trip;
+      C    = cut + handX + trip;
     } else {
       C = Cadj;                                     // 延長0：切断費に配分できない
     }
@@ -458,7 +462,7 @@ function calc(){
   if (adjusted) {
     let guard = 0;
     while (total(C) < MIN && guard++ < 1000) {
-      if (L > 0) { rate += 10; cut = rate * L; C = cut + hand + trip; }
+      if (L > 0) { rate += 10; cut = rate * L; C = cut + handX + trip; }
       else       { C += 1; }
     }
   }
@@ -489,12 +493,12 @@ function calc(){
   $('o-rate').textContent = yen(rate) + ' 円/m';
   $('r-rate').style.display = (adjusted && L > 0) ? '' : 'none';
   $('o-cut').textContent  = yen(cut) + ' 円';
-  $('o-hand').textContent = hand ? yen(hand) + ' 円' : '—';
-  const ih = (L > 0 && hand) ? (cut + hand) / L : 0;   // 手切り込み単価
-  const ihTxt = ih ? (Math.round(ih * 10) / 10).toLocaleString('ja-JP', {maximumFractionDigits: 1}) : '';
-  $('o-ih').textContent = ih ? ihTxt + ' 円/m' : '—';
+  const ih = (L > 0 && hand) ? Pin : 0;   // 手切りを盛り込んだm単価
+  $('o-ih').textContent = ih ? yen(Pin) + ' 円/m' : '—';
   $('r-ih').style.display = ih ? '' : 'none';
-  $('o-handd').textContent = hand ? `${yen(hu)}円/m×${nH}m` : '';
+  $('r-hand').style.display = hand ? '' : 'none';
+  $('o-hand').textContent = hand ? (L > 0 ? '（' + yen(hand) + ' 円）' : yen(hand) + ' 円') : '—';
+  $('o-handd').textContent = hand ? `${yen(hu)}円/m×${nH}m` + (L > 0 ? '・単価に含む' : '') : '';
   $('o-trip').textContent = trip ? yen(trip) + ' 円' : '—';
   $('o-C').textContent    = yen(C) + ' 円';
   $('o-F').textContent    = yen(F) + ' 円';
@@ -527,15 +531,15 @@ function calc(){
 
   $('formula').textContent =
     `P = 単価表 w${wCol}・深さ${dLabel(dRow)}（入力 幅${W}mm・深さ${D}mm）= ${yen(P0)} 円/m\n` +
+    (ih ? `m単価（手切り込み）= (${yen(P0)} × ${L}m + 手切り ${yen(hand)}) ÷ ${L}m = ${(Math.round(PinRaw*10)/10).toLocaleString('ja-JP')} → ${yen(Pin)} 円/m（10円単位に切上げ）\n` : '') +
     (adjusted ? `本来の総額 ${yen(Traw)} 円 → 補正後 ${yen(Math.round(Tt))} 円（最低 ${yen(MIN)} 円・移行幅 ${yen(h)} 円）` + (L>0?`　→ 単価 ${yen(rate)} 円/m`:'') + `\n` : '') +
     (L>0 ? `C = ${yen(rate)} × ${L}m` : `C = 最低金額から逆算`) +
-      (hand?` + 手切り ${yen(hand)}（${yen(hu)}×${nH}m）`:'') + (trip?` + ${yen(trip)}`:'') +
+      (handX?` + 手切り ${yen(handX)}（${yen(hu)}×${nH}m）`:'') + (trip?` + ${yen(trip)}`:'') +
       ` = ${yen(C)} 円\n` +
-    (ih ? `手切り込み単価 = (${yen(cut)} + ${yen(hand)}) ÷ ${L}m = ${ihTxt} 円/m\n` : '') +
     (Fmin_applied ? `法定福利費 = ${yen(Fcalc)} 円（${(fr*100).toFixed(1)}%）< 最低額 ${yen(FMIN)} 円 → ${yen(FMIN)} 円で計上\n` : '') +
     `小計 = ${yen(C)} + ${yen(F)} + ${yen(G)} = ${yen(sub)} 円` +
       (hol ? `\n休日割増 = ${yen(sub)} × ${(hr*100).toFixed(0)}% = ${yen(H)} 円　計 ${yen(tot)} 円` : '') +
-      (adj ? `　端数調整 ${yen(adj)} 円` : '') + `\n` +
+      (adj ? `　調整金額 ${yen(adj)} 円` : '') + `\n` +
     `請負金額 = ${yen(T)} 円（税抜）`;
 }
 
@@ -547,7 +551,7 @@ function calc(){
 //   自社情報     … このPCの集計表の雛形（納品書・請求書.xlsx の「自社情報」シート）
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
   authDomain: "tokuwa-apps.firebaseapp.com",
@@ -558,7 +562,7 @@ const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
 };
 const NOS_TYPE   = 'cutter';                        // 発行記録の nos に入れるときの種類名
 const LS_SET     = 'TOKUWA_CUTTER_SETTINGS_V1';     // 単価・諸率のこのPC内の控え（オフライン用）
-const SET_FIELDS = ['hu', 'fr', 'fmin', 'gr', 'min', 'round', 'smooth', 'hr'];
+const SET_FIELDS = ['hu', 'fr', 'fmin', 'gr', 'min', 'smooth', 'hr'];   // 端数処理（1,000円未満を値引き）は会社の決まりなので共有に置かず、ここの初期値を使う
 const VALID_MONTHS = 2;                             // 見積書の有効期限：発行日から2か月
 
 let db = null, auth = null, USER = null, CLIENTS = [], JISHA = null;
@@ -803,8 +807,7 @@ async function loadJisha(){
 function lineRows(r){
   const rows = [];
   if (r.L > 0) rows.push({ name: '誘発目地カッター', spec: `幅${r.W}mm×深さ${r.D}mm`, qty: r.L, unit: 'm', price: r.rate });
-  else         rows.push({ name: '誘発目地カッター', spec: `幅${r.W}mm×深さ${r.D}mm`, qty: 1, unit: '式', price: r.C - r.hand - r.trip });
-  if (r.hand) rows.push({ name: '端部手切り', spec: '', qty: r.nH, unit: 'm', price: r.hu });
+  else         rows.push({ name: '誘発目地カッター', spec: `幅${r.W}mm×深さ${r.D}mm`, qty: 1, unit: '式', price: r.C - r.trip });
   if (r.trip) rows.push({ name: '出張費', spec: '', qty: 1, unit: '式', price: r.trip });
   if (r.H)    rows.push({ name: `休日割増（${Math.round(r.hr * 100)}%）`, spec: '', qty: 1, unit: '式', price: r.H });
   return rows;
