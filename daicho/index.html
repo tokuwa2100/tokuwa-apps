@@ -269,7 +269,9 @@ async function supersede(id){
 }
 async function del(id){
   const x = items[id]; if(!x) return;
-  if(!confirm(`${KIND[x.kind] || x.kind}　${x.client || ""}　${x.site || x.title || ""}　№${x.no || ""}\nこの記録と中身を消します。元に戻せません。よろしいですか？`)) return;
+  const what = `${KIND[x.kind] || x.kind}　№${x.no || ""}\n${x.client || ""} ／ ${x.site || x.title || ""}`;
+  if(!confirm(`${what}\n\nこの記録と中身を消します。よろしいですか？`)) return;
+  if(!confirm(`【最後の確認】\n${what}\n\n消すと元に戻せません。本当に消しますか？\n\n［OK］消す　［キャンセル］やめる`)) return;
   try{ await db.collection("denpyoFile").doc(id).delete().catch(() => {}); await db.collection("denpyo").doc(id).delete(); }
   catch(e){ alert("消せませんでした：" + e.message); }
 }

@@ -1035,7 +1035,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.41.0";
+const APP_VERSION   = "1.41.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9547,7 +9547,9 @@ async function dpReplace(id, ev){
 function dpDelete(id){
   const it = dpItems[id];
   if(!it) return;
-  if(!confirm(`${DP_KIND[it.kind] || "帳票"}「${it.client} ／ ${it.site || "全現場"}」の保管を消します。よろしいですか？\n（番号の記録は残るので、出し直しても同じ番号です）`)) return;
+  const what = `${DP_KIND[it.kind] || "帳票"}${it.no ? "　№" + it.no : ""}\n${it.client || ""} ／ ${it.site || it.title || "全現場"}`;
+  if(!confirm(`${what}\n\nこの帳票の保管を消します。よろしいですか？\n（番号の記録は残るので、出し直しても同じ番号です）`)) return;
+  if(!confirm(`【最後の確認】\n${what}\n\n消すと元に戻せません。本当に消しますか？\n\n［OK］消す　［キャンセル］やめる`)) return;
   delete dpItems[id]; dpRender();
   if(nbBackend && nbBackend.delDenpyo) Promise.resolve(nbBackend.delDenpyo(id)).catch(e => console.error(e));
 }
