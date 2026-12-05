@@ -143,6 +143,7 @@
   }
   .docform .full{grid-column:1/-1}
   .docform .full input[type=text]{width:100%}
+  .docform textarea{flex:1;font-family:var(--sans);font-size:13px;line-height:1.6;padding:6px 8px;border:1px solid var(--line);border-radius:0;background:#fff;color:var(--ink);resize:vertical}
   .docform .full label{flex:0 0 120px}
   .docform h3{grid-column:1/-1;font-size:11px;letter-spacing:.1em;color:var(--ink30);margin:12px 0 8px;padding-top:10px;border-top:1px solid var(--line)}
   .docform h3:first-child{border-top:none;padding-top:0;margin-top:0}
@@ -284,6 +285,8 @@
     <h3>現場</h3>
     <div class="row full"><label>現場名（工事名）</label><input type="text" id="d-site" oninput="docChanged()"></div>
     <div class="row full"><label>工事場所 <span class="hint">見積書に記載</span></label><input type="text" id="d-place"></div>
+    <div class="row full" style="align-items:flex-start"><label>備考 <span class="hint">見積書に記載。自由に書き直し・追記できます</span></label><textarea id="d-biko" rows="6">①本見積は、平日昼間の作業を前提として算出しております。
+②発生材（コアガラ・泥水）の運搬・処分費は含まれておりません。</textarea></div>
     <div class="row"><label>施工日（開始）</label><input type="date" id="d-from" onchange="docChanged()"></div>
     <div class="row"><label>施工日（終了）</label><input type="date" id="d-to-date" onchange="docChanged()"></div>
     <div class="row full"><label>締め期間 <span class="hint">取引先の締日で区切る</span></label><div id="d-range" class="toview">—</div></div>
@@ -920,14 +923,16 @@ const DECOR_CSS = `
 .mt-seal { position: absolute; right: 0; top: -2mm; width: 22mm; opacity: .9; }
 .dp-stamp span.mt-tanto { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 6.5pt; line-height: 1.1; }
 .dp-stamp span.mt-tanto img { width: 10mm; height: 10mm; object-fit: contain; }
-.mt-foot { display: flex; justify-content: flex-end; align-items: flex-end; gap: 5mm; margin-top: 3mm; }
+.mt-foot { display: flex; justify-content: flex-end; align-items: stretch; gap: 4mm; margin-top: 3mm; }
+.mt-biko { flex: 1; border: 1px solid #000; padding: 1.5mm 2.5mm; min-height: 34mm; box-sizing: border-box; font-size: 8.5pt; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mt-biko b { font-size: 9pt; }
+.mt-side { display: flex; align-items: flex-end; gap: 3mm; }
 .mt-jigyo { font-size: 7.5pt; line-height: 1.45; }
 .mt-jigyo b { font-size: 8pt; }
 .mt-qr { width: 21mm; height: 21mm; image-rendering: pixelated; }
 `;
 function decorateMitsumori(root){
-  const a = ASSETS;
-  if (!a) return;
+  const a = ASSETS || {};
   const from = root.querySelector('.dp-from');
   if (from) {
     from.classList.add('mt-from');
@@ -938,17 +943,21 @@ function decorateMitsumori(root){
     if (a.tanto && boxes.length) { const box = boxes[boxes.length - 1]; box.classList.add('mt-tanto'); box.innerHTML = `担当<img src="${a.tanto}">`; }
   }
   const sheets = root.querySelectorAll('.dp-sheet'), last = sheets[sheets.length - 1];
-  if (last && ((a.jigyo && a.jigyo.length) || a.qr)) {
-    // 1枚に収めるため、下の空いた枠行を少し減らす
-    if (sheets.length === 1) {
-      const trs = [...last.querySelectorAll('.dp-tbl tr')];
-      let cut = 3;
-      for (let i = trs.length - 1; i > 0 && cut > 0; i--) { if (trs[i].textContent.trim() === '') { trs[i].remove(); cut--; } else break; }
-    }
-    const f = document.createElement('div'); f.className = 'mt-foot';
-    f.innerHTML = ((a.jigyo && a.jigyo.length) ? `<div class="mt-jigyo"><b>【事業内容】</b><br>${a.jigyo.map(esc).join('<br>')}</div>` : '') + (a.qr ? `<img class="mt-qr" src="${a.qr}">` : '');
-    last.appendChild(f);
+  if (!last) return;
+  // 備考欄を広く取るため、下の空いた枠行を減らす（備考の行数が多いほど多く減らす）
+  const biko = $('d-biko').value.replace(/\s+$/, '');
+  const lines = biko ? biko.split('\n').length : 0;
+  if (sheets.length === 1) {
+    const trs = [...last.querySelectorAll('.dp-tbl tr')];
+    let cut = 6 + Math.max(0, lines - 6);
+    for (let i = trs.length - 1; i > 0 && cut > 0; i--) { if (trs[i].textContent.trim() === '') { trs[i].remove(); cut--; } else break; }
   }
+  const f = document.createElement('div'); f.className = 'mt-foot';
+  f.innerHTML = `<div class="mt-biko"><b>備考</b>\n${esc(biko)}</div>` +
+    (((a.jigyo && a.jigyo.length) || a.qr) ? `<div class="mt-side">` +
+      ((a.jigyo && a.jigyo.length) ? `<div class="mt-jigyo"><b>【事業内容】</b><br>${a.jigyo.map(esc).join('<br>')}</div>` : '') +
+      (a.qr ? `<img class="mt-qr" src="${a.qr}">` : '') + `</div>` : '');
+  last.appendChild(f);
 }
 
 /* ---------- 帳票の中身（金額は積算のまま。部品の自動計算は使わない） ---------- */
