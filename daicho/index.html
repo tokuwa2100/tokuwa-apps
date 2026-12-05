@@ -164,7 +164,7 @@ tr.old td { color:#9ca3af; }
 const CFG = { apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0", authDomain: "tokuwa-apps.firebaseapp.com", projectId: "tokuwa-apps", storageBucket: "tokuwa-apps.firebasestorage.app", messagingSenderId: "839555718133", appId: "1:839555718133:web:678fb31e9b6a036fc59ebc" };
 const KIND = { mitsumori: "見積書", nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書" };
 const TYPE = { core: "コア", joyou: "常用", anchor: "アンカー" };
-const APP  = { shukei: "集計表", meji: "誘発目地", cutter: "カッター" };
+const APP  = { shukei: "集計表", cutter: "目地カッター", meji: "目地カッター" };
 const app = firebase.initializeApp(CFG);
 const db = firebase.firestore(app), auth = firebase.auth(app);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
