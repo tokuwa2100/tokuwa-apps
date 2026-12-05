@@ -451,6 +451,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-toedit { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
 .dc-toedit input.dc-cname { width: 70mm; text-decoration: none; }
 .dc-toedit input.dc-pname { width: 70mm; }
+.dc-toedit input.dc-keisho { width: 24mm; }
 .dc-toedit input.dc-zip { width: 22mm; } .dc-toedit input.dc-addr { width: 80mm; } .dc-toedit input.dc-tel { width: 28mm; } .dc-toedit input.dc-code-in { width: 30mm; font-size: 9pt; }
 .dc-toedit.dc-code { font-size: 9pt; }
 .dc-from { margin-left: auto; width: auto; max-width: 90mm; font-size: 9pt; line-height: 1.5; text-align: left; }
@@ -996,6 +997,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <div id="dc-new" style="background:#fff;border-radius:12px;padding:16px;max-width:460px;width:100%;"></div>
 </div>
 <!-- 画面で仕上げて印刷する帳票 -->
+<datalist id="dc-keisho-list"><option value="御中"><option value="様"><option value="殿"><option value="各位"><option value="御担当者様"></datalist>
 <div id="dc-overlay" class="hidden">
   <div id="dc-box">
     <div id="dc-bar">
@@ -1027,7 +1029,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.40.0";
+const APP_VERSION   = "1.40.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9745,7 +9747,7 @@ async function dcNewMitsumori(){
     <label style="font-size:12px;display:block;margin-bottom:6px;">お客様名<br><input list="dc-new-list" id="dc-new-client" class="tk-in" placeholder="名前の一部を打つと候補が出ます／新しい名前はそのまま入力" style="width:100%;" oninput="dcNewMitsumoriHint()"></label>
     <datalist id="dc-new-list">${list.map(x => `<option value="${esc(x.c["得意先名"])}">`).join("")}</datalist>
     <div id="dc-new-hint" style="font-size:12px;color:var(--text2);margin-bottom:6px;"></div>
-    <label style="font-size:12px;display:block;margin-bottom:8px;">敬称（マスタに無い相手のとき）<br><select id="dc-new-keisho"><option value="御中">御中（会社）</option><option value="様">様（個人）</option></select></label>
+    <label style="font-size:12px;display:block;margin-bottom:8px;">敬称（マスタに無い相手のとき）<br><input id="dc-new-keisho" class="tk-in" list="dc-keisho-list" value="御中" style="width:140px;"> <span style="color:var(--text2);">御中（会社）・様（個人）・殿 など。自由に書けます</span></label>
     <div style="display:flex;gap:8px;"><button class="btn btn-primary" onclick="dcNewMitsumoriGo()">開く</button><button class="btn btn-outline" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button></div>`;
   document.getElementById("dc-new-wrap").classList.remove("hidden");
   setTimeout(() => { const e = document.getElementById("dc-new-client"); if(e) e.focus(); }, 50);
@@ -9764,7 +9766,7 @@ async function dcNewMitsumoriGo(){
   const name = (document.getElementById("dc-new-client").value || "").trim();
   if(!name){ alert("お客様名を入れてください。"); return; }
   let c = dcNewClientOf(name);
-  if(!c) c = { "得意先名": name, "敬称": document.getElementById("dc-new-keisho").value || "御中", _temp: true };   // マスタに無い相手（見積書だけに使う）
+  if(!c) c = { "得意先名": name, "敬称": (document.getElementById("dc-new-keisho").value || "").trim() || "御中", _temp: true };   // マスタに無い相手（見積書だけに使う）
   const jisha = await dcJisha();
   const today = nbToday(), month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const range = getPeriodRange(month, nbCutoffOf(c));
@@ -9845,7 +9847,7 @@ function dcSheetHtml(d, edit){
         ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div><div class="dc-toedit">Tel : ${toIn("tel", "dc-tel", "TEL")}　Fax : ${toIn("fax", "dc-tel", "FAX")}</div>`
           : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}`}
         ${edit
-          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)">　${esc(keisho)}</div>
+          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
              <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
           : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
         ${edit ? `<div class="dc-toedit dc-code">お客様コードNo. ${toIn("code", "dc-code-in", "")}</div>` : (to.code ? `<div class="dc-code">お客様コードNo. ${esc(to.code)}</div>` : "")}
