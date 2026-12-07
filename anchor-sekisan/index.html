@@ -339,7 +339,10 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   <div class="row" style="margin-top:10px"><label>帳票に載せる単価 <span class="hint">積算単価と実行価格の切り替え。明細の金額もこの単価で出します</span></label>
     <select id="i-basis"><option value="exec">実行価格</option><option value="sekisan">積算単価</option></select></div>
   <table class="bk" style="margin-top:6px">
-    <tr class="sum"><td class="lbl">小計</td><td class="v" id="o-sub">—</td></tr>
+    <tr class="sum"><td class="lbl">直接工事費 <span class="hint">明細の合計</span></td><td class="v" id="o-sub">—</td></tr>
+    <tr><td class="lbl">法定福利費 <span class="hint" id="o-frl"></span></td><td class="v" id="o-F">—</td></tr>
+    <tr><td class="lbl">諸経費 <span class="hint" id="o-grl"></span></td><td class="v" id="o-G">—</td></tr>
+    <tr id="r-gap"><td class="lbl">最低請負金額との差額</td><td class="v" id="o-gap">—</td></tr>
     <tr id="r-adj"><td class="lbl">調整金額 <span class="hint">1,000円未満を値引き</span></td><td class="v" id="o-adj">—</td></tr>
   </table>
   <div class="total"><span class="k">御見積金額（税抜）</span><span class="v" id="o-T">—<small>円</small></span></div>
@@ -442,7 +445,7 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
 
     <h3>労務・諸経費</h3>
     <div class="row"><label>一日の単価</label><input type="text" class="n" id="s-fee"><span class="unit">円</span></div>
-    <div class="row"><label>諸経費 <span class="hint">単価に含めます（帳票では足しません）</span></label><input type="text" class="n" id="s-oh"><span class="unit">%</span></div>
+    <div class="row"><label>材料の諸経費 <span class="hint">鉄筋・ボルトの単価に含める分。帳票の諸経費と二重になるので通常0</span></label><input type="text" class="n" id="s-oh"><span class="unit">%</span></div>
     <div class="row"><label>メッキ加工費 <span class="hint">全材質共通の基準</span></label><input type="text" class="n" id="s-uni"><span class="unit">円/kg</span></div>
     <div class="row"><label>ドブ 割増 <span class="hint">カタログ比 1.30〜1.44</span></label><input type="text" class="n" id="s-dobu"><span class="unit">%</span></div>
     <div class="row"><label>ステンレス 割増 <span class="hint">カタログ比 2.10〜2.71</span></label><input type="text" class="n" id="s-sus"><span class="unit">%</span></div>
@@ -462,7 +465,10 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
         <option value="100">100円未満を値引き</option>
         <option value="1">円止め</option>
       </select></div>
-    <div class="row"><label>最低請負金額 <span class="hint">0 で使わない</span></label><input type="text" class="n" id="s-min"><span class="unit">円</span></div>
+    <div class="row"><label>法定福利費率 <span class="hint">直接工事費に対して</span></label><input type="text" class="n" id="s-fr"><span class="unit">%</span></div>
+    <div class="row"><label>法定福利費の最低額 <span class="hint">下回ったらこの額で計上</span></label><input type="text" class="n" id="s-fmin"><span class="unit">円</span></div>
+    <div class="row"><label>諸経費率 <span class="hint">直接工事費に対して</span></label><input type="text" class="n" id="s-gr"><span class="unit">%</span></div>
+    <div class="row"><label>最低請負金額 <span class="hint">法定福利費・諸経費込み。0 で使わない</span></label><input type="text" class="n" id="s-min"><span class="unit">円</span></div>
 
     <h3>異形鉄筋<em>単価 円/kg・ナット1個</em></h3>
     <div class="scroll"><table class="ptbl" id="t-rebar"></table></div>
@@ -982,14 +988,25 @@ function itemRows(short){
 }
 function totals(){
   const rows = itemRows();
-  const sub = rows.reduce((a, r) => a + r.amt, 0);
+  const C = rows.reduce((a, r) => a + r.amt, 0);                 // 直接工事費＝明細の合計
   const R = rt('round') || 1, MIN = rt('min') || 0;
+  const fr = rt('fr') / 100, gr = rt('gr') / 100, FMIN = rt('fmin') || 0;
+  const Fcalc = Math.round(C * fr);
+  const F = C > 0 ? Math.max(Fcalc, FMIN) : 0;                     // 法定福利費（目地カッターと同じ：率で出して最低額を下回ればその額）
+  const G = C > 0 ? Math.round(C * gr) : 0;                        // 諸経費
+  const sub = C + F + G;
   let gap = 0;
-  if (MIN > 0 && sub > 0 && sub < MIN) gap = MIN - sub;
+  if (MIN > 0 && C > 0 && sub < MIN) gap = MIN - sub;              // 最低請負金額は法定福利費・諸経費込みで見る
   const base = sub + gap;
   const T = base > 0 ? Math.floor(base / R) * R : 0;
   const adj = T - base;
-  $('o-sub').textContent = sub ? yen(sub) + ' 円' : '—';
+  $('o-sub').textContent = C ? yen(C) + ' 円' : '—';
+  $('o-F').textContent = yen(F) + ' 円';
+  $('o-frl').textContent = (C > 0 && Fcalc < FMIN) ? '（最低額）' : '（' + rt('fr') + '%）';
+  $('o-G').textContent = yen(G) + ' 円';
+  $('o-grl').textContent = '（' + rt('gr') + '%）';
+  $('o-gap').textContent = yen(gap) + ' 円';
+  $('r-gap').hidden = gap === 0;
   $('o-adj').textContent = yen(adj) + ' 円';
   $('r-adj').hidden = adj === 0;
   $('o-T').innerHTML = yen(T) + '<small>円</small>';
@@ -998,7 +1015,7 @@ function totals(){
   if (rows.some(r => r.editable && !(r.qty > 0))) w.push('本数が0の行があります');
   $('n-items').innerHTML = w.join('<br>');
   $('n-items').classList.toggle('on', w.length > 0);
-  LAST = { rows, sub, gap, adj, T, MIN };
+  LAST = { rows, C, F, G, Fmin: C > 0 && Fcalc < FMIN, sub: C, sub2: sub, gap, adj, T, MIN };
   return LAST;
 }
 let LAST = null;
@@ -1042,8 +1059,8 @@ function showFormula(s, u){
   u.rows.forEach(r => L.push(r.label + ' = ' + yen(r.sek) + ' 円　→ 実行価格 ' + yen(r.exec) + ' 円（×' + rt('exec') + '%）'));
   L.push('1本あたり単価 = ' + yen(u.sek) + ' 円（積算）／' + yen(u.exec) + ' 円（実行）');
   L.push('手間請け = （穿孔工 ＋ 定着工）× ' + rt('laborOnly') + '% = ' + yen(u.temaSek) + ' 円（積算）／' + yen(u.temaExec) + ' 円（実行）');
-  L.push('※ 諸経費 ' + rt('oh') + '% は材料・加工の単価に含みます（帳票では別に足しません）');
-  if (LAST) L.push('小計 = ' + yen(LAST.sub) + ' 円' + (LAST.gap ? '　最低請負との差額 ' + yen(LAST.gap) + ' 円' : '') + (LAST.adj ? '　調整金額 ' + yen(LAST.adj) + ' 円（' + yen(rt('round')) + '円未満を値引き）' : '') + '　合計 = ' + yen(LAST.T) + ' 円（税抜）');
+  L.push('材料の諸経費 = ' + rt('oh') + '%（鉄筋・ボルトの単価に含める分）');
+  if (LAST) L.push('直接工事費 = ' + yen(LAST.C) + ' 円　法定福利費 = ' + yen(LAST.F) + ' 円' + (LAST.Fmin ? '（最低額）' : '（' + rt('fr') + '%）') + '　諸経費 = ' + yen(LAST.G) + ' 円（' + rt('gr') + '%）　小計 = ' + yen(LAST.sub2) + ' 円' + (LAST.gap ? '　最低請負との差額 ' + yen(LAST.gap) + ' 円' : '') + (LAST.adj ? '　調整金額 ' + yen(LAST.adj) + ' 円（' + yen(rt('round')) + '円未満を値引き）' : '') + '　合計 = ' + yen(LAST.T) + ' 円（税抜）');
   $('formula').textContent = L.join('\n');
 }
 
@@ -1052,10 +1069,10 @@ const FIELDS = [];
 function field(id, label, get, set, kind){ FIELDS.push({ id, label, get, set, kind }); }
 const RATE_LABEL = { matRate: '材料 掛け率(%)', labRate: '労務 掛け率(%)', exec: '実行価格 掛け率(%)', laborOnly: '手間請け 割増(%)',
   lap: '異形鉄筋の突出し(呼び径×)', down: '下向き 係数', side: '横向き 係数', up: '上向き 係数',
-  fee: '一日の単価(円)', oh: '諸経費(%)', uni: 'メッキ加工費(円/kg)', dobu: 'ドブ 割増(%)', sus: 'ステンレス 割増(%)',
+  fee: '一日の単価(円)', oh: '材料の諸経費(%)', uni: 'メッキ加工費(円/kg)', dobu: 'ドブ 割増(%)', sus: 'ステンレス 割増(%)',
   metDig: '金属系 施工費の基準(円)', metLoss: '金属系 損料の基準(円)',
   eaFee: 'EA-500 1本(円)', eaVol: 'EA-500 使用容量(cm³)', elFee: 'EL360 1本(円)', elVol: 'EL360 使用容量(cm³)',
-  round: '端数処理', min: '最低請負金額(円)' };
+  round: '端数処理', min: '最低請負金額(円)', fr: '法定福利費率(%)', fmin: '法定福利費の最低額(円)', gr: '諸経費率(%)' };
 function buildSettingsUI(){
   Object.keys(RATE_LABEL).forEach(k => field('s-' + k, RATE_LABEL[k],
     () => P && P.rates ? P.rates[k] : null,
@@ -1158,7 +1175,7 @@ function fillSettings(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
-const APP_VERSION = '0.9.2';
+const APP_VERSION = '0.9.3';
 const APP_KEY = 'anchorsk';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
@@ -1217,7 +1234,7 @@ function emptyPrices(){
   Object.keys(REBAR_SPEC).forEach(k => o.rebar[k] = { kg: null, nut: null });
   Object.keys(BOLT_AP).forEach(k => { o.bolt.ap[k] = { kg: null, nut: null }; o.bolt.ea[k] = { kg: null, nut: null }; });
   Object.keys(RATE_LABEL).forEach(k => o.rates[k] = null);
-  o.rates.round = 1000;
+  o.rates.round = 1000; o.rates.fr = 5; o.rates.fmin = 2080; o.rates.gr = 10; o.rates.oh = 0;
   return o;
 }
 function priceDiff(a, b){
@@ -1522,7 +1539,8 @@ function docRows(short){
 }
 function docSums(){
   const L = LAST || totals();
-  const s = [];
+  const s = [{ key: 'keihi', name: '諸経費', amt: L.G, fixed: true },
+             { key: 'fukuri', name: '法定福利費', amt: L.F, fixed: true }];
   if (L.gap) s.push({ key: 'han', name: '最低請負金額との差額', amt: L.gap, fixed: true });
   if (L.adj) s.push({ key: 'adj', name: '調整金額', amt: L.adj, fixed: true });
   return s;
