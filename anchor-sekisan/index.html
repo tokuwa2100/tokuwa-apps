@@ -1,0 +1,1739 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アンカー積算ツール</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#1f6f8b">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="アンカー積算">
+<!-- 集計表と同じ Firebase（tokuwa-apps）。版も集計表に合わせる -->
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore-compat.js"></script>
+<script src="../shukei/jszip.min.js"></script>
+<!-- 帳票の共通部品。古い控えがブラウザに残らないよう、1時間ごとに取り直す（コピーして持たない） -->
+<script>
+document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Date.now() / 3600000) + '"><\/script>');
+</script>
+<style id="dp-css"></style>
+<style>
+  /* 見た目は日報アプリ（コア・探査日報）・目地カッターツールに合わせる */
+  :root{
+    --orange:#ff7a00; --orange-dk:#a64a00; --orange-lt:#fff3e9;
+    --green:#1aa65b;  --green-dk:#137a41;  --green-lt:#e9fff2;
+    --bg:#f4f6f8; --card:#fff; --text:#222; --muted:#667085; --line:#e6e7eb; --field:#cfd3da;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 14px rgba(16,24,40,.06);
+    --radius:14px;
+    --ink:var(--text); --ink60:var(--muted); --amber:var(--orange); --paper:#fff;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+
+  .header{background:#fff;padding:14px 16px 0;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .header-top{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto;padding-bottom:10px}
+  .logo{width:46px;height:46px;object-fit:contain;display:block;flex:0 0 auto}
+  .title{font-size:24px;font-weight:900;letter-spacing:.02em;line-height:1.25;min-width:0}
+  .ver{margin-left:auto;text-align:right;font-size:11px;line-height:1.4;color:#777;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ver b{display:block;font-size:13px;color:#333;font-weight:800}
+  .line-orange{height:8px;background:var(--orange);margin:0 -16px}
+  .line-green{height:8px;background:var(--green);margin:0 -16px}
+
+  .main{max-width:980px;margin:0 auto;padding:14px 14px 48px}
+
+  .cloud{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;
+    background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);font-size:13px;font-weight:700;color:var(--muted)}
+  .cloud .dot{width:10px;height:10px;border-radius:50%;background:#98a2b3;flex:0 0 auto}
+  .cloud.ok .dot{background:var(--green);box-shadow:0 0 0 3px var(--green-lt)}
+  .cloud.ng .dot{background:#e11900;box-shadow:0 0 0 3px #fff0ee}
+  .cloud.ok #cl-msg{color:var(--green-dk)} .cloud.ng #cl-msg{color:#b00020}
+  #cl-msg{flex:1 1 200px;min-width:0}
+  .cl-login{display:flex;gap:8px;flex-wrap:wrap;flex:1 1 100%}
+  .cl-login input{flex:1 1 180px}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start;margin-bottom:14px}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);min-width:0}
+  .card h2,summary{font-size:16px;font-weight:800;line-height:1.4;border-left:5px solid var(--orange);padding-left:8px;margin-bottom:12px}
+  .main > .card{margin-bottom:14px}
+
+  .row{display:flex;align-items:center;gap:10px;padding:7px 0;min-width:0}
+  .row label{flex:1 1 0;min-width:0;font-size:14px;font-weight:700;color:#333;line-height:1.4}
+  .hint{font-size:12px;font-weight:400;color:var(--muted)}
+  .row .hint{display:block;margin-top:1px}
+  input,select,textarea,button{font-family:inherit}
+  input[type=text],input[type=date],input[type=email],input[type=password],select,textarea{
+    min-width:0;max-width:100%;padding:9px 10px;font-size:16px;line-height:1.3;
+    border:1px solid var(--field);border-radius:10px;background:#fff;color:var(--text);
+  }
+  input.n{width:118px;flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+  select{width:auto;max-width:100%}
+  input[type=date]{-webkit-appearance:none;appearance:none;min-height:42px;text-align:left}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--orange);box-shadow:0 0 0 3px rgba(255,122,0,.18)}
+  .unit{flex:0 0 34px;font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
+  input[type=checkbox]{width:26px;height:26px;accent-color:var(--orange);flex:0 0 auto;cursor:pointer}
+  .row > input[type=checkbox]{margin-right:44px}
+
+  /* 選ぶボタン（工法・ボルトの種類・種別） */
+  .pills{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+  .pills button{flex:1 1 150px;border:1px solid var(--field);background:#fff;color:var(--text);
+    padding:10px 10px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;text-align:left;line-height:1.35}
+  .pills button span{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:2px}
+  .pills button.active{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
+  .pills button.active span{color:var(--orange-dk)}
+  .pills.mini button{flex:1 1 90px;text-align:center;border-radius:999px}
+
+  .band{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;
+    background:var(--orange-lt);border:1px solid #ffd6ad;border-radius:12px}
+  .band .tag{flex:0 0 auto;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;
+    background:var(--orange);color:#fff;font-size:15px;font-weight:900}
+  .band .txt{font-size:13px;line-height:1.4;min-width:0}
+  .band .txt b{display:block;font-size:14px;color:var(--orange-dk)}
+  .band .txt span{font-size:12px;color:var(--muted)}
+
+  /* 内訳 */
+  .bk,.ptbl,.itbl{width:100%;border-collapse:collapse;font-size:14px}
+  .bk td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .bk td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap;padding-left:10px;width:104px}
+  .bk td.lbl{color:#444;font-weight:400;white-space:normal}
+  .bk td.lbl .hint{display:block}
+  .bk tr.sum td{background:#fafbfc;font-weight:900;border-bottom:1px solid var(--field)}
+  .bk tr.sum td.lbl{color:var(--text);font-weight:900}
+  .bk tr.tema td{background:var(--orange-lt);color:var(--orange-dk)}
+  .bk tr.head td{background:#f2f4f7;font-size:11px;font-weight:800;color:var(--muted);text-align:right;padding:5px 8px}
+  .bk tr.head td.lbl{text-align:left}
+  .bk tr.info td{color:var(--muted);font-size:12.5px}
+  .bk td.dim{color:var(--muted);font-weight:400}
+
+  .total{margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--green-dk);color:#fff;
+    display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .total .k{font-size:13px;font-weight:800;letter-spacing:.04em}
+  .total .v{margin-left:auto;font-size:32px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2}
+  .total .v small{font-size:15px;font-weight:700;margin-left:3px}
+  .meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--muted)}
+  .meta b{color:var(--text);font-variant-numeric:tabular-nums}
+
+  .note{display:none;margin-top:10px;padding:10px 12px;border-radius:12px;border:2px solid;font-size:13px;font-weight:700;line-height:1.6}
+  .note.on{display:block}
+  .note.floor{background:var(--green-lt);border-color:var(--green);color:var(--green-dk)}
+  .note.warn{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
+
+  .btn,.btns button,.cloud button,.savebar button,.filebtn{
+    display:inline-block;border:none;border-radius:10px;padding:10px 16px;cursor:pointer;
+    font-size:15px;font-weight:800;line-height:1.3;background:var(--orange);color:#fff;text-align:center;
+  }
+  .btn:active,.btns button:active,.cloud button:active,.savebar button:active{transform:translateY(1px)}
+  .cloud button{padding:8px 14px;font-size:14px}
+  #cl-out,.filebtn{background:#fff;color:var(--text);border:1px solid var(--field)}
+  .savebar button{background:var(--green)}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .btns button{flex:1 1 90px;padding:14px 8px;font-size:17px}
+  .btns button:disabled{opacity:.4;cursor:not-allowed}
+  .btns .hint{flex:1 1 100%}
+  .btns button.green{background:var(--green)}
+  .btns button.plain{background:#fff;color:var(--text);border:1px solid var(--field)}
+
+  /* 明細 */
+  .itbl th,.itbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  .itbl th{font-size:11px;font-weight:800;color:var(--muted);white-space:nowrap}
+  .itbl td.r,.itbl th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .itbl td.nm{font-weight:700;line-height:1.35}
+  .itbl td.nm .hint{display:block;font-weight:400}
+  .itbl input.q{width:72px;text-align:right;padding:7px 8px;font-weight:700}
+  .itbl button.del{border:1px solid var(--field);background:#fff;color:#b00020;border-radius:8px;
+    padding:6px 9px;font-size:13px;font-weight:800;cursor:pointer}
+  .itbl td.amt{font-weight:900}
+  .empty{padding:18px 6px;color:var(--muted);font-size:13px;text-align:center}
+  @media(max-width:560px){
+    .itbl thead{display:none}
+    .itbl tr{display:grid;grid-template-columns:1fr auto auto;gap:4px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+    .itbl td{border:0;padding:0}
+    .itbl td.nm{grid-column:1/-1}
+  }
+
+  /* 帳票の入力 */
+  .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+  .fgrid > *{min-width:0}
+  .full{grid-column:1/-1}
+  .fgrid h3,.panel h3{grid-column:1/-1;font-size:14px;font-weight:800;color:var(--text);
+    margin:14px 0 4px;padding-top:14px;border-top:1px solid var(--line)}
+  .fgrid h3 .hint,.panel h3 em{display:inline;font-style:normal;font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+  .docform .row label{flex:0 0 132px}
+  .docform .row > input,.docform .row > textarea,.docform .row > output,.docform .row > .toview,.docform .row > .cpick{flex:1 1 0;min-width:0;width:auto}
+  .docform textarea{resize:vertical;line-height:1.6}
+  .cpick{display:flex;gap:8px}
+  .cpick input{flex:0 1 150px;min-width:0;width:auto}
+  .cpick select{flex:1 1 0;min-width:0;width:auto}
+  .toview{font-size:14px;color:#444;line-height:1.6}
+  .docform output{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+  @media(max-width:820px){
+    .fgrid{grid-template-columns:1fr}
+    .docform .row{flex-direction:column;align-items:stretch;gap:5px}
+    .docform .row label{flex:none}
+    .docform .row > input,.docform .row > textarea,.docform .row > .cpick{flex:none;width:100%}
+    .docform .row.inline{flex-direction:row;align-items:center}
+    .docform .row.inline label{flex:1 1 0}
+    .docform .row.inline > output{flex:0 0 auto;text-align:right}
+    .cpick{flex-direction:column}
+    .cpick input,.cpick select{flex:none;width:100%}
+  }
+
+  /* 単価設定 */
+  summary{cursor:pointer;margin-bottom:0;list-style-position:inside}
+  details[open] > summary{margin-bottom:4px}
+  summary:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+  .panel{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+  .panel > *{min-width:0}
+  @media(max-width:820px){.panel{grid-template-columns:1fr}}
+  .panel select{flex:0 1 auto;max-width:70%}
+  .ptbl{table-layout:auto}
+  .ptbl th,.ptbl td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+  .ptbl th{font-size:12px;font-weight:800;color:#333;line-height:1.3}
+  .ptbl th.l,.ptbl td.l{text-align:left}
+  .ptbl td input{width:96px;max-width:120px;padding:8px 6px;text-align:right;font-variant-numeric:tabular-nums}
+  .ptbl tr.grp td{background:#f2f4f7;font-weight:800;text-align:left;font-size:12px}
+  .ptbl td.cur input{border-color:var(--orange);background:var(--orange-lt);box-shadow:0 0 0 2px var(--orange)}
+  .scroll{grid-column:1/-1;overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:10px;margin-top:6px}
+  .pnote{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.7}
+  .pnote .key{display:inline-block;padding:0 6px;border-radius:6px;background:var(--orange-lt);box-shadow:0 0 0 2px var(--orange);color:var(--orange-dk);font-weight:800;margin-right:4px}
+  .savebar{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:13px;color:var(--muted)}
+  .savebar > span{flex:1 1 180px;min-width:0}
+  .savebar button:disabled{opacity:.4;cursor:not-allowed}
+  .lockbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;background:#f2f4f7;border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--muted)}
+  .lockbar > span{flex:1 1 200px;min-width:0}
+  .lockbar button,.reopen button{border:1px solid var(--field);background:#fff;color:var(--text);border-radius:10px;padding:8px 14px;font-size:14px;font-weight:800;cursor:pointer}
+  .lockbar.editing{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
+  .panel input:disabled,.panel select:disabled{background:#f2f4f7;color:#344054;-webkit-text-fill-color:#344054;opacity:1;cursor:not-allowed}
+
+  footer{font-family:var(--mono);font-size:12px;color:var(--muted);line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
+
+  @media(max-width:480px){
+    .header{padding:10px 12px 0} .line-orange,.line-green{margin:0 -12px}
+    .logo{width:40px;height:40px} .title{font-size:20px}
+    .main{padding:12px 10px 40px} .card{padding:14px 12px}
+    input.n{width:104px}
+    .total .v{font-size:30px}
+  }
+
+  [hidden]{display:none !important}
+  .daicho{float:right;font-size:13px;font-weight:800;color:var(--green-dk);text-decoration:none;padding:2px 10px;border:1px solid var(--green);border-radius:999px;background:var(--green-lt)}
+  .kinds{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .kinds button{flex:1 1 90px;border:1px solid var(--field);background:#fff;color:var(--text);padding:10px 8px;border-radius:999px;font-size:15px;font-weight:800;cursor:pointer}
+  .kinds button.active{background:var(--orange-lt);border-color:var(--orange);color:var(--orange-dk)}
+  .chk{display:flex;gap:14px;flex-wrap:wrap;flex:1 1 0}
+  .docform .row .chk label{flex:none;display:flex;align-items:center;gap:6px;font-weight:400;cursor:pointer}
+  .chk input[type=checkbox]{width:22px;height:22px;margin-right:0}
+  .reopen{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+  .reopen input{flex:0 1 190px;width:auto;text-align:left;font-weight:400}
+  .pvh{font-size:14px;font-weight:800;margin:14px 0 8px;padding-top:14px;border-top:1px solid var(--line)}
+  .pv{border:1px solid var(--field);border-radius:10px;background:#e9ecef;padding:10px;overflow:auto}
+  #pv-in{background:#fff;padding:10mm 8mm;width:202mm;box-sizing:border-box;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+  #pv-in .dp-sheet + .dp-sheet{margin-top:10mm;padding-top:10mm;border-top:1px dashed #999}
+
+  #doc{display:none}
+  @media print{
+    body.printing{padding:0;background:#fff}
+    body.printing .wrap{display:none}
+    body.printing #doc{display:block}
+  }
+  @media print{
+    body{background:#fff;padding:0}
+    details,.docform,.cloud{display:none}
+    .header{box-shadow:none}
+    .card{box-shadow:none;padding:0 0 16px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="header">
+  <div class="header-top">
+    <img class="logo" src="./logo-96.png" alt="徳和工業">
+    <div class="title">アンカー積算ツール</div>
+    <div class="ver"><b id="ver"></b>あと施工アンカー</div>
+  </div>
+  <div class="line-orange"></div>
+  <div class="line-green"></div>
+</div>
+
+<div class="main">
+
+<div class="cloud" id="cloud">
+  <span class="dot" id="cl-dot"></span><span id="cl-msg">共有につないでいます…</span>
+  <span class="cl-login" id="cl-login" style="display:none">
+    <input type="email" id="cl-email" placeholder="メールアドレス" autocomplete="username">
+    <input type="password" id="cl-pass" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')cloudLogin()">
+    <button type="button" onclick="cloudLogin()">ログイン</button>
+  </span>
+  <button type="button" id="cl-out" style="display:none" onclick="cloudLogout()">ログアウト</button>
+</div>
+
+<div class="card">
+  <h2>アンカーを選ぶ</h2>
+  <div class="pills" id="segMethod">
+    <button type="button" data-v="AP">接着系・カプセル<span>旭化成 ARケミカルセッター AP</span></button>
+    <button type="button" data-v="EA">接着系・注入<span>旭化成 AR ケミカルセッター EA-500</span></button>
+    <button type="button" data-v="EL">接着系・注入<span>日本デコラックス ケミチューブ EL360</span></button>
+    <button type="button" data-v="MET">金属系・本体打込み<span>サンコーテクノ 3種別</span></button>
+  </div>
+  <div class="pills mini" id="segBolt" style="margin-top:10px">
+    <button type="button" data-v="D">異形鉄筋</button>
+    <button type="button" data-v="M">全ネジ（ミリ）</button>
+    <button type="button" data-v="W">全ネジ（インチ）</button>
+  </div>
+  <div class="pills mini" id="segSeries" style="margin-top:10px">
+    <button type="button" data-v="C">オールアンカー C</button>
+    <button type="button" data-v="BA">ボルトアンカー BA</button>
+    <button type="button" data-v="GA">グリップアンカー GA</button>
+  </div>
+  <div class="band">
+    <span class="tag" id="b-tag">AP</span>
+    <span class="txt"><b id="b-name">—</b><span id="b-range">—</span></span>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>施工内容</h2>
+    <div class="row"><label id="lbSize">鉄筋径</label><select id="i-size"></select></div>
+    <div class="row"><label>施工方向 <span class="hint" id="dirHint">横向き・上向きは係数で割増します</span></label>
+      <select id="i-dir"><option value="down">下向き</option><option value="side">横向き</option><option value="up">上向き</option></select></div>
+    <div class="row" id="wrapPlate"><label>材質 <span class="hint">全ネジボルトのメッキ・材質</span></label>
+      <select id="i-plate"><option value="uni">スチール（電気亜鉛メッキ）</option><option value="dobu">スチール（溶融亜鉛メッキ・ドブ）</option><option value="sus">ステンレス（SUS304）</option></select></div>
+    <div id="wrapLen">
+      <div class="row"><label id="lbEmb">穿孔長 <span class="range hint" id="rangeEmb"></span></label><input type="text" class="n" id="i-emb"><span class="unit">mm</span></div>
+      <div class="row"><label id="lbOut">突出し長さ <span class="hint" id="outHint"></span></label><input type="text" class="n" id="i-out"><span class="unit">mm</span></div>
+      <div class="row"><label id="lbTotal">鉄筋全長 <span class="range hint" id="rangeTotal"></span></label><input type="text" class="n" id="i-total"><span class="unit">mm</span></div>
+      <div class="row"><label class="hint" style="font-weight:400">3つのうち直前に入れた2つを使い、残り1つは自動で決まります</label>
+        <button type="button" class="btn" id="btnStd" style="background:#fff;color:var(--text);border:1px solid var(--field);flex:0 0 auto">標準値に戻す</button></div>
+    </div>
+    <div class="row"><label>本数</label><input type="text" class="n" id="i-qty" value="1"><span class="unit">本</span></div>
+    <div class="row"><label for="i-tema">手間請け（材料なし） <span class="hint" id="temaHint">（穿孔工＋定着工）に割増を掛けた額で出します</span></label>
+      <input type="checkbox" id="i-tema"></div>
+    <div class="btns">
+      <button type="button" class="green" id="btnAdd">この条件を明細に入れる</button>
+    </div>
+    <div class="note warn" id="n-warn"></div>
+  </div>
+
+  <div class="card">
+    <h2>1本あたりの単価</h2>
+    <table class="bk" id="unitBody"></table>
+    <div class="meta"><span id="u-note"></span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>明細</h2>
+  <table class="itbl">
+    <thead><tr><th>品名・仕様</th><th class="r">数量</th><th class="r">単価</th><th class="r">金額</th><th></th></tr></thead>
+    <tbody id="itemBody"></tbody>
+  </table>
+  <div class="row" style="margin-top:10px"><label>帳票に載せる単価 <span class="hint">積算単価と実行価格の切り替え。明細の金額もこの単価で出します</span></label>
+    <select id="i-basis"><option value="exec">実行価格</option><option value="sekisan">積算単価</option></select></div>
+  <table class="bk" style="margin-top:6px">
+    <tr class="sum"><td class="lbl">小計</td><td class="v" id="o-sub">—</td></tr>
+    <tr id="r-adj"><td class="lbl">調整金額 <span class="hint">1,000円未満を値引き</span></td><td class="v" id="o-adj">—</td></tr>
+  </table>
+  <div class="total"><span class="k">御見積金額（税抜）</span><span class="v" id="o-T">—<small>円</small></span></div>
+  <div class="note warn" id="n-items"></div>
+</div>
+
+<div class="card">
+  <h2>引張試験</h2>
+  <div class="pills mini" id="segTest">
+    <button type="button" data-v="1">M8〜M16／W5/16〜W5/8／D10〜D16</button>
+    <button type="button" data-v="2">M20〜M24／W3/4〜W1／D19〜D25</button>
+    <button type="button" data-v="3">M30〜M36／W1-1/4〜W1-1/2／D32〜D38</button>
+  </div>
+  <div class="row"><label>試験本数 <span class="hint">基本料に3本まで含みます</span></label><input type="text" class="n" id="t-qty" value="3"><span class="unit">本</span></div>
+  <div class="row"><label>試験報告書</label><select id="t-rep"><option value="1">作成する</option><option value="0">作成しない</option></select></div>
+  <table class="bk" id="testBody"></table>
+  <div class="btns">
+    <button type="button" class="green" id="btnAddTest">引張試験を明細に入れる</button>
+  </div>
+  <p class="hint" style="margin-top:10px">交通費・アンカー材料費・変位測定・夜間休日割増は別途です。電源AC100Vは現場支給。</p>
+</div>
+
+<div class="card docform">
+  <h2>帳票（見積書・納品書・請求書）<a class="daicho" href="https://tokuwa2100.github.io/tokuwa-apps/daicho/" target="_blank" rel="noopener">📚 帳票台帳</a></h2>
+  <div class="kinds">
+    <button type="button" data-k="mitsumori" onclick="setKind('mitsumori')">見積書</button>
+    <button type="button" data-k="nouhin" onclick="setKind('nouhin')">納品書</button>
+    <button type="button" data-k="seikyu" onclick="setKind('seikyu')">請求書</button>
+  </div>
+  <div class="fgrid">
+    <div class="row full"><label>取引先 <span class="hint">集計表の取引先マスタ</span></label>
+      <span class="cpick"><input type="text" id="d-q" placeholder="探す（例：北陸）" oninput="renderClients()"><select id="d-client" onchange="pickClient()"></select></span></div>
+    <div class="row full" data-for="mitsumori"><label>マスタにないお客様 <span class="hint">見積書だけ。入れるとこちらを宛名にします（マスタには登録しません）</span></label><input type="text" id="d-free" placeholder="会社名・お名前" oninput="docChanged()"></div>
+    <div class="row full" data-for="nouhin seikyu"><label>宛先</label><div id="d-to" class="toview">—</div></div>
+    <div class="row"><label>敬称 <span class="hint">御中・様・殿、自由に書けます</span></label><input type="text" id="d-keisho" value="御中" list="keisho-list"><datalist id="keisho-list"><option value="御中"><option value="様"><option value="殿"></datalist></div>
+    <div class="row"><label>担当者 <span class="hint">「様」は自動・空欄可</span></label><input type="text" id="d-person"></div>
+    <div class="row" data-for="mitsumori"><label>見積書の日付</label><input type="date" id="d-date"></div>
+    <div class="row" data-for="nouhin seikyu"><label>帳票の日付 <span class="hint">取引先の締日から。直せます</span></label><input type="date" id="d-ddate"></div>
+
+    <h3>現場</h3>
+    <div class="row full"><label>工事名（現場名） <span class="hint">必ず入れます</span></label><input type="text" id="d-site" oninput="docChanged()"></div>
+    <div class="row full" data-for="mitsumori"><label>工事場所</label><input type="text" id="d-place"></div>
+    <div class="row" data-for="mitsumori"><label>工期</label><input type="text" id="d-kouki"></div>
+    <div class="row" data-for="mitsumori"><label>支払い条件</label><input type="text" id="d-shiharai" value="ご相談"></div>
+    <div class="row" data-for="mitsumori"><label>有効期限</label><input type="text" id="d-yuko" value="3ヶ月"></div>
+    <div class="row checks" data-for="mitsumori"><label>印・消費税</label>
+      <span class="chk"><label><input type="checkbox" id="d-seal" checked>社印</label><label><input type="checkbox" id="d-tanto" checked>担当印</label><label><input type="checkbox" id="d-taxin">税込で出す</label></span></div>
+    <div class="row full" data-for="mitsumori" style="align-items:flex-start"><label>備考 <span class="hint">見積書に記載。自由に書き直し・追記できます</span></label><textarea id="d-biko" rows="5">①本見積は、平日昼間の作業を前提として算出しております。
+②アンカー筋・ボルトの材料費を含みます。足場・電源・水は現場支給とさせていただきます。</textarea></div>
+    <div class="row" data-for="nouhin seikyu"><label>施工日（開始）</label><input type="date" id="d-from" onchange="docChanged()"></div>
+    <div class="row" data-for="nouhin seikyu"><label>施工日（終了）</label><input type="date" id="d-to-date" onchange="docChanged()"></div>
+    <div class="row full" data-for="nouhin seikyu"><label>締め期間 <span class="hint">取引先の締日で区切る</span></label><div id="d-range" class="toview">—</div></div>
+    <div class="row" data-for="seikyu"><label>伝票No. <span class="hint">元の納品書の№。不要なら消せます</span></label><input type="text" id="d-dno"></div>
+
+    <h3>№ <span class="hint">集計表と共通。発番したものだけ帳票台帳に保管します</span></h3>
+    <div class="row inline full"><label id="d-no-label">見積書 No.</label><output id="d-no">—</output></div>
+  </div>
+  <div class="btns">
+    <button type="button" id="b-no" class="green" onclick="issueNo()">№を発番</button>
+    <button type="button" id="b-print" onclick="printDoc()">印刷・PDF</button>
+    <span class="hint">№がないまま印刷すると、発番するか試し刷り（№なし・保存なし）かをたずねます。PDFは印刷画面の送信先で「PDFに保存」を選んでください</span>
+  </div>
+  <div class="note floor" id="d-ok"></div>
+  <div class="note warn" id="d-msg"></div>
+  <div class="reopen" data-for="mitsumori">
+    <span>前に出した見積書を直す</span>
+    <input type="text" id="d-open" class="n" placeholder="見積No.（例 0026012）">
+    <button type="button" onclick="openMitsumori()">開く</button>
+    <button type="button" onclick="newMitsumori()">新しい見積りにする（№を外す）</button>
+  </div>
+  <div class="reopen">
+    <span>自社情報（住所・振込先）が読めないとき</span>
+    <label class="filebtn" style="cursor:pointer">雛形ファイルを選ぶ<input type="file" id="d-tpl" accept=".xlsx" hidden></label>
+    <span class="hint" id="d-tpl-msg">このPCの集計表から自動で読みます。読めないときだけ、集計表の「納品書・請求書.xlsx」を選んでください</span>
+  </div>
+
+  <h3 class="pvh">印刷イメージ</h3>
+  <div class="pv" id="pv"><div id="pv-in"></div></div>
+</div>
+
+<details class="card" id="set-box">
+  <summary>単価設定</summary>
+  <div class="lockbar" id="lockbar">
+    <span id="lock-msg">🔒 まちがって変えないよう、入力できないようにしています</span>
+    <button type="button" id="b-edit" onclick="editSettings()">編集する</button>
+    <button type="button" id="b-cancel" onclick="cancelSettings()" hidden>やめる（元に戻す）</button>
+  </div>
+  <div class="panel">
+    <h3>掛け率・係数</h3>
+    <div class="row"><label>材料 掛け率</label><input type="text" class="n" id="s-matRate"><span class="unit">%</span></div>
+    <div class="row"><label>労務 掛け率</label><input type="text" class="n" id="s-labRate"><span class="unit">%</span></div>
+    <div class="row"><label>実行価格 掛け率 <span class="hint">積算単価に対する率</span></label><input type="text" class="n" id="s-exec"><span class="unit">%</span></div>
+    <div class="row"><label>手間請け 割増 <span class="hint">（穿孔工＋定着工）に掛ける</span></label><input type="text" class="n" id="s-laborOnly"><span class="unit">%</span></div>
+    <div class="row"><label>異形鉄筋の突出し <span class="hint">重ね継手長さ（呼び径×）</span></label><input type="text" class="n" id="s-lap"><span class="unit">倍</span></div>
+    <div class="row"><label>下向き 係数</label><input type="text" class="n" id="s-down"></div>
+    <div class="row"><label>横向き 係数</label><input type="text" class="n" id="s-side"></div>
+    <div class="row"><label>上向き 係数</label><input type="text" class="n" id="s-up"></div>
+
+    <h3>労務・諸経費</h3>
+    <div class="row"><label>一日の単価</label><input type="text" class="n" id="s-fee"><span class="unit">円</span></div>
+    <div class="row"><label>諸経費 <span class="hint">単価に含めます（帳票では足しません）</span></label><input type="text" class="n" id="s-oh"><span class="unit">%</span></div>
+    <div class="row"><label>メッキ加工費 <span class="hint">全材質共通の基準</span></label><input type="text" class="n" id="s-uni"><span class="unit">円/kg</span></div>
+    <div class="row"><label>ドブ 割増 <span class="hint">カタログ比 1.30〜1.44</span></label><input type="text" class="n" id="s-dobu"><span class="unit">%</span></div>
+    <div class="row"><label>ステンレス 割増 <span class="hint">カタログ比 2.10〜2.71</span></label><input type="text" class="n" id="s-sus"><span class="unit">%</span></div>
+    <div class="row"><label>金属系 施工費の基準 <span class="hint">×歩掛率</span></label><input type="text" class="n" id="s-metDig"><span class="unit">円</span></div>
+    <div class="row"><label>金属系 損料の基準 <span class="hint">×歩掛率</span></label><input type="text" class="n" id="s-metLoss"><span class="unit">円</span></div>
+
+    <h3>注入材</h3>
+    <div class="row"><label>EA-500 1本</label><input type="text" class="n" id="s-eaFee"><span class="unit">円</span></div>
+    <div class="row"><label>EA-500 使用容量</label><input type="text" class="n" id="s-eaVol"><span class="unit">cm³</span></div>
+    <div class="row"><label>EL360 1本</label><input type="text" class="n" id="s-elFee"><span class="unit">円</span></div>
+    <div class="row"><label>EL360 使用容量</label><input type="text" class="n" id="s-elVol"><span class="unit">cm³</span></div>
+
+    <h3>端数・下限</h3>
+    <div class="row full"><label>端数処理</label>
+      <select id="s-round">
+        <option value="1000">1,000円未満を値引き（調整金額）</option>
+        <option value="100">100円未満を値引き</option>
+        <option value="1">円止め</option>
+      </select></div>
+    <div class="row"><label>最低請負金額 <span class="hint">0 で使わない</span></label><input type="text" class="n" id="s-min"><span class="unit">円</span></div>
+
+    <h3>異形鉄筋<em>単価 円/kg・ナット1個</em></h3>
+    <div class="scroll"><table class="ptbl" id="t-rebar"></table></div>
+
+    <h3>全ネジボルト<em>単価 円/kg・ナット2個＋座金1個</em></h3>
+    <div class="scroll"><table class="ptbl" id="t-bolt"></table></div>
+
+    <h3>カプセル AP<em>穿孔長ごとの価格</em></h3>
+    <div class="scroll"><table class="ptbl" id="t-cap"></table></div>
+
+    <h3>金属系アンカー<em>品番ごとの標準価格</em></h3>
+    <div class="scroll"><table class="ptbl" id="t-metal"></table></div>
+
+    <h3>引張試験<em>基本料（3本まで）・追加1本・報告書</em></h3>
+    <div class="scroll"><table class="ptbl" id="t-test"></table></div>
+
+    <h3>穿孔工・定着工・損料<em>メーカー積算ツールの労務。ファイルから読み込みます</em></h3>
+    <div style="grid-column:1/-1" class="pnote" id="t-labor"></div>
+
+    <div class="savebar">
+      <button type="button" id="b-save" onclick="saveSettings()" disabled>変更点を確かめて保存</button>
+      <label class="filebtn" style="cursor:pointer">ファイルから読み込む<input type="file" id="s-file" accept=".json" hidden></label>
+      <button type="button" class="filebtn" onclick="exportSettings()">ファイルに書き出す</button>
+      <span id="set-msg"></span>
+    </div>
+  </div>
+</details>
+
+<details class="card">
+  <summary>計算式</summary>
+  <footer id="formula" style="margin-top:10px"></footer>
+</details>
+
+</div><!-- /.main -->
+</div>
+<div id="doc"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const yen = n => Math.round(n).toLocaleString('ja-JP');
+const r2 = x => Math.round(x * 100) / 100;
+const rle = a => { const o = []; (a || []).forEach(([n, v]) => { for (let i = 0; i < n; i++) o.push(v); }); return o; };
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const val = id => $(id).value.trim();
+const numOf = id => { const v = parseFloat(String($(id).value).replace(/,/g, '')); return isFinite(v) ? v : 0; };
+
+/* ── 規格・寸法（お金はひとつも入れない。単価は共有の「単価設定」から） ── */
+const AP_DIA = {"D10":13,"D13":16,"D16":20,"D19":25,"D22":30,"D25":34,"D32":42,"D38":50,"M8":9,"M10":12,"M12":14.5,"M16":19,"M20":24,"M22":28,"M24":32,"M30":40,"M36":48,"W5/16":9,"W3/8":12,"W1/2":14.5,"W5/8":19,"W3/4":22,"W7/8":28,"W1":32,"W1-1/4":40,"W1-1/2":48};
+const DNOM = {"D10":10,"D13":13,"D16":16,"D19":19,"D22":22,"D25":25,"D32":32,"D38":38};
+const EA_AREA = {"M8":0.366,"M10":0.58,"M12":0.843,"M16":1.57,"M20":2.45,"M22":3.03,"M24":3.53,"W5/16":0.376,"W3/8":0.491,"W1/2":0.874,"W5/8":1.439,"W3/4":2.133,"W7/8":2.947,"W1":3.87,"D10":0.7133,"D13":1.267,"D16":1.986,"D19":2.865,"D22":3.871,"D25":5.067,"D32":7.942,"D38":11.4};
+const EA_LOSS_REF = {"M8":"W5/16","M10":"W3/8","M12":"W1/2","M16":"W5/8","M20":"W3/4","M22":"W7/8","M24":"W1","W5/16":"W5/16","W3/8":"W3/8","W1/2":"W1/2","W5/8":"W5/8","W3/4":"W3/4","W7/8":"W7/8","W1":"W1"};
+const GRIP_RATE = {"M6":0.0063,"M8":0.0063,"M10":0.0063,"M12":0.0077,"M16":0.0125,"M20":0.0222,"M22":0.037,"M24":0.045,"W1/4":0.0063,"W5/16":0.0063,"W3/8":0.0063,"W1/2":0.0077,"W5/8":0.0125,"W3/4":0.0222,"W7/8":0.037,"W1":0.045};
+const AP_CAP = {"D10":[[50,"AP-10S"],[90,"AP-10"],[120,"AP-10L"],[140,"AP-10 + AP-10S"],[180,"AP-10 + AP-10"]],"D13":[[65,"AP-12S"],[100,"AP-12"],[145,"AP-12L"],[170,"AP-12 + AP-12S"],[200,"AP-12 + AP-12"]],"D16":[[85,"AP-16S"],[150,"AP-16"],[220,"AP-16L"],[260,"AP-16 + AP-16S"]],"D19":[[130,"AP-20S"],[160,"AP-2016"],[210,"AP-20"],[250,"AP-20L"],[270,"AP-20S + AP-20S"],[350,"AP-20 + AP-20S"],[400,"AP-20 + AP-20"]],"D22":[[165,"AP-22S"],[250,"AP-22"],[280,"AP-22L"],[330,"AP-22S + AP-22S"],[410,"AP-22 + AP-22S"],[500,"AP-22 + AP-22"]],"D25":[[200,"AP-24S"],[310,"AP-24"],[360,"AP-24L"],[420,"AP-24S + AP-24S"],[540,"AP-24 + AP-24S"],[600,"AP-24 + AP-24"]],"D32":[[270,"AP-30S"],[400,"AP-30"],[560,"AP-30S + AP-30S"],[690,"AP-30 + AP-30S"],[700,"AP-30 + AP-30"]],"D38":[[290,"AP-36S"],[460,"AP-36"],[620,"AP-36S + AP-36S"],[790,"AP-36 + AP-36S"],[800,"AP-36 + AP-36"]],"M8":[[80,"AP-8"],[140,"AP-8 + AP-8"]],"M10":[[50,"AP-10S"],[90,"AP-10"],[140,"AP-10L"],[160,"AP-10 + AP-10S"],[180,"AP-10 + AP-10"]],"M12":[[65,"AP-12S"],[100,"AP-12"],[145,"AP-12L"],[160,"AP-12 + AP-12S"],[200,"AP-12 + AP-12"]],"M16":[[85,"AP-16S"],[140,"AP-16"],[200,"AP-16L"],[240,"AP-16 + AP-16S"],[260,"AP-16 + AP-16"]],"M20":[[130,"AP-20S"],[200,"AP-20"],[245,"AP-20L"],[260,"AP-20S + AP-20S"],[340,"AP-20 + AP-20S"],[400,"AP-20 + AP-20"]],"M22":[[165,"AP-22S"],[250,"AP-22"],[290,"AP-22L"],[340,"AP-22S + AP-22S"],[420,"AP-22 + AP-22S"],[500,"AP-22 + AP-22"]],"M24":[[195,"AP-24S"],[300,"AP-24"],[345,"AP-24L"],[380,"AP-24S + AP-24S"],[480,"AP-24 + AP-24S"],[600,"AP-24 + AP-24"]],"M30":[[230,"AP-30S"],[350,"AP-30"],[480,"AP-30S + AP-30S"],[590,"AP-30 + AP-30S"],[700,"AP-30 + AP-30"]],"M36":[[260,"AP-36S"],[400,"AP-36"],[520,"AP-36S + AP-36S"],[660,"AP-36 + AP-36S"],[800,"AP-36 + AP-36"]],"W5/16":[[80,"AP-8"],[140,"AP-8 + AP-8"]],"W3/8":[[50,"AP-10S"],[90,"AP-10"],[120,"AP-10L"],[130,"AP-10 + AP-10S"],[170,"AP-10 + AP-10"],[180,"AP-10 + AP-10L"]],"W1/2":[[65,"AP-12S"],[110,"AP-12"],[180,"AP-12L"],[190,"AP-12 + AP-12S"],[200,"AP-12 + AP-12"]],"W5/8":[[85,"AP-16S"],[130,"AP-16"],[190,"AP-16L"],[230,"AP-16 + AP-16S"],[260,"AP-16 + AP-16"]],"W3/4":[[130,"AP-20S"],[240,"AP-20"],[320,"AP-20L"],[350,"AP-20S + AP-20S"],[400,"AP-20 + AP-20S"]],"W7/8":[[165,"AP-22S"],[250,"AP-22"],[300,"AP-22L"],[340,"AP-22S + AP-22S"],[430,"AP-22 + AP-22S"],[500,"AP-22 + AP-22"]],"W1":[[200,"AP-24S"],[320,"AP-24"],[370,"AP-24L"],[430,"AP-24S + AP-24S"],[540,"AP-24 + AP-24S"],[600,"AP-24 + AP-24"]],"W1-1/4":[[260,"AP-30S"],[390,"AP-30"],[540,"AP-30S + AP-30S"],[670,"AP-30 + AP-30S"],[700,"AP-30 + AP-30"]],"W1-1/2":[[280,"AP-36S"],[440,"AP-36"],[580,"AP-36S + AP-36S"],[740,"AP-36 + AP-36S"],[800,"AP-36 + AP-36"]]};
+const REBAR_SPEC = {"D10":[0.56,490],"D13":[0.995,620],"D16":[1.56,770],"D19":[2.25,960],"D22":[3.04,1130],"D25":[3.98,1300]};
+const BOLT_AP = {"M8":[0.313,110,9,90,390,70,140],"M10":[0.495,130,12,70,580,50,180],"M12":[0.719,160,14.5,90,680,65,200],"M16":[1.332,210,19,120,900,85,260],"M20":[2.084,300,24,170,1200,130,400],"M22":[2.559,360,28,210,1380,165,500],"M24":[3.002,420,32,240,1560,195,600],"W5/16":[0.303,110,9,90,390,70,140],"W3/8":[0.443,130,12,70,580,50,180],"W1/2":[0.788,160,14.5,90,680,65,200],"W5/8":[1.271,210,19,110,900,80,260],"W3/4":[1.861,300,22,140,1200,95,400],"W7/8":[2.559,360,28,150,1380,110,500],"W1":[3.357,420,32,170,1560,125,600]};
+const BOLT_EA = {"M8":[0.313,110,9,55,170,45,120],"M10":[0.495,130,12,70,200,60,150],"M12":[0.719,160,14,80,230,70,180],"M16":[1.332,210,18,105,290,95,240],"M20":[2.084,300,23,130,350,120,300],"M22":[2.559,360,25,140,380,130,330],"M24":[3.002,420,28,150,410,140,360],"W5/16":[0.303,110,9,55,170,45,120],"W3/8":[0.443,130,12,70,200,60,150],"W1/2":[0.788,160,14.5,80,230,70,180],"W5/8":[1.271,210,18,105,290,95,240],"W3/4":[1.861,300,23,130,350,120,300],"W7/8":[2.559,360,26,140,380,130,330],"W1":[3.357,420,30,150,410,140,360]};
+const REBAR_EA = {"D10":[12,70,550,60,150],"D13":[16,85,715,75,195],"D16":[20,105,880,95,240],"D19":[24,120,1045,110,285],"D22":[28,140,1210,130,330],"D25":[32,160,1375,150,375]};
+const EL_SPEC = {"M8":[10,70,4],"M10":[12,90,6],"M12":[14,100,9],"M16":[18,130,16],"M20":[22,170,28],"M22":[25,190,43],"M24":[28,210,67],"W3/8":[12,90,7],"W1/2":[14,100,8],"W5/8":[18,130,18],"W3/4":[22,170,35],"W7/8":[25,190,45],"W1":[28,210,58],"D10":[13,90,7],"D13":[16,100,9],"D16":[20,130,19],"D19":[24,170,34],"D22":[28,190,53],"D25":[32,210,75]};
+const METAL_C = {"C-645":["M6",45,6.4,30,36],"C-660":["M6",60,6.4,30,36],"C-680":["M6",80,6.4,30,36],"C-840":["M8",40,8.5,25,33],"C-850":["M8",50,8.5,35,43],"C-860":["M8",60,8.5,35,43],"C-870":["M8",70,8.5,35,43],"C-890":["M8",90,8.5,35,43],"C-810":["M8",100,8.5,35,43],"C-1050":["M10",50,10.5,30,40],"C-1060":["M10",60,10.5,40,50],"C-1070":["M10",70,10.5,40,50],"C-1080":["M10",80,10.5,40,50],"C-1090":["M10",90,10.5,40,50],"C-1010":["M10",100,10.5,40,50],"C-1012":["M10",120,10.5,40,50],"C-1015":["M10",150,10.5,40,50],"C-1260":["M12",60,12.7,40,52],"C-1270":["M12",70,12.7,50,62],"C-1280":["M12",80,12.7,50,62],"C-1290":["M12",90,12.7,50,62],"C-1210":["M12",100,12.7,50,62],"C-1212":["M12",120,12.7,50,62],"C-1215":["M12",150,12.7,50,62],"C-1680":["M16",80,17,50,66],"C-1610":["M16",100,17,60,76],"C-1612":["M16",120,17,60,76],"C-1615":["M16",150,17,60,76],"C-1619":["M16",190,17,60,76],"C-2010":["M20",100,21.5,60,80],"C-2013":["M20",130,21.5,80,100],"C-2015":["M20",150,21.5,80,100],"C-2019":["M20",190,21.5,80,100],"C-2023":["M20",230,21.5,80,100],"C-2550":["W5/16",50,8.5,35,43],"C-2570":["W5/16",70,8.5,35,43],"C-3060":["W3/8",60,10,40,50],"C-3080":["W3/8",80,10,40,50],"C-3090":["W3/8",90,10,40,50],"C-4070":["W1/2",70,13.5,50,62],"C-4090":["W1/2",90,13.5,50,62]};
+const METAL_BA = {"BA-650":["M6",50,10,30,33],"BA-865":["M8",65,12.5,35,39],"BA-870":["M8",70,12.5,35,39],"BA-1070":["M10",70,14.5,40,45],"BA-1080":["M10",80,14.5,40,45],"BA-1010":["M10",100,14.5,40,45],"BA-1012":["M10",120,14.5,40,45],"BA-1015":["M10",150,14.5,40,45],"BA-1280":["M12",80,18,50,56],"BA-1210":["M12",100,18,50,56],"BA-1212":["M12",120,18,50,56],"BA-1215":["M12",150,18,50,56],"BA-1216":["M12",160,18,50,56],"BA-1220":["M12",200,18,50,56],"BA-1610":["M16",100,22.5,50,58],"BA-1612":["M16",120,22.5,60,68],"BA-1615":["M16",150,22.5,60,68],"BA-1616":["M16",160,22.5,60,68],"BA-1620":["M16",200,22.5,60,68],"BA-3070":["W3/8",70,14.5,40,45],"BA-3080":["W3/8",80,14.5,40,45],"BA-4100":["W1/2",100,18,50,56]};
+const METAL_GA = {"GA-6M":["M6",30,11,30,33],"GA-8M":["M8",35,12.5,35,39],"GA-10MS":["M10",30,14.5,30,35],"GA-10M":["M10",40,14.5,40,45],"GA-10ML":["M10",70,14.5,40,75],"GA-12MS":["M12",40,18,40,46],"GA-12M":["M12",50,18,50,56],"GA-12ML":["M12",80,18,50,86],"GA-16M":["M16",60,22,60,68],"GA-16ML":["M16",100,22,60,108],"GA-20M":["M20",80,26,80,90],"GA-22M":["M22",90,29,90,105],"GA-24M":["M24",110,33,110,127],"GA-20":["W1/4",30,11,30,33],"GA-25":["W5/16",35,12.5,35,39],"GA-30S":["W3/8",30,14.5,30,35],"GA-30":["W3/8",40,14.5,40,45],"GA-30L":["W3/8",70,14.5,40,75],"GA-40S":["W1/2",40,18,40,46],"GA-40":["W1/2",50,18,50,56],"GA-40L":["W1/2",80,18,50,86],"GA-50":["W5/8",60,22,60,68],"GA-50L":["W5/8",100,22,60,108],"GA-60":["W3/4",80,26,80,90],"GA-70":["W7/8",90,29,90,105],"GA-80":["W1",110,33,110,127]};
+const AP_LABOR_META = {"D10":{"start":30,"step":5},"D13":{"start":40,"step":5},"D16":{"start":50,"step":5},"D19":{"start":60,"step":5},"D22":{"start":80,"step":5},"D25":{"start":100,"step":5}};
+const APB_LABOR_META = {"M8":{"start":30,"step":5},"M10":{"start":30,"step":5},"M12":{"start":40,"step":5},"M16":{"start":50,"step":5},"M20":{"start":60,"step":5},"M22":{"start":80,"step":5},"M24":{"start":100,"step":5}};
+const APB_W_META = {"W5/16":{"start":30,"step":10,"ref":"M8"},"W3/8":{"start":30,"step":10,"ref":"M10"},"W1/2":{"start":40,"step":10,"ref":"M12"},"W5/8":{"start":50,"step":10,"ref":"M16"},"W3/4":{"start":60,"step":10,"ref":"M20"},"W7/8":{"start":80,"step":10,"ref":"M22"},"W1":{"start":100,"step":10,"ref":"M24"}};
+
+/* ════════ 名前 ════════ */
+const METHOD_NAME = { AP: 'カプセルAP', EA: '注入EA-500', EL: '注入EL360', MET: '金属系' };
+const METHOD_LONG = { AP: '旭化成 ARケミカルセッター AP（ガラスカプセル型）', EA: '旭化成 ARケミカルセッター EA-500（注入方式）',
+  EL: '日本デコラックス ケミチューブ EL360（注入方式）', MET: 'サンコーテクノ 金属系アンカー（本体打込み式）' };
+const BOLT_LABEL = { D: '異形鉄筋', M: '全ネジ Mねじ', W: '全ネジ Wねじ' };
+const DIR_NAME = { down: '下向き', side: '横向き', up: '上向き' };
+const PLATE_NAME = { uni: 'ユニクロ', dobu: 'ドブ', sus: 'SUS304' };
+const SERIES_NAME = { C: 'オールアンカー C', BA: 'ボルトアンカー BA', GA: 'グリップアンカー GA' };
+const SERIES_DESC = { C: 'サンコーテクノ オールアンカー Cタイプ（芯棒打込み式）',
+  BA: 'サンコーテクノ ボルトアンカー BAタイプ（スリーブ打込み式）',
+  GA: 'サンコーテクノ グリップアンカー GAタイプ（本体打込み式・内ねじ）' };
+const METAL_SET = { C: METAL_C, BA: METAL_BA, GA: METAL_GA };
+const TEST_LABEL = { 1: 'M8〜M16／W5/16〜W5/8／D10〜D16', 2: 'M20〜M24／W3/4〜W1／D19〜D25', 3: 'M30〜M36／W1-1/4〜W1-1/2／D32〜D38' };
+
+/* ════════ 単価（共有の anchorsk/settings から。このファイルには書かない） ════════ */
+let P = null;                   // 単価。読み込めていないときは null
+let method = 'AP', boltKind = 'D', series = 'GA', testTier = 1;
+let known = ['emb', 'out'];     // 直近に確定した2つ。残り1つを自動計算
+let ITEMS = [], TESTITEM = null, seq = 0;
+
+const rates = () => (P && P.rates) || {};
+const rt = k => { const v = rates()[k]; return typeof v === 'number' && isFinite(v) ? v : 0; };
+const ex = () => rt('exec') / 100;
+const dirCoef = d => d === 'side' ? rt('side') : d === 'up' ? rt('up') : rt('down');
+const settingsOk = () => !!(P && P.rates && P.labor && rt('fee') > 0);
+
+/* ── 規格から選べる呼びを作る（単価表に労務や材料のない呼びは出さない） ── */
+function hasLabor(kind, bolt){
+  if (!P || !P.labor) return true;                               // 単価未設定のときは規格だけで出す
+  if (kind === 'D') return !!(P.labor.ap && P.labor.ap[bolt]);
+  if (kind === 'M') return !!(P.labor.apb && P.labor.apb[bolt]);
+  return !!(P.labor.apbW && P.labor.apbW[bolt] && P.labor.apb && P.labor.apb[APB_W_META[bolt] && APB_W_META[bolt].ref]);
+}
+function sizeList(){
+  if (method === 'MET') return Object.keys(METAL_SET[series]);
+  const okD = b => REBAR_SPEC[b] && AP_LABOR_META[b] && hasLabor('D', b);
+  const okB = b => (method === 'AP' ? BOLT_AP[b] : BOLT_EA[b]) &&
+    (boltKind === 'M' ? APB_LABOR_META[b] : APB_W_META[b]) && hasLabor(boltKind, b);
+  let list;
+  if (method === 'AP') list = Object.keys(AP_CAP).filter(b => b[0] === boltKind);
+  else if (method === 'EA') list = boltKind === 'D' ? Object.keys(REBAR_EA) : Object.keys(method === 'AP' ? BOLT_AP : BOLT_EA).filter(b => b[0] === boltKind);
+  else list = Object.keys(EL_SPEC).filter(b => b[0] === boltKind);
+  return list.filter(b => boltKind === 'D' ? okD(b) : okB(b));
+}
+/* 呼びごとの寸法（穿孔径・長さの範囲） */
+function spec(v){
+  if (method === 'MET') return null;
+  if (method === 'EL') { const e = EL_SPEC[v]; if (!e) return null;
+    return { dia: e[0], std: e[1], resin: e[2], lenFrom: 0, lenTo: 0, depFrom: e[1], depTo: 0 }; }
+  if (boltKind === 'D') {
+    if (!REBAR_SPEC[v]) return null;
+    if (method === 'EA') { const e = REBAR_EA[v]; return { dia: e[0], lenFrom: e[1], lenTo: e[2], depFrom: e[3], depTo: e[4] }; }
+    return { dia: AP_DIA[v], lenFrom: 0, lenTo: 0, depFrom: 0, depTo: 0 };
+  }
+  const b = (method === 'EA' || method === 'EL') ? BOLT_EA[v] : BOLT_AP[v]; if (!b) return null;
+  return { dia: b[2], std: b[1], lenFrom: b[3], lenTo: b[4], depFrom: b[5], depTo: b[6] };
+}
+function stdOf(v){
+  if (method === 'MET') { const g = METAL_SET[series][v]; return { emb: g[3], out: Math.max(0, g[1] - g[4]), total: g[1] }; }
+  const sp = spec(v); if (!sp) return { emb: 0, out: 0, total: 0 };
+  if (boltKind === 'D') {
+    const lap = Math.round((DNOM[v] || 0) * rt('lap'));
+    if (method === 'AP') { const len = REBAR_SPEC[v][1]; return { emb: Math.max(0, len - lap), out: lap, total: len }; }
+    const emb = sp.depFrom || sp.std || 0;
+    return { emb, out: lap, total: emb + lap };
+  }
+  const emb = sp.depFrom || sp.std || 0;
+  const total = Math.max(sp.std || 0, emb);
+  return { emb, out: Math.max(0, total - emb), total };
+}
+
+/* ════════ メーカー積算ツールと同じ計算 ════════ */
+/* カプセル選定（上から見て最初に該当した行） */
+function apCapsule(bolt, depth){
+  const t = AP_CAP[bolt]; if (!t) return null;
+  const pz = (P && P.cap && P.cap[bolt]) || [];
+  for (let i = 0; i < t.length; i++) if (t[i][0] >= depth) return { upTo: t[i][0], product: t[i][1], price: pz[i] || 0 };
+  const i = t.length - 1;
+  return { upTo: t[i][0], product: t[i][1], price: pz[i] || 0, over: true };
+}
+/* 表から拾う（刻みごと・表の最後を超えたら最後の値・超えたことを返す） */
+function pick(tb, start, step, depth){
+  const a = rle(tb); if (!a.length) return { v: 0, over: false };
+  let i = depth <= start ? 0 : Math.ceil((depth - start) / step);
+  const over = i > a.length - 1;
+  return { v: a[Math.min(Math.max(i, 0), a.length - 1)], over };
+}
+/* 異形鉄筋の労務（カプセル＝5mm刻み） */
+function apLabor(bolt, depth){
+  const m = AP_LABOR_META[bolt], t = P && P.labor && P.labor.ap && P.labor.ap[bolt];
+  if (!m || !t) return null;
+  const d = pick(t.dig, m.start, 5, depth), f = pick(t.fix, m.start, 5, depth), l = pick(t.loss, m.start, 5, depth);
+  return { dig: d.v, fix: f.v, loss: l.v, over: d.over || f.over || l.over };
+}
+/* 全ネジの労務（カプセル。インチねじは損料だけ独自表） */
+function apbLabor(bolt, depth){
+  let key = bolt, w = null;
+  if (!APB_LABOR_META[bolt]) { w = APB_W_META[bolt]; if (!w) return null; key = w.ref; }
+  const m = APB_LABOR_META[key], t = P && P.labor && P.labor.apb && P.labor.apb[key];
+  if (!m || !t) return null;
+  const d = pick(t.dig, m.start, m.step, depth), f = pick(t.fix, m.start, m.step, depth);
+  let l;
+  if (w) { const wt = P.labor.apbW && P.labor.apbW[bolt]; if (!wt) return null; l = pick(wt.loss, w.start, w.step, depth); }
+  else l = pick(t.loss, m.start, m.step, depth);
+  return { dig: d.v, fix: f.v, loss: l.v, over: d.over || f.over || l.over };
+}
+/* 注入式の労務（穿孔工・定着工は10mm単位、損料はインチねじの表） */
+function eaLabor(bolt, depth){
+  const ref = EA_LOSS_REF[bolt]; if (!ref) return null;
+  const mKey = bolt[0] === 'W'
+    ? { 'W5/16': 'M8', 'W3/8': 'M10', 'W1/2': 'M12', 'W5/8': 'M16', 'W3/4': 'M20', 'W7/8': 'M22', 'W1': 'M24' }[bolt]
+    : bolt;
+  const m = APB_LABOR_META[mKey]; if (!m) return null;
+  const d10 = depth <= m.start ? m.start : m.start + Math.ceil((depth - m.start) / 10) * 10;
+  const base = apbLabor(mKey, d10); if (!base) return null;
+  const w = APB_W_META[ref], wt = P && P.labor && P.labor.apbW && P.labor.apbW[ref];
+  if (!w || !wt) return null;
+  const l = pick(wt.loss, w.start, w.step, depth);
+  return { dig: base.dig, fix: base.fix, loss: l.v, over: base.over || l.over };
+}
+/* 異形鉄筋の労務（注入式）＝10mm単位 */
+function eaRebarLabor(bolt, depth){
+  const m = AP_LABOR_META[bolt]; if (!m) return null;
+  const d10 = depth <= m.start ? m.start : m.start + Math.ceil((depth - m.start) / 10) * 10;
+  return apLabor(bolt, d10);
+}
+/* 必要樹脂量（積算ツールは穿孔長を10mm単位に切り上げてから計算する） */
+function eaResin(bolt, dia, depth){
+  const a = EA_AREA[bolt]; if (a === undefined) return 0;
+  const d = Math.ceil(depth / 10) * 10;
+  return Math.round(((dia / 20 * dia / 20 * 3.14 - a) * d / 10) * 1.2 * 10) / 10;
+}
+const holesOf = (A, vol) => A > 0 && vol > 0 ? Math.floor(vol / A) : 0;
+const resinFeeOf = (A, vol, fee) => A > 0 && vol > 0 ? Math.ceil(fee / vol * A) : 0;
+
+/* 異形鉄筋の単価（材料＋加工＋ナット＋諸経費） */
+function rebarUnit(bolt, total){
+  const sp = REBAR_SPEC[bolt], pz = P && P.rebar && P.rebar[bolt], base = P && P.rebar && P.rebar.D10;
+  if (!sp || !pz || !base) return null;
+  const R = r2(sp[1] / 1000 * sp[0]) / r2(REBAR_SPEC.D10[1] / 1000 * REBAR_SPEC.D10[0]);
+  const mat = Math.round(r2(sp[0] * total * 1.1 / 1000) * pz.kg);
+  let fab = 0;
+  [800, 600, 700].forEach(rot => { fab += Math.round(rt('fee') / Math.round(rot / R)) + 10; });
+  const sub = mat + fab + pz.nut;
+  return { total: sub + Math.round(sub * rt('oh') / 100), mat, fab, nut: pz.nut, rate: 1 };
+}
+/* 全ネジの単価（注入式は加工費③なし） */
+function boltUnit(bolt, total, plateKey, withFab3, inj){
+  const sp = inj ? BOLT_EA[bolt] : BOLT_AP[bolt];
+  const base = inj ? BOLT_EA.M8 : BOLT_AP.M8;
+  const pz = P && P.bolt && P.bolt[inj ? 'ea' : 'ap'] && P.bolt[inj ? 'ea' : 'ap'][bolt];
+  if (!sp || !pz) return null;
+  const q = r2(sp[0] * total * 1.1 / 1000);
+  const mat = Math.round(q * pz.kg);
+  const R = (sp[1] / 1000 * sp[0]) / (base[1] / 1000 * base[0]);
+  const f = rot => Math.round(rt('fee') / Math.round(rot / R));
+  const fab = (f(5000) + 5) + (f(3000) + 10) + (withFab3 ? f(4000) + 10 : 0) + (f(1500) + 10);
+  const plate = Math.round(q * rt('uni'));
+  const sub = mat + fab + pz.nut + plate;
+  const sr = plateKey === 'sus' ? rt('sus') / 100 : plateKey === 'dobu' ? rt('dobu') / 100 : 1;
+  return { total: Math.round((sub + Math.round(sub * rt('oh') / 100)) * sr), mat, fab, nut: pz.nut, plate, rate: sr };
+}
+
+/* ── 画面の入力から1本分の条件を作る ── */
+function buildSpec(){
+  const v = $('i-size').value; if (!v) return null;
+  const s = { method, boltKind, bolt: v, dir: $('i-dir').value, plate: $('i-plate').value,
+    emb: numOf('i-emb'), out: numOf('i-out'), total: numOf('i-total') };
+  if (method === 'MET') {
+    const g = METAL_SET[series][v]; if (!g) return null;
+    s.series = series; s.product = v; s.bolt = g[0]; s.dia = g[2]; s.emb = g[3]; s.dep = g[4];
+    s.rate = GRIP_RATE[g[0]] || 0.0063; s.out = Math.max(0, g[1] - g[4]); s.total = g[1];
+    return s;
+  }
+  const sp = spec(v); if (!sp) return null;
+  s.dia = sp.dia; s.range = sp;
+  if (method === 'AP') {
+    const c = apCapsule(v, s.emb); if (!c) return null;
+    s.product = c.product; s.zairyo = c.price; s.capOver = !!c.over; s.upTo = c.upTo;
+  } else if (method === 'EL') {
+    s.resin = sp.std > 0 ? Math.round(sp.resin * (s.emb / sp.std) * 10) / 10 : 0;
+    s.holes = holesOf(s.resin, rt('elVol'));
+    s.zairyo = resinFeeOf(s.resin, rt('elVol'), rt('elFee'));
+  } else {
+    s.resin = eaResin(v, sp.dia, s.emb);
+    s.holes = holesOf(s.resin, rt('eaVol'));
+    s.zairyo = resinFeeOf(s.resin, rt('eaVol'), rt('eaFee'));
+  }
+  return s;
+}
+
+/* ── 1本分の単価。費目ごとに丸め、合計は丸めた費目の足し算にする（列の合計が合うように） ── */
+function unitOf(s){
+  const mr = rt('matRate') / 100, lr = rt('labRate') / 100, dc = dirCoef(s.dir), up = rt('laborOnly') / 100;
+  const out = { rows: [], sek: 0, exec: 0, temaSek: 0, temaExec: 0, over: false, ok: true };
+  const put = (k, label, raw, hint) => {
+    const sek = Math.round(raw), exe = Math.round(raw * ex());
+    out.rows.push({ k, label, sek, exec: exe, hint });
+    out.sek += sek; out.exec += exe;
+  };
+  if (!settingsOk()) { out.ok = false; return out; }
+  if (s.method === 'MET') {
+    const price = (P.metal && P.metal[s.series] && P.metal[s.series][s.product]) || 0;
+    if (!price) out.ok = false;
+    const dig = Math.round(Math.round(rt('metDig') * s.rate) * dc) * lr;
+    const loss = Math.round(Math.round(rt('metLoss') * s.rate) * dc) * lr;
+    put('mat', '材料の単価', price * mr, SERIES_NAME[s.series] + '　' + s.product);
+    put('dig', '施工費', dig);
+    put('loss', '損料の単価', loss);
+    out.temaSek = Math.round(dig * up); out.temaExec = Math.round(dig * up * ex());
+    return out;
+  }
+  const inj = (s.method === 'EA' || s.method === 'EL');
+  const lb = (s.method === 'AP')
+    ? (s.boltKind === 'D' ? apLabor(s.bolt, s.emb) : apbLabor(s.bolt, s.emb))
+    : (s.boltKind === 'D' ? eaRebarLabor(s.bolt, s.emb) : eaLabor(s.bolt, s.emb));
+  const bu = (s.boltKind === 'D') ? rebarUnit(s.bolt, s.total) : boltUnit(s.bolt, s.total, s.plate, !inj, inj);
+  if (!lb || !bu) { out.ok = false; return out; }
+  out.over = !!lb.over;
+  out.plateRate = bu.rate; out.nut = Math.round(bu.nut * mr);
+  put('sozai', s.boltKind === 'D' ? '鉄筋の単価' : 'ボルトの単価', bu.total * mr,
+    (s.boltKind === 'D' ? 'ナット1個' : 'ナット2個＋座金1個') + ' を含む');
+  put('zairyo', s.method === 'AP' ? 'カプセルの単価' : '注入材の単価', (s.zairyo || 0) * mr);
+  const dig = Math.round(lb.dig * dc) * lr, fix = Math.round(lb.fix * dc) * lr, loss = Math.round(lb.loss * dc) * lr;
+  put('dig', '穿孔工の単価', dig);
+  put('fix', '定着工の単価', fix);
+  put('loss', '損料の単価', loss);
+  out.temaSek = Math.round((dig + fix) * up); out.temaExec = Math.round((dig + fix) * up * ex());
+  if (!s.zairyo && s.method === 'AP') out.ok = false;
+  return out;
+}
+const unitPrice = (s, tema) => { const u = unitOf(s); const b = $('i-basis').value === 'sekisan';
+  return tema ? (b ? u.temaSek : u.temaExec) : (b ? u.sek : u.exec); };
+
+/* ── 品名・仕様の文字 ── */
+function nameOf(s, tema){
+  const n = s.method === 'MET' ? SERIES_NAME[s.series] : 'あと施工アンカー ' + METHOD_NAME[s.method];
+  return n + (tema ? '（手間請け）' : '');
+}
+function specOf(s, short){
+  const p = [];
+  if (s.method === 'MET') { p.push(s.product + '（' + s.bolt + '）', 'L=' + s.total + 'mm'); }
+  else {
+    p.push(s.bolt);
+    p.push('穿孔長' + s.emb + 'mm');
+    if (!short) p.push((s.boltKind === 'D' ? '鉄筋全長' : 'ボルト全長') + s.total + 'mm');
+    if (s.boltKind !== 'D') p.push(PLATE_NAME[s.plate]);
+  }
+  if (s.dir !== 'down') p.push(DIR_NAME[s.dir]);
+  return p.join('　');
+}
+
+/* ════════ 画面（選ぶ・入れる） ════════ */
+function bindPills(id, fn){
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    fn(b.dataset.v);
+  });
+}
+function setPill(id, v){ $(id).querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.v === v)); }
+bindPills('segMethod', v => {
+  method = v;
+  if (method === 'MET') { /* 金属系は本体のみ（ボルトは別途） */ }
+  else if (boltKind === 'D' && method === 'EL' && !Object.keys(EL_SPEC).some(b => b[0] === 'D')) { boltKind = 'M'; setPill('segBolt', 'M'); }
+  fillSizes();
+});
+bindPills('segBolt', v => { boltKind = v; fillSizes(); });
+bindPills('segSeries', v => { series = v; fillSizes(); });
+bindPills('segTest', v => { testTier = +v; renderTest(); });
+
+function fillSizes(){
+  const list = sizeList(), sel = $('i-size'), prev = sel.value;
+  sel.innerHTML = '';
+  list.forEach(b => { const o = document.createElement('option'); o.value = b;
+    o.textContent = (method === 'MET') ? (b + '（' + METAL_SET[series][b][0] + '　L=' + METAL_SET[series][b][1] + 'mm）') : b;
+    sel.appendChild(o); });
+  if (list.indexOf(prev) >= 0) sel.value = prev;
+  const met = method === 'MET';
+  $('segBolt').hidden = met;
+  $('segSeries').hidden = !met;
+  $('wrapLen').hidden = met;
+  $('wrapPlate').hidden = met || boltKind === 'D';
+  $('b-tag').textContent = met ? series : method;
+  $('b-name').textContent = met ? SERIES_NAME[series] : METHOD_NAME[method];
+  $('b-range').textContent = met ? SERIES_DESC[series] : METHOD_LONG[method] + '／' + BOLT_LABEL[boltKind];
+  $('lbSize').textContent = met ? '呼び（品番）' : (boltKind === 'D' ? '鉄筋径' : 'ボルト径');
+  $('lbTotal').firstChild.nodeValue = (boltKind === 'D' ? '鉄筋全長 ' : 'ボルト全長 ');
+  resetLen();
+}
+function resetLen(){
+  const v = $('i-size').value; if (!v) { calcUnit(); return; }
+  const s = stdOf(v);
+  known = ['emb', 'out'];
+  $('i-emb').value = s.emb || '';
+  $('i-out').value = s.out === '' ? '' : s.out;
+  $('i-total').value = s.total || '';
+  syncTri(); calcUnit();
+}
+/* 穿孔長・突出し・全長：直前に触った2つを固定し、残りを出す */
+function syncTri(){
+  const rest = ['emb', 'out', 'total'].find(x => known.indexOf(x) < 0);
+  const g = k => numOf('i-' + k);
+  if (rest === 'total') $('i-total').value = g('emb') + g('out');
+  else if (rest === 'out') $('i-out').value = Math.max(0, g('total') - g('emb'));
+  else $('i-emb').value = Math.max(0, g('total') - g('out'));
+  ['emb', 'out', 'total'].forEach(k => {
+    const el = $('i-' + k);
+    el.style.background = (k === rest) ? '#eef4f2' : '#fff';
+    el.style.color = (k === rest) ? 'var(--green-dk)' : '';
+  });
+  const lb = { emb: 'lbEmb', out: 'lbOut', total: 'lbTotal' };
+  Object.keys(lb).forEach(k => {
+    const el = $(lb[k]).querySelector('.auto');
+    if (k === rest && !el) { const s = document.createElement('span'); s.className = 'auto hint'; s.style.color = 'var(--green-dk)'; s.textContent = '自動'; $(lb[k]).appendChild(s); }
+    if (k !== rest && el) el.remove();
+  });
+}
+const markKnown = f => { known = [f].concat(known.filter(x => x !== f)).slice(0, 2); };
+$('btnStd').addEventListener('click', e => { e.preventDefault(); resetLen(); });
+$('i-size').addEventListener('change', resetLen);
+[['i-emb', 'emb'], ['i-out', 'out'], ['i-total', 'total']].forEach(([id, key]) => {
+  $(id).addEventListener('input', () => { markKnown(key); syncTri(); calcUnit(); });
+});
+['i-dir', 'i-plate', 'i-qty', 'i-tema'].forEach(id => { $(id).addEventListener('input', calcUnit); $(id).addEventListener('change', calcUnit); });
+
+/* ── 1本あたりの単価の表示と、入力の確かめ ── */
+let CUR = null;
+function calcUnit(){
+  const s = buildSpec(); CUR = s;
+  const tb = $('unitBody'), w = [];
+  if (!s) { tb.innerHTML = '<tr><td class="lbl">呼びを選んでください</td></tr>'; $('n-warn').classList.remove('on'); return; }
+  const u = unitOf(s), tema = $('i-tema').checked, sek = $('i-basis').value === 'sekisan';
+  let h = '<tr class="head"><td class="lbl"></td><td class="v">積算単価</td><td class="v">実行価格</td></tr>';
+  u.rows.forEach(r => {
+    h += '<tr><td class="lbl">' + esc(r.label) + (r.hint ? '<span class="hint">' + esc(r.hint) + '</span>' : '') + '</td>' +
+      '<td class="v' + (tema ? ' dim' : '') + '">' + yen(r.sek) + '</td><td class="v' + (tema ? ' dim' : '') + '">' + yen(r.exec) + '</td></tr>';
+  });
+  h += '<tr class="sum"><td class="lbl">1本あたり単価</td><td class="v' + (tema ? ' dim' : '') + '">' + yen(u.sek) + ' 円</td><td class="v' + (tema ? ' dim' : '') + '">' + yen(u.exec) + ' 円</td></tr>';
+  h += '<tr class="tema"><td class="lbl">手間請け <span class="hint">（穿孔工＋定着工）×' + rt('laborOnly') + '%</span></td><td class="v">' + yen(u.temaSek) + ' 円</td><td class="v">' + yen(u.temaExec) + ' 円</td></tr>';
+  if (s.method === 'AP') h += '<tr class="info"><td class="lbl">使用カプセル</td><td class="v" colspan="2">' + esc(s.product) + (s.capOver ? '　※範囲超' : '') + '</td></tr>';
+  if (s.method === 'EA' || s.method === 'EL') {
+    h += '<tr class="info"><td class="lbl">必要樹脂量</td><td class="v" colspan="2">' + (s.resin || 0).toFixed(1) + ' cm³</td></tr>';
+    h += '<tr class="info"><td class="lbl">カートリッジ1本で施工できる本数</td><td class="v" colspan="2">' + s.holes + ' 本</td></tr>';
+  }
+  if (u.plateRate && u.plateRate !== 1) h += '<tr class="info"><td class="lbl">材質割増（' + PLATE_NAME[s.plate] + '）</td><td class="v" colspan="2">×' + u.plateRate.toFixed(2) + '</td></tr>';
+  if (s.method !== 'MET') h += '<tr class="info"><td class="lbl">穿孔径／穿孔長／全長</td><td class="v" colspan="2">φ' + s.dia + '　' + s.emb + 'mm　' + s.total + 'mm</td></tr>';
+  else h += '<tr class="info"><td class="lbl">穿孔径／埋込み／穿孔深さ</td><td class="v" colspan="2">φ' + s.dia + '　' + s.emb + 'mm　' + s.dep + 'mm</td></tr>';
+  tb.innerHTML = h;
+  $('u-note').innerHTML = '帳票に載せるのは <b>' + (sek ? '積算単価' : '実行価格') + '</b>' + (tema ? ' の <b>手間請け</b>' : '') + ' です';
+
+  /* 入力の確かめ */
+  if (!settingsOk()) w.push('単価が未設定です。共有にログインするか、単価設定でファイルから読み込んで保存してください');
+  else if (!u.ok) w.push('この呼びの単価が単価設定にありません。単価設定を確かめてください');
+  const qty = numOf('i-qty');
+  if (!(qty > 0)) w.push('本数を1本以上にしてください');
+  if (qty !== Math.round(qty)) w.push('本数は整数で入れてください');
+  if (s.method !== 'MET') {
+    if (!(s.emb > 0)) w.push('穿孔長を入れてください');
+    if (numOf('i-out') < 0) w.push('突出し長さがマイナスです');
+    const sp = s.range;
+    if (sp.depFrom && sp.depTo && (s.emb < sp.depFrom || s.emb > sp.depTo)) w.push('穿孔長 ' + s.emb + 'mm はメーカーの範囲（' + sp.depFrom + '〜' + sp.depTo + 'mm）の外です');
+    if (sp.lenFrom && sp.lenTo && (s.total < sp.lenFrom || s.total > sp.lenTo)) w.push((s.boltKind === 'D' ? '鉄筋全長 ' : 'ボルト全長 ') + s.total + 'mm はメーカーの範囲（' + sp.lenFrom + '〜' + sp.lenTo + 'mm）の外です');
+    if (s.capOver) w.push('穿孔長 ' + s.emb + 'mm はカプセル選定表（最大 ' + s.upTo + 'mm）の外です。一番深いカプセルを仮に当てています・要確認');
+    if (u.over) w.push('穿孔長 ' + s.emb + 'mm は労務の表の外です。表の最後の値を仮に当てています・要確認');
+    if (s.emb > s.total) w.push('穿孔長が全長より長くなっています');
+  }
+  $('n-warn').innerHTML = w.join('<br>');
+  $('n-warn').classList.toggle('on', w.length > 0);
+  showFormula(s, u);
+  return u;
+}
+
+/* ════════ 明細 ════════ */
+$('btnAdd').addEventListener('click', () => {
+  const u = calcUnit(), s = CUR;
+  if (!s || !u || !u.ok) return;
+  const qty = numOf('i-qty');
+  if (!(qty > 0)) return;
+  ITEMS.push({ id: ++seq, s: JSON.parse(JSON.stringify(s)), qty: Math.round(qty), tema: $('i-tema').checked });
+  renderItems();
+  $('itemBody').closest('.card').scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+$('btnAddTest').addEventListener('click', () => {
+  const t = testCalc(); if (!t.ok) return;
+  TESTITEM = { tier: testTier, qty: t.n, rep: t.rep };
+  renderItems();
+});
+function renderItems(){
+  const tb = $('itemBody');
+  const rows = itemRows();
+  if (!rows.length) { tb.innerHTML = '<tr><td class="empty" colspan="5">「この条件を明細に入れる」で積算を足していきます</td></tr>'; }
+  else {
+    tb.innerHTML = rows.map(r => '<tr>' +
+      '<td class="nm">' + esc(r.name) + '<span class="hint">' + esc(r.spec) + '</span></td>' +
+      '<td class="r">' + (r.editable
+        ? '<input type="text" class="q n" data-id="' + r.id + '" value="' + r.qty + '"> 本'
+        : r.qty + ' ' + r.unit) + '</td>' +
+      '<td class="r">' + (r.price == null ? '—' : yen(r.price)) + '</td>' +
+      '<td class="r amt">' + yen(r.amt) + '</td>' +
+      '<td class="r"><button type="button" class="del" data-del="' + r.id + '">消す</button></td></tr>').join('');
+  }
+  tb.querySelectorAll('input.q').forEach(el => el.addEventListener('input', () => {
+    const it = ITEMS.find(x => x.id === +el.dataset.id); if (!it) return;
+    const q = parseFloat(String(el.value).replace(/,/g, ''));
+    it.qty = isFinite(q) && q > 0 ? Math.round(q) : 0;
+    totals(); renderPreview();
+  }));
+  tb.querySelectorAll('button[data-del]').forEach(el => el.addEventListener('click', () => {
+    const id = el.dataset.del;
+    if (id === 'test') TESTITEM = null; else ITEMS = ITEMS.filter(x => x.id !== +id);
+    renderItems();
+  }));
+  totals();
+}
+/* 明細の行（画面・帳票で共通に使う） */
+function itemRows(short){
+  const out = [];
+  ITEMS.forEach(it => {
+    const price = unitPrice(it.s, it.tema);
+    out.push({ id: it.id, name: nameOf(it.s, it.tema), spec: specOf(it.s, short), qty: it.qty, unit: '本',
+      price, amt: Math.round(price * it.qty), editable: true });
+  });
+  if (TESTITEM) {
+    const t = testCalc(TESTITEM);
+    out.push({ id: 'test', name: 'あと施工アンカー 引張試験', spec: TEST_LABEL[TESTITEM.tier] + '　' + TESTITEM.qty + '本' + (TESTITEM.rep ? '・報告書あり' : ''),
+      qty: 1, unit: '式', price: null, amt: t.amt, editable: false });
+  }
+  return out;
+}
+function totals(){
+  const rows = itemRows();
+  const sub = rows.reduce((a, r) => a + r.amt, 0);
+  const R = rt('round') || 1, MIN = rt('min') || 0;
+  let gap = 0;
+  if (MIN > 0 && sub > 0 && sub < MIN) gap = MIN - sub;
+  const base = sub + gap;
+  const T = base > 0 ? Math.floor(base / R) * R : 0;
+  const adj = T - base;
+  $('o-sub').textContent = sub ? yen(sub) + ' 円' : '—';
+  $('o-adj').textContent = yen(adj) + ' 円';
+  $('r-adj').hidden = adj === 0;
+  $('o-T').innerHTML = yen(T) + '<small>円</small>';
+  const w = [];
+  if (gap) w.push('最低請負金額 ' + yen(MIN) + ' 円との差額 ' + yen(gap) + ' 円を1行足しています');
+  if (rows.some(r => r.editable && !(r.qty > 0))) w.push('本数が0の行があります');
+  $('n-items').innerHTML = w.join('<br>');
+  $('n-items').classList.toggle('on', w.length > 0);
+  LAST = { rows, sub, gap, adj, T, MIN };
+  return LAST;
+}
+let LAST = null;
+
+/* ════════ 引張試験 ════════ */
+function testCalc(src){
+  const tier = src ? src.tier : testTier;
+  const nRaw = src ? src.qty : numOf('t-qty');
+  const n = Math.max(3, Math.round(nRaw || 0));
+  const rep = src ? !!src.rep : $('t-rep').value === '1';
+  const j = P && P.test && P.test.jcaa && P.test.jcaa[tier], e = P && P.test && P.test.exec && P.test.exec[tier];
+  if (!j || !e) return { ok: false, n, rep, amt: 0, jSum: 0, eSum: 0, extra: Math.max(0, n - 3), clamped: nRaw < 3 };
+  const extra = n - 3;
+  const jSum = j.base + j.add * extra;
+  const eSum = e.base + e.add * extra + (rep ? (e.rep || 0) : 0);
+  const amt = $('i-basis').value === 'sekisan' ? jSum : eSum;
+  return { ok: true, n, rep, extra, j, e, jSum, eSum, amt, clamped: nRaw < 3 };
+}
+function renderTest(){
+  const t = testCalc();
+  let h = '<tr class="head"><td class="lbl"></td><td class="v">積算価格</td><td class="v">実行価格</td></tr>';
+  if (!t.ok) { $('testBody').innerHTML = h + '<tr><td class="lbl">引張試験の価格が単価設定にありません</td></tr>'; return; }
+  h += '<tr><td class="lbl">基本料（3本まで）</td><td class="v">' + yen(t.j.base) + '</td><td class="v">' + yen(t.e.base) + '</td></tr>';
+  if (t.extra > 0) h += '<tr><td class="lbl">追加ボルト ' + t.extra + '本 <span class="hint">積算 ' + yen(t.j.add) + ' 円／実行 ' + yen(t.e.add) + ' 円</span></td><td class="v">' + yen(t.j.add * t.extra) + '</td><td class="v">' + yen(t.e.add * t.extra) + '</td></tr>';
+  if (t.rep) h += '<tr><td class="lbl">試験報告書</td><td class="v">基本料に1部込み</td><td class="v">' + yen(t.e.rep || 0) + '</td></tr>';
+  h += '<tr class="sum"><td class="lbl">合計（税抜）</td><td class="v">' + yen(t.jSum) + ' 円</td><td class="v">' + yen(t.eSum) + ' 円</td></tr>';
+  h += '<tr class="info"><td class="lbl">1本あたり</td><td class="v">' + yen(t.jSum / t.n) + ' 円</td><td class="v">' + yen(t.eSum / t.n) + ' 円</td></tr>';
+  h += '<tr class="info"><td class="lbl">サイズ区分</td><td class="v" colspan="2">' + esc(TEST_LABEL[testTier]) + '</td></tr>';
+  if (t.clamped) h += '<tr class="info"><td class="lbl" colspan="3">試験本数は3本からです（3本として計算しました）</td></tr>';
+  $('testBody').innerHTML = h;
+}
+['t-qty', 't-rep'].forEach(id => { $(id).addEventListener('input', () => { renderTest(); renderItems(); }); $(id).addEventListener('change', () => { renderTest(); renderItems(); }); });
+$('i-basis').addEventListener('change', () => { calcUnit(); renderTest(); renderItems(); renderPreview(); });
+
+function showFormula(s, u){
+  if (!s) { $('formula').textContent = ''; return; }
+  const L = [];
+  L.push('工法 = ' + METHOD_LONG[s.method] + (s.method === 'MET' ? '' : '／' + BOLT_LABEL[s.boltKind]));
+  L.push('呼び = ' + s.bolt + (s.product ? '（' + s.product + '）' : '') + '　穿孔径 φ' + s.dia + 'mm');
+  L.push('穿孔長 = ' + s.emb + 'mm　突出し = ' + s.out + 'mm　全長 = ' + s.total + 'mm　方向 = ' + DIR_NAME[s.dir] + '（係数 ' + dirCoef(s.dir) + '）');
+  u.rows.forEach(r => L.push(r.label + ' = ' + yen(r.sek) + ' 円　→ 実行価格 ' + yen(r.exec) + ' 円（×' + rt('exec') + '%）'));
+  L.push('1本あたり単価 = ' + yen(u.sek) + ' 円（積算）／' + yen(u.exec) + ' 円（実行）');
+  L.push('手間請け = （穿孔工 ＋ 定着工）× ' + rt('laborOnly') + '% = ' + yen(u.temaSek) + ' 円（積算）／' + yen(u.temaExec) + ' 円（実行）');
+  L.push('※ 諸経費 ' + rt('oh') + '% は材料・加工の単価に含みます（帳票では別に足しません）');
+  if (LAST) L.push('小計 = ' + yen(LAST.sub) + ' 円' + (LAST.gap ? '　最低請負との差額 ' + yen(LAST.gap) + ' 円' : '') + (LAST.adj ? '　調整金額 ' + yen(LAST.adj) + ' 円（' + yen(rt('round')) + '円未満を値引き）' : '') + '　合計 = ' + yen(LAST.T) + ' 円（税抜）');
+  $('formula').textContent = L.join('\n');
+}
+
+/* ════════ 単価設定の画面（表は1回だけ作る。打つたびに作り直さない） ════════ */
+const FIELDS = [];
+function field(id, label, get, set, kind){ FIELDS.push({ id, label, get, set, kind }); }
+const RATE_LABEL = { matRate: '材料 掛け率(%)', labRate: '労務 掛け率(%)', exec: '実行価格 掛け率(%)', laborOnly: '手間請け 割増(%)',
+  lap: '異形鉄筋の突出し(呼び径×)', down: '下向き 係数', side: '横向き 係数', up: '上向き 係数',
+  fee: '一日の単価(円)', oh: '諸経費(%)', uni: 'メッキ加工費(円/kg)', dobu: 'ドブ 割増(%)', sus: 'ステンレス 割増(%)',
+  metDig: '金属系 施工費の基準(円)', metLoss: '金属系 損料の基準(円)',
+  eaFee: 'EA-500 1本(円)', eaVol: 'EA-500 使用容量(cm³)', elFee: 'EL360 1本(円)', elVol: 'EL360 使用容量(cm³)',
+  round: '端数処理', min: '最低請負金額(円)' };
+function buildSettingsUI(){
+  Object.keys(RATE_LABEL).forEach(k => field('s-' + k, RATE_LABEL[k],
+    () => P && P.rates ? P.rates[k] : null,
+    v => { if (P && P.rates) P.rates[k] = v; }, k === 'round' ? 'select' : 'num'));
+
+  const tr = (t, cells) => { const r = document.createElement('tr'); r.innerHTML = cells; t.appendChild(r); return r; };
+  const inp = (label, get, set) => {
+    const id = 'f' + FIELDS.length;
+    field(id, label, get, set, 'num');
+    return '<td><input type="text" class="n" id="' + id + '"></td>';
+  };
+
+  /* 異形鉄筋 */
+  let t = $('t-rebar');
+  t.innerHTML = '';
+  tr(t, '<th class="l">呼び</th><th>単重<br>kg/m</th><th>単価<br>円/kg</th><th>40D全長<br>mm</th><th>ナット<br>円</th><th>φ<br>カプセル</th><th>φ<br>注入</th>');
+  Object.keys(REBAR_SPEC).forEach(k => {
+    tr(t, '<td class="l">' + k + '</td><td>' + REBAR_SPEC[k][0] + '</td>' +
+      inp('異形鉄筋 ' + k + ' 単価(円/kg)', () => P.rebar && P.rebar[k] && P.rebar[k].kg, v => { if (P.rebar && P.rebar[k]) P.rebar[k].kg = v; }) +
+      '<td>' + REBAR_SPEC[k][1] + '</td>' +
+      inp('異形鉄筋 ' + k + ' ナット(円)', () => P.rebar && P.rebar[k] && P.rebar[k].nut, v => { if (P.rebar && P.rebar[k]) P.rebar[k].nut = v; }) +
+      '<td>' + (AP_DIA[k] || '—') + '</td><td>' + (REBAR_EA[k] ? REBAR_EA[k][0] : '—') + '</td>');
+  });
+
+  /* 全ネジボルト */
+  t = $('t-bolt'); t.innerHTML = '';
+  tr(t, '<th class="l">呼び</th><th>単重<br>kg/m</th><th>標準長<br>mm</th><th>カプセル<br>円/kg</th><th>カプセル<br>ナット等 円</th><th>注入<br>円/kg</th><th>注入<br>ナット等 円</th>');
+  Object.keys(BOLT_AP).forEach(k => {
+    tr(t, '<td class="l">' + k + '</td><td>' + BOLT_AP[k][0] + '</td><td>' + BOLT_AP[k][1] + '</td>' +
+      inp('全ネジ ' + k + ' カプセル 単価(円/kg)', () => P.bolt && P.bolt.ap[k] && P.bolt.ap[k].kg, v => { if (P.bolt && P.bolt.ap[k]) P.bolt.ap[k].kg = v; }) +
+      inp('全ネジ ' + k + ' カプセル ナット等(円)', () => P.bolt && P.bolt.ap[k] && P.bolt.ap[k].nut, v => { if (P.bolt && P.bolt.ap[k]) P.bolt.ap[k].nut = v; }) +
+      inp('全ネジ ' + k + ' 注入 単価(円/kg)', () => P.bolt && P.bolt.ea[k] && P.bolt.ea[k].kg, v => { if (P.bolt && P.bolt.ea[k]) P.bolt.ea[k].kg = v; }) +
+      inp('全ネジ ' + k + ' 注入 ナット等(円)', () => P.bolt && P.bolt.ea[k] && P.bolt.ea[k].nut, v => { if (P.bolt && P.bolt.ea[k]) P.bolt.ea[k].nut = v; }));
+  });
+
+  /* カプセル */
+  t = $('t-cap'); t.innerHTML = '';
+  tr(t, '<th class="l">穿孔長 mm</th><th>使用カプセル</th><th>価格 円</th>');
+  Object.keys(AP_CAP).forEach(b => {
+    tr(t, '<td class="grp" colspan="3">' + b + '　（穿孔径 φ' + (AP_DIA[b] || '—') + 'mm）</td>').className = 'grp';
+    AP_CAP[b].forEach((r, i) => {
+      tr(t, '<td class="l">' + (i === 0 ? '〜' + r[0] : (AP_CAP[b][i - 1][0] + 1) + '〜' + r[0]) + '</td><td>' + r[1] + '</td>' +
+        inp('カプセル ' + b + ' ' + r[1] + '(円)', () => P.cap && P.cap[b] && P.cap[b][i], v => { if (P.cap && P.cap[b]) P.cap[b][i] = v; }));
+    });
+  });
+
+  /* 金属系 */
+  t = $('t-metal'); t.innerHTML = '';
+  tr(t, '<th class="l">品番</th><th>ねじ</th><th>全長</th><th>穿孔径</th><th>埋込み</th><th>穿孔深さ</th><th>標準価格 円</th><th>歩掛率</th>');
+  ['C', 'BA', 'GA'].forEach(sr => {
+    tr(t, '<td colspan="8">' + SERIES_NAME[sr] + '</td>').className = 'grp';
+    Object.keys(METAL_SET[sr]).forEach(b => {
+      const m = METAL_SET[sr][b];
+      tr(t, '<td class="l">' + b + '</td><td>' + m[0] + '</td><td>' + m[1] + '</td><td>' + m[2] + '</td><td>' + m[3] + '</td><td>' + m[4] + '</td>' +
+        inp('金属系 ' + b + ' 標準価格(円)', () => P.metal && P.metal[sr] && P.metal[sr][b], v => { if (P.metal && P.metal[sr]) P.metal[sr][b] = v; }) +
+        '<td>' + (GRIP_RATE[m[0]] || '—') + '</td>');
+    });
+  });
+
+  /* 引張試験 */
+  t = $('t-test'); t.innerHTML = '';
+  tr(t, '<th class="l">サイズ区分</th><th>積算 基本料</th><th>積算 追加1本</th><th>実行 基本料</th><th>実行 追加1本</th><th>実行 報告書</th>');
+  [1, 2, 3].forEach(k => {
+    tr(t, '<td class="l">' + TEST_LABEL[k] + '</td>' +
+      inp('引張試験 区分' + k + ' 積算 基本料(円)', () => P.test && P.test.jcaa[k] && P.test.jcaa[k].base, v => { if (P.test && P.test.jcaa[k]) P.test.jcaa[k].base = v; }) +
+      inp('引張試験 区分' + k + ' 積算 追加1本(円)', () => P.test && P.test.jcaa[k] && P.test.jcaa[k].add, v => { if (P.test && P.test.jcaa[k]) P.test.jcaa[k].add = v; }) +
+      inp('引張試験 区分' + k + ' 実行 基本料(円)', () => P.test && P.test.exec[k] && P.test.exec[k].base, v => { if (P.test && P.test.exec[k]) P.test.exec[k].base = v; }) +
+      inp('引張試験 区分' + k + ' 実行 追加1本(円)', () => P.test && P.test.exec[k] && P.test.exec[k].add, v => { if (P.test && P.test.exec[k]) P.test.exec[k].add = v; }) +
+      inp('引張試験 区分' + k + ' 実行 報告書(円)', () => P.test && P.test.exec[k] && P.test.exec[k].rep, v => { if (P.test && P.test.exec[k]) P.test.exec[k].rep = v; }));
+  });
+
+  /* 打ち込んだら、その場の値だけを書き換えて計算し直す（表は作り直さない） */
+  FIELDS.forEach(f => {
+    const el = $(f.id); if (!el) return;
+    const on = () => {
+      if (!P) return;
+      if (f.kind === 'select') f.set(el.value);
+      else { const v = parseFloat(String(el.value).replace(/,/g, '')); f.set(el.value === '' ? null : (isFinite(v) ? v : null)); }
+      calcAll();
+    };
+    el.addEventListener('input', on); el.addEventListener('change', on);
+  });
+}
+function fillSettings(){
+  FIELDS.forEach(f => {
+    const el = $(f.id); if (!el) return;
+    let v = null; try { v = P ? f.get() : null; } catch(e) {}
+    el.value = (v == null) ? (f.kind === 'select' ? (el.options ? el.options[0].value : '') : '') : v;
+  });
+  $('t-labor').innerHTML = P && P.labor
+    ? '読み込み済み：異形鉄筋 ' + Object.keys(P.labor.ap || {}).length + '種・全ネジ（ミリ）' + Object.keys(P.labor.apb || {}).length + '種・全ネジ（インチ）' + Object.keys(P.labor.apbW || {}).length + '種。穿孔工・定着工・損料は穿孔長の刻みごとの表で、メーカーの積算ツールと同じ値です。変えるときは書き出したファイルを直して読み込んでください。'
+    : 'まだ読み込んでいません。下の「ファイルから読み込む」で、お渡しした「アンカー単価_初期登録.json」を選んでください。';
+}
+
+/* ════════ 共有（集計表と同じ Firebase・取引先マスタ・番号・請求もれチェック） ════════ */
+// 単価・自社情報（住所・振込先・登録番号）・取引先の情報はこのファイルに書かない。
+//   単価と諸率   … Firestore anchorsk/settings（この画面の「単価設定」から保存）
+//   取引先       … Firestore torihiki/master の clients（集計表の取引先マスタ。読むだけ）
+//   自社情報     … このPCの集計表の雛形（納品書・請求書.xlsx の「自社情報」シート）
+//   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
+//   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
+//   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
+const APP_VERSION = '0.9.0';
+const APP_KEY = 'anchorsk';
+const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
+  apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
+  authDomain: "tokuwa-apps.firebaseapp.com",
+  projectId: "tokuwa-apps",
+  storageBucket: "tokuwa-apps.firebasestorage.app",
+  messagingSenderId: "839555718133",
+  appId: "1:839555718133:web:678fb31e9b6a036fc59ebc"
+};
+const NOS_TYPE = APP_KEY;
+const LS_SET = 'TOKUWA_ANCHORSK_PRICES_V1';
+
+let db = null, auth = null, USER = null, CLIENTS = [], JISHA = null;
+const unsubs = [];
+const NOS = { mitsumori: '', nouhin: '', seikyu: '' };
+
+const pad2 = n => String(n).padStart(2, '0');
+const isoOf = dt => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+const todayStr = () => isoOf(new Date());
+const pd = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const jdate = dt => dt ? `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日` : '';
+const sdate = dt => dt ? `${dt.getFullYear()}/${dt.getMonth() + 1}/${dt.getDate()}` : '';
+
+/* ---------- 単価（anchorsk/settings） ---------- */
+let SAVED = null, EDITING = false;
+function applyPrices(o, keepEdit){
+  if (!o) return;
+  P = o;
+  if (!keepEdit) SAVED = JSON.stringify(o);
+  fillSettings(); fillSizes(); calcAll();
+}
+function loadLocalPrices(){ try { return JSON.parse(localStorage.getItem(LS_SET) || 'null'); } catch(e) { return null; } }
+function saveLocalPrices(o){ try { localStorage.setItem(LS_SET, JSON.stringify(o)); } catch(e) {} }
+function lockSettings(on){
+  EDITING = !on;
+  document.querySelectorAll('#set-box .panel input, #set-box .panel select').forEach(el => { if (el.type !== 'file') el.disabled = on; });
+  $('b-save').disabled = on; $('b-edit').hidden = !on; $('b-cancel').hidden = on;
+  $('lockbar').classList.toggle('editing', !on);
+  $('lock-msg').textContent = on ? '🔒 まちがって変えないよう、入力できないようにしています' : '✏️ 編集中です。まだ保存していません（上の金額には今の入力がそのまま出ます）';
+}
+function editSettings(){
+  if (!confirm('単価設定を編集します。\nここを変えると、見積り・納品書・請求書の金額が変わります。\n\n［OK］編集する\n［キャンセル］やめる')) return;
+  $('set-msg').textContent = '';
+  if (!P) { P = emptyPrices(); fillSettings(); }
+  lockSettings(false);
+}
+function cancelSettings(){
+  if (SAVED) applyPrices(JSON.parse(SAVED));
+  lockSettings(true);
+  $('set-msg').textContent = '元に戻しました（保存していません）';
+}
+function emptyPrices(){
+  const o = { cap: {}, rebar: {}, bolt: { ap: {}, ea: {} }, metal: { C: {}, BA: {}, GA: {} }, labor: { ap: {}, apb: {}, apbW: {} },
+    rates: {}, test: { jcaa: { 1: {}, 2: {}, 3: {} }, exec: { 1: {}, 2: {}, 3: {} } } };
+  Object.keys(AP_CAP).forEach(b => o.cap[b] = AP_CAP[b].map(() => null));
+  Object.keys(REBAR_SPEC).forEach(k => o.rebar[k] = { kg: null, nut: null });
+  Object.keys(BOLT_AP).forEach(k => { o.bolt.ap[k] = { kg: null, nut: null }; o.bolt.ea[k] = { kg: null, nut: null }; });
+  Object.keys(RATE_LABEL).forEach(k => o.rates[k] = null);
+  o.rates.round = 1000;
+  return o;
+}
+function priceDiff(a, b){
+  const out = [], show = v => (v == null || v === '') ? '空欄' : Number(v).toLocaleString('ja-JP');
+  const Pk = P; P = a;
+  const av = FIELDS.map(f => { try { return f.get(); } catch(e) { return null; } });
+  P = b;
+  const bv = FIELDS.map(f => { try { return f.get(); } catch(e) { return null; } });
+  P = Pk;
+  FIELDS.forEach((f, i) => { if ((av[i] ?? null) !== (bv[i] ?? null)) out.push(f.label + '：' + show(av[i]) + ' → ' + show(bv[i])); });
+  if (JSON.stringify(a && a.labor) !== JSON.stringify(b && b.labor)) out.push('穿孔工・定着工・損料の表（ファイルから読み込み）');
+  return out;
+}
+async function saveSettings(){
+  if (!EDITING || !P) return;
+  const changes = priceDiff(SAVED ? JSON.parse(SAVED) : null, P);
+  if (!changes.length) { $('set-msg').textContent = '変更はありません'; lockSettings(true); return; }
+  const shared = !!(db && USER);
+  if (!confirm(`次の ${changes.length} か所を変えて保存します。まちがいがないか確かめてください。\n\n${changes.slice(0, 25).join('\n')}${changes.length > 25 ? `\n…ほか ${changes.length - 25} か所` : ''}\n\n［OK］${shared ? '共有に保存（全員の金額が変わります）' : 'このPCにだけ保存'}\n［キャンセル］保存しない（編集にもどる）`)) return;
+  if (!shared) { saveLocalPrices(P); SAVED = JSON.stringify(P); lockSettings(true); $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
+  try {
+    await db.collection(APP_KEY).doc('settings').set(Object.assign({}, P, { updatedAt: new Date().toISOString(), updatedBy: USER.email || '' }));
+    saveLocalPrices(P); SAVED = JSON.stringify(P);
+    lockSettings(true);
+    $('set-msg').textContent = '共有に保存しました（' + new Date().toLocaleTimeString('ja-JP') + '）';
+  } catch(e) { console.error(e); $('set-msg').textContent = '共有に保存できませんでした：' + (e.message || e) + '（このPCには保存できます）'; saveLocalPrices(P); }
+}
+$('s-file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const o = JSON.parse(rd.result);
+      if (!o || !o.rates) throw new Error('単価のファイルではないようです');
+      applyPrices(o, true);
+      lockSettings(false);
+      $('set-msg').textContent = 'ファイルから読み込みました。中身を確かめて「変更点を確かめて保存」を押してください';
+    } catch(err) { $('set-msg').textContent = '読み込めませんでした：' + (err.message || err); }
+  };
+  rd.readAsText(f); e.target.value = '';
+});
+function exportSettings(){
+  if (!P) { $('set-msg').textContent = '単価がありません'; return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: 'application/json' }));
+  a.download = 'アンカー単価_' + todayStr() + '.json'; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ---------- 接続・ログイン（集計表と同じアカウント） ---------- */
+function cloudState(kind, msg){
+  $('cloud').classList.toggle('ok', kind === 'ok');
+  $('cloud').classList.toggle('ng', kind === 'ng');
+  $('cl-msg').textContent = msg;
+}
+function cloudInit(){
+  if (typeof firebase === 'undefined') { cloudState('ng', '共有の部品を読み込めませんでした（インターネット接続を確かめてください）。計算だけ使えます'); updateButtons(); return; }
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.firestore(app);
+  auth = firebase.auth(app);
+  auth.onAuthStateChanged(u => {
+    USER = u || null;
+    $('cl-login').style.display = USER ? 'none' : '';
+    $('cl-out').style.display = USER ? '' : 'none';
+    if (USER) { cloudState('ok', `共有につながっています（${USER.email || ''}）`); startListen(); }
+    else { cloudState('ng', '共有にログインしていません。集計表と同じメールアドレスでログインしてください', 'ng'); stopListen(); }
+    updateButtons(); docChanged();
+  });
+}
+async function cloudLogin(){
+  try { await auth.signInWithEmailAndPassword(val('cl-email'), $('cl-pass').value); $('cl-pass').value = ''; }
+  catch(e) { cloudState('ng', 'ログインできませんでした：' + (e.code || e.message || e)); }
+}
+function cloudLogout(){ if (auth) auth.signOut(); }
+function stopListen(){ unsubs.splice(0).forEach(u => { try { u(); } catch(e) {} }); }
+function startListen(){
+  stopListen();
+  unsubs.push(db.collection(APP_KEY).doc('settings').onSnapshot(d => {
+    if (!d.exists || EDITING) return;                 // 単価設定の編集中は上書きしない
+    const o = d.data();
+    applyPrices(o); saveLocalPrices(o);
+  }, e => { console.error('settings', e); $('set-msg').textContent = '共有の単価を読めませんでした：' + (e.message || e); }));
+  unsubs.push(db.collection('torihiki').doc('master').onSnapshot(d => {
+    const data = d.exists ? (d.data() || {}) : {};
+    CLIENTS = Array.isArray(data.clients) ? data.clients.filter(c => String(c['得意先名'] || '').trim()) : [];
+    renderClients();
+  }, e => console.error('master', e)));
+}
+function updateButtons(){ $('b-no').disabled = !USER; }
+
+/* ---------- 取引先（torihiki/master の clients。読むだけ） ---------- */
+function renderClients(){
+  const q = val('d-q');
+  const sel = $('d-client'), cur = sel.value;
+  const list = CLIENTS.map((c, i) => ({ c, i })).filter(({ c }) => !q ||
+    ['得意先名', 'フリガナ', '日報での表記', 'お客様コード'].some(k => String(c[k] || '').indexOf(q) >= 0));
+  sel.innerHTML = '<option value="">' + (CLIENTS.length ? '選んでください' : (USER ? '取引先マスタが空です' : 'ログインすると選べます')) + '</option>' +
+    list.map(({ c, i }) => `<option value="${i}">${esc(c['得意先名'])}${c['住所1'] ? '　' + esc(c['住所1']) : ''}</option>`).join('');
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  showClient();
+}
+const curClient = () => { const i = $('d-client').value; return i === '' ? null : CLIENTS[+i] || null; };
+function pickClient(){
+  const c = curClient();
+  $('d-person').value = c ? (c['担当者'] || '') : '';
+  $('d-keisho').value = (c && String(c['敬称'] || '').trim()) || '御中';
+  if (c) $('d-free').value = '';
+  docChanged();
+}
+function showClient(){
+  const c = curClient();
+  if (!c) { $('d-to').textContent = '—'; return; }
+  const f = k => String(c[k] || '').trim();
+  $('d-to').innerHTML = esc([f('郵便番号') && '〒' + f('郵便番号'), [f('住所1'), f('住所2')].filter(Boolean).join('　')].filter(Boolean).join(' ')) +
+    '<br>' + esc([f('TEL') && 'TEL ' + f('TEL'), f('FAX') && 'FAX ' + f('FAX'), f('お客様コード') && 'コード ' + f('お客様コード'), '締日 ' + (f('締日') || '末（空欄）')].filter(Boolean).join('　'));
+}
+
+/* ---------- 締め期間（集計表の getPeriodRange と同じ決まり） ---------- */
+function cutoffOf(c){
+  const v = String((c && c['締日']) || '').trim();
+  if (!v || v === '末' || v === '月末') return 0;
+  const n = parseInt(v.replace(/[^0-9]/g, ''), 10);
+  return isFinite(n) && n > 0 && n < 31 ? n : 0;
+}
+function getPeriodRange(yearMonth, cutoff){
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (cutoff === 0) {
+    const end = new Date(y, m, 0);
+    return { start: `${y}-${pad2(m)}-01`, end: `${y}-${pad2(m)}-${pad2(end.getDate())}` };
+  }
+  const prevY = m === 1 ? y - 1 : y, prevM = m === 1 ? 12 : m - 1;
+  return { start: `${prevY}-${pad2(prevM)}-${pad2(cutoff + 1)}`, end: `${y}-${pad2(m)}-${pad2(cutoff)}` };
+}
+function rangeOf(c){
+  const base = pd(val('d-to-date') || val('d-from') || val('d-date') || todayStr());
+  const N = cutoffOf(c);
+  let y = base.getFullYear(), m = base.getMonth() + 1;
+  if (N > 0 && base.getDate() > N) { m++; if (m > 12) { m = 1; y++; } }
+  return getPeriodRange(`${y}-${pad2(m)}`, N);
+}
+const nbKey = (client, site, range) => [client, site || '*', range.start, range.end].join('\u0001');
+function seikyuId(key){
+  let id = String(key).replace(/\u0001/g, '~').replace(/[\/.#$\[\]]/g, '-');
+  if (id.length > 280) {
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+    id = id.slice(0, 260) + '_' + (h >>> 0).toString(16);
+  }
+  return id;
+}
+
+/* ---------- 帳票の種類・№ ---------- */
+let KIND = 'mitsumori';
+const KIND_NAME = { mitsumori: '見積書', nouhin: '納品書', seikyu: '請求書' };
+const MI = { hash: '' };
+let lastClientName = '', lastKey = '', lastEnd = '';
+function setKind(k){
+  KIND = k;
+  document.querySelectorAll('.kinds button').forEach(b => b.classList.toggle('active', b.dataset.k === k));
+  document.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for.split(' ').indexOf(k) < 0; });
+  docMsg(''); okMsg('');
+  showNos(); docChanged();
+}
+const freeName = () => KIND === 'mitsumori' ? val('d-free') : '';
+const clientName = () => freeName() || (curClient() ? String(curClient()['得意先名'] || '').trim() : '');
+const idOf = (kind, no) => `${APP_KEY}_${kind}_${no}`;
+
+let docSeq = 0;
+async function docChanged(){
+  showClient();
+  const name = clientName();
+  if (name !== lastClientName) { lastClientName = name; NOS.mitsumori = ''; MI.hash = ''; }
+  const c = curClient(), site = val('d-site');
+  if (!c) { NOS.nouhin = ''; NOS.seikyu = ''; lastKey = ''; $('d-range').textContent = '—'; showNos(); renderPreview(); return; }
+  const rg = rangeOf(c);
+  $('d-range').textContent = `${sdate(pd(rg.start))} 〜 ${sdate(pd(rg.end))}（締日 ${String(c['締日'] || '').trim() || '末'}）`;
+  if (rg.end !== lastEnd) { lastEnd = rg.end; $('d-ddate').value = rg.end; }
+  const key = nbKey(c['得意先名'], site, rg);
+  if (key !== lastKey) { NOS.nouhin = ''; NOS.seikyu = ''; }
+  showNos(); renderPreview();
+  if (!db || !USER || !site || key === lastKey) return;
+  const my = ++docSeq;
+  try {
+    const rec = await getRecord(key);
+    if (my !== docSeq) return;
+    lastKey = key;
+    NOS.nouhin = noIn(rec.nouhin); NOS.seikyu = noIn(rec.seikyu);
+    $('d-dno').value = NOS.nouhin;
+    showNos(); renderPreview();
+  } catch(e) { console.error(e); }
+}
+const noIn = r => (r && r.nos && r.nos[NOS_TYPE]) ? String(r.nos[NOS_TYPE]) : '';
+function showNos(){
+  $('d-no-label').textContent = KIND_NAME[KIND] + ' No.';
+  $('d-no').textContent = NOS[KIND] || '—（まだ発番していません）';
+}
+async function getRecord(key){
+  const d = await db.collection('seikyu').doc(seikyuId(key)).get();
+  return d.exists ? (d.data().val || {}) : {};
+}
+async function markIssued(key, kind, no){
+  const ref = db.collection('seikyu').doc(seikyuId(key));
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const v = (snap.exists && snap.data().val) || {};
+    const rec = v[kind] || {};
+    v[kind] = { at: new Date().toISOString(), nos: Object.assign({}, rec.nos, { [NOS_TYPE]: no }) };
+    tx.set(ref, { key, val: v });
+  });
+}
+
+/* ---------- 自社情報（このPCの集計表の雛形「自社情報」シート） ---------- */
+function idbTemplate(){
+  return new Promise(res => {
+    let q;
+    try { q = indexedDB.open('tokuwa_shukei_files', 1); } catch(e) { res(null); return; }
+    q.onupgradeneeded = () => { try { q.result.createObjectStore('files'); } catch(e) {} };
+    q.onerror = () => res(null);
+    q.onsuccess = () => {
+      try {
+        const g = q.result.transaction('files').objectStore('files').get('template');
+        g.onsuccess = () => res(g.result || null);
+        g.onerror = () => res(null);
+      } catch(e) { res(null); }
+    };
+  });
+}
+async function openXlsx(buf){
+  const zip = await JSZip.loadAsync(buf);
+  const xml = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+  const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels'), ss = await xml('xl/sharedStrings.xml');
+  if (!wb || !rels) return null;
+  const textOf = node => [...node.getElementsByTagName('t')].filter(t => !(t.parentNode && t.parentNode.nodeName === 'rPh') && !(t.parentNode && t.parentNode.parentNode && t.parentNode.parentNode.nodeName === 'rPh')).map(t => t.textContent).join('');
+  const shared = ss ? [...ss.getElementsByTagName('si')].map(textOf) : [];
+  const RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const resolve = (base, target) => {
+    if (target.startsWith('/')) return target.slice(1);
+    const parts = base.split('/').slice(0, -1);
+    target.split('/').forEach(x => { if (x === '..') parts.pop(); else if (x !== '.') parts.push(x); });
+    return parts.join('/');
+  };
+  const sheetPath = name => {
+    const sh = [...wb.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === name);
+    if (!sh) return null;
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS(RNS, 'id');
+    const rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === rid);
+    return rel ? resolve('xl/workbook.xml', rel.getAttribute('Target')) : null;
+  };
+  return {
+    async cells(name){
+      const p = sheetPath(name); if (!p) return null;
+      const ws = await xml(p); if (!ws) return null;
+      const cells = {};
+      [...ws.getElementsByTagName('c')].forEach(c => {
+        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+        let x = '';
+        if (t === 's') x = v ? (shared[+v.textContent] || '') : '';
+        else if (t === 'inlineStr') { const is = c.getElementsByTagName('is')[0]; x = is ? textOf(is) : ''; }
+        else x = v ? v.textContent : '';
+        cells[c.getAttribute('r')] = String(x).trim();
+      });
+      return cells;
+    }
+  };
+}
+function jishaOf(cells){
+  const g = a => cells[a] || '';
+  return { name: g('B5'), rep: g('B6'), zip: g('B7'), addr: g('B8'), tel: g('B9'), fax: g('B10'), reg: g('B11'),
+    taxRate: Number(g('B13')) || 0.1, round: g('B14') || '切り捨て',
+    bank: [[g('B16'), g('B17'), g('B18')].filter(Boolean).join(' '), [g('B19'), g('B20'), g('B21')].filter(Boolean).join(' ')].filter(x => x.trim()),
+    holder: g('B22'), seikyuNote: g('B23'), nouhinNote: g('B24') };
+}
+async function loadJisha(){
+  if (JISHA) return JISHA;
+  const buf = await idbTemplate();
+  if (!buf || typeof JSZip === 'undefined') return null;
+  const x = await openXlsx(buf);
+  const cells = x && await x.cells('自社情報');
+  if (!cells) return null;
+  JISHA = jishaOf(cells);
+  return JISHA;
+}
+$('d-tpl').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const x = await openXlsx(await f.arrayBuffer());
+    const cells = x && await x.cells('自社情報');
+    if (!cells) throw new Error('「自社情報」シートが見つかりません');
+    JISHA = jishaOf(cells);
+    $('d-tpl-msg').textContent = '読み込みました：' + (JISHA.name || '（会社名が空です）');
+    renderPreview();
+  } catch(err) { $('d-tpl-msg').textContent = '読み込めませんでした：' + (err.message || err); }
+  e.target.value = '';
+});
+
+/* ---------- 帳票の中身（金額は積算のまま。部品の自動計算は使わない） ---------- */
+function docRows(short){
+  return itemRows(short).map(r => r.price == null
+    ? { name: r.name, spec: r.spec, qty: 1, unit: '式', amtFixed: r.amt }
+    : { name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price });
+}
+function docSums(){
+  const L = LAST || totals();
+  const s = [];
+  if (L.gap) s.push({ key: 'han', name: '最低請負金額との差額', amt: L.gap, fixed: true });
+  if (L.adj) s.push({ key: 'adj', name: '調整金額', amt: L.adj, fixed: true });
+  return s;
+}
+function periodText(){
+  const f = pd(val('d-from')), t = pd(val('d-to-date'));
+  if (!f && !t) return '';
+  if (!f || !t || isoOf(f) === isoOf(t)) return `施工日　${sdate(f || t)}`;
+  return `施工期間　${sdate(f)}〜${sdate(t)}`;
+}
+function buildDoc(kind, no){
+  const L = LAST || totals(), c = curClient(), site = val('d-site'), jisha = JISHA || {};
+  const f = k => String((c && c[k]) || '').trim();
+  const base = { kind, type: 'core', no: no || '', from: jisha, taxRate: jisha.taxRate, round: jisha.round };
+  if (kind === 'mitsumori') {
+    return Object.assign(base, { dateText: jdate(pd(val('d-date') || todayStr())),
+      to: { name: clientName(), keisho: val('d-keisho') || '御中', person: val('d-person') },
+      rows: docRows(true), sums: docSums(),
+      mitsumori: { kouji: site, basho: val('d-place'), kouki: val('d-kouki'), shiharai: val('d-shiharai'), yuko: val('d-yuko'),
+        notes: $('d-biko').value.replace(/\s+$/, '').split('\n'),
+        taxIncluded: $('d-taxin').checked, seal: $('d-seal').checked, tanto: $('d-tanto').checked } });
+  }
+  const dt = pd(val('d-ddate')) || (c ? pd(rangeOf(c).end) : new Date());
+  let rows, sums = [];
+  if (kind === 'nouhin') {
+    rows = [{ kind: 'head', name: site }];
+    if (periodText()) rows.push({ kind: 'head', name: periodText() });
+    rows = rows.concat(docRows());
+    sums = docSums();
+  } else {
+    rows = [{ name: `【${site}】`, qty: 1, unit: '式', price: L.T, ddate: val('d-dno') ? sdate(dt) : '', dno: val('d-dno') }];
+  }
+  return Object.assign(base, { dateText: jdate(dt),
+    to: { name: f('得意先名'), keisho: val('d-keisho') || f('敬称') || '御中', person: val('d-person'), zip: f('郵便番号'),
+      addr: [f('住所1'), f('住所2')].filter(Boolean).join('　'), tel: f('TEL'), fax: f('FAX'), code: f('お客様コード') },
+    rows, sums });
+}
+const hashOf = doc => JSON.stringify(Object.assign({}, doc, { no: '', from: null }));
+function docMsg(m){ $('d-msg').innerHTML = m || ''; $('d-msg').classList.toggle('on', !!m); }
+function okMsg(m){ $('d-ok').textContent = m ? `✅ ${m}（${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}）` : ''; $('d-ok').classList.toggle('on', !!m); }
+
+/* ---------- 印刷イメージ ---------- */
+let pvT = 0;
+function renderPreview(){
+  clearTimeout(pvT);
+  pvT = setTimeout(() => {
+    if (typeof Denpyo === 'undefined') return;
+    try { $('pv-in').innerHTML = Denpyo.render(buildDoc(KIND, NOS[KIND])).html; fitPreview(); } catch(e) { console.error(e); }
+  }, 200);
+}
+function fitPreview(){
+  const w = $('pv').clientWidth - 20, full = 202 * 96 / 25.4;
+  $('pv-in').style.zoom = w > 0 ? Math.min(1, w / full) : 1;
+}
+window.addEventListener('resize', fitPreview);
+
+/* ---------- 発番・保管・印刷 ---------- */
+async function ready(kind, save){
+  const L = totals();
+  if (typeof Denpyo === 'undefined') { docMsg('帳票の部品を読み込めませんでした（インターネット接続を確かめて、開き直してください）'); return false; }
+  if (!settingsOk()) { docMsg('単価が未設定です'); return false; }
+  if (!L.rows.length) { docMsg('明細がありません。「この条件を明細に入れる」で積算を足してください'); return false; }
+  if (L.rows.some(r => r.editable && !(r.qty > 0))) { docMsg('本数が0の行があります'); return false; }
+  if (kind === 'mitsumori' ? !clientName() : !curClient()) { docMsg(kind === 'mitsumori' ? '取引先を選ぶか、「マスタにないお客様」に名前を入れてください' : '取引先を選んでください'); return false; }
+  if (!val('d-site')) { docMsg('工事名（現場名）を入れてください'); return false; }
+  if (!(L.T > 0)) { docMsg('金額が0円です'); return false; }
+  const jisha = await loadJisha().catch(e => { console.error(e); return null; });
+  if ((!jisha || !jisha.name) && !(JISHA && JISHA.name)) { docMsg('このPCに集計表の雛形（納品書・請求書.xlsx）がありません。集計表で雛形を読み込んでから、もう一度押してください（下の「雛形ファイルを選ぶ」でも読めます）'); return false; }
+  return true;
+}
+async function assignNo(kind){
+  let no = NOS[kind];
+  try {
+    if (kind === 'mitsumori') {
+      const h = hashOf(buildDoc(kind, '')), date = pd(val('d-date') || todayStr());
+      if (no && MI.hash && MI.hash !== h) {
+        if (confirm('内容が前に出したときから変わっています。\n\n［OK］新しい№で出す（前の№は「差し替え済み」になります）\n［キャンセル］同じ№のまま出す')) {
+          const old = no;
+          no = await Denpyo.nextDocNo(db, 'mitsumori', date);
+          await db.collection('denpyo').doc(idOf('mitsumori', old)).set({ supersededBy: no, supersededAt: new Date().toISOString() }, { merge: true });
+        }
+      } else if (!no) no = await Denpyo.nextDocNo(db, 'mitsumori', date);
+      MI.hash = h;
+    } else {
+      const c = curClient(), rg = rangeOf(c), key = nbKey(c['得意先名'], val('d-site'), rg);
+      if (!no) { const rec = await getRecord(key); no = noIn(rec[kind]) || await Denpyo.nextDocNo(db, kind, pd(val('d-ddate')) || pd(rg.end)); }
+      await markIssued(key, kind, no);
+      lastKey = key;
+      if (kind === 'nouhin' && !val('d-dno')) $('d-dno').value = no;
+    }
+  } catch(e) { console.error(e); docMsg('№を共有から取れませんでした（通信の状態を確かめてください）'); return ''; }
+  NOS[kind] = no; showNos();
+  return no;
+}
+const FORM_IDS = ['i-basis', 'd-keisho', 'd-person', 'd-date', 'd-ddate', 'd-site', 'd-place', 'd-kouki', 'd-shiharai', 'd-yuko',
+  'd-biko', 'd-seal', 'd-tanto', 'd-taxin', 'd-from', 'd-to-date', 'd-dno', 'd-free'];
+async function storeDoc(kind, no, printed){
+  const doc = buildDoc(kind, no), hash = hashOf(doc);
+  const out = Denpyo.render(doc);
+  if (out.total !== LAST.T) console.warn('帳票の合計が積算と違います', out.total, LAST.T);
+  const c = curClient(), site = val('d-site'), id = idOf(kind, no), now = new Date().toISOString();
+  const rg = (kind !== 'mitsumori' && c) ? rangeOf(c) : { start: '', end: '' };
+  const form = {}; FORM_IDS.forEach(k => { form[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value; });
+  const pack = { form, items: ITEMS, test: TESTITEM, client: clientName(), fromMaster: !freeName(), hash };
+  const file = { html: out.html, doc: JSON.stringify(pack) }; if (printed) file.printedAt = now;
+  await db.collection('denpyoFile').doc(id).set(file, { merge: true });
+  const rec = { id, app: APP_KEY, kind, type: NOS_TYPE, client: clientName(), site, title: kind === 'mitsumori' ? site : '',
+    start: rg.start, end: rg.end, no, total: out.total, at: now, by: (USER && USER.email) || '', saved: true };
+  if (printed) rec.printed = true;
+  await db.collection('denpyo').doc(id).set(rec, { merge: true });
+  return out;
+}
+let busy = false;
+async function issueNo(){
+  if (busy) return; busy = true; docMsg(''); okMsg('');
+  try {
+    const kind = KIND;
+    if (!(await ready(kind, true))) return;
+    if (!USER || !db) { docMsg('共有にログインしてください（№を集計表と共通で取り、帳票台帳に保管するため）'); return; }
+    const had = NOS[kind], no = await assignNo(kind);
+    if (!no) return;
+    try { await storeDoc(kind, no, false); } catch(e) { console.error(e); docMsg(`№${esc(no)} は取りましたが、共有に保存できませんでした：` + esc(e.message || e)); return; }
+    okMsg(had === no ? `№${no} で保存しました` : `№${no} を発番して保存しました`);
+    renderPreview();
+  } finally { busy = false; }
+}
+async function waitImages(p){
+  const imgs = [...p.querySelectorAll('img')];
+  await Promise.race([Promise.all(imgs.map(i => (i.complete ? Promise.resolve() : new Promise(r => { i.onload = i.onerror = r; })).then(() => i.decode ? i.decode().catch(() => {}) : null))), new Promise(r => setTimeout(r, 4000))]);
+}
+async function printDoc(){
+  if (busy) return; busy = true; docMsg(''); okMsg('');
+  try {
+    const kind = KIND;
+    if (!(await ready(kind, false))) return;
+    let no = NOS[kind], out;
+    if (!no && USER && db) {
+      if (confirm('№がありません。発番して保存してから印刷しますか？\n\n［OK］発番して保存・印刷（帳票台帳に残ります）\n［キャンセル］試し刷り（№なし・保存しない）')) { no = await assignNo(kind); if (!no) return; }
+    } else if (no) {
+      if (!USER || !db) { docMsg('共有にログインしてください'); return; }
+      no = await assignNo(kind); if (!no) return;
+    }
+    if (no) {
+      try { out = await storeDoc(kind, no, true); } catch(e) { console.error(e); docMsg('共有に保存できませんでした（印刷していません）：' + esc(e.message || e)); return; }
+      okMsg(`№${no} を保存して印刷します`);
+    } else {
+      out = Denpyo.render(buildDoc(kind, ''));
+      okMsg('試し刷りです（№なし・保存していません）');
+    }
+    $('doc').innerHTML = out.html;
+    await waitImages($('doc'));
+    const old = document.title;
+    document.title = `${Denpyo.TITLE[kind].replace(/\s/g, '')}_${no || '試し刷り'}_${clientName()}_${val('d-site')}`;
+    document.body.classList.add('printing');
+    renderPreview();
+    setTimeout(() => { window.print(); document.title = old; }, 50);
+  } catch(e) {
+    console.error(e);
+    docMsg('帳票を作れませんでした：' + esc(e.message || e));
+  } finally { busy = false; }
+}
+window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
+
+/* ---------- 前に出した見積書を開き直す ---------- */
+async function openMitsumori(){
+  docMsg(''); okMsg('');
+  const no = hankaku(val('d-open')).replace(/\s/g, '');
+  if (!no) return docMsg('見積No.を入れてください');
+  if (!USER || !db) return docMsg('共有にログインしてください');
+  try {
+    const d = await db.collection('denpyoFile').doc(idOf('mitsumori', no)).get();
+    let p = null; try { p = d.exists && d.data().doc ? JSON.parse(d.data().doc) : null; } catch(e) {}
+    if (!p || !p.form) return docMsg(`見積No.${esc(no)} は、アンカー積算ツールで出した見積書の中にありません`);
+    FORM_IDS.forEach(k => { if (!(k in p.form) || !$(k)) return; if ($(k).type === 'checkbox') $(k).checked = !!p.form[k]; else $(k).value = p.form[k]; });
+    ITEMS = Array.isArray(p.items) ? p.items : []; TESTITEM = p.test || null;
+    seq = ITEMS.reduce((a, x) => Math.max(a, x.id || 0), 0);
+    $('d-q').value = ''; renderClients();
+    const i = p.fromMaster ? CLIENTS.findIndex(c => String(c['得意先名'] || '').trim() === p.client) : -1;
+    $('d-client').value = i >= 0 ? String(i) : '';
+    if (i < 0) $('d-free').value = p.client || '';
+    renderItems(); renderTest();
+    lastClientName = clientName(); NOS.mitsumori = no; MI.hash = p.hash || '';
+    setKind('mitsumori');
+    okMsg(`見積No.${no} を開きました。直して印刷すると、新しい№にするかをたずねます`);
+  } catch(e) { console.error(e); docMsg('開けませんでした：' + esc(e.message || e)); }
+}
+function newMitsumori(){
+  NOS.mitsumori = ''; MI.hash = ''; $('d-open').value = '';
+  docMsg(''); okMsg('見積書の№を外しました。次に発番すると新しい№になります（前の見積書はそのまま残ります）');
+  showNos(); renderPreview();
+}
+
+/* ---------- 日本語入力のまま打っても、数字・英字は半角にそろえる ---------- */
+function hankaku(t){ return String(t).replace(/[０-９Ａ-Ｚａ-ｚ＝．－＋／]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)); }
+const hankakuNum = t => hankaku(t).replace(/[ー―−]/g, '-').replace(/[、，,\s　円]/g, '').replace(/[。]/g, '.');
+function fixInput(el, num){
+  const v = num ? hankakuNum(el.value) : hankaku(el.value);
+  if (v !== el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+}
+document.addEventListener('compositionend', e => { const el = e.target; if (el && el.classList && el.classList.contains('n')) fixInput(el, true); });
+document.addEventListener('focusout', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('input[type=text],textarea')) return;
+  fixInput(el, el.classList.contains('n'));
+});
+
+/* ---------- はじめの状態 ---------- */
+function calcAll(){ calcUnit(); renderTest(); renderItems(); renderPreview(); }
+function resetToDefaults(){
+  document.querySelectorAll('input').forEach(el => {
+    el.setAttribute('autocomplete', el.type === 'password' ? 'current-password' : (el.type === 'email' ? 'username' : 'off'));
+    if (el.type === 'checkbox') el.checked = el.defaultChecked;
+    else if (el.type !== 'email' && el.type !== 'password' && el.type !== 'file') el.value = el.defaultValue;
+  });
+  document.querySelectorAll('select').forEach(el => {
+    const d = [...el.options].find(o => o.defaultSelected);
+    if (d) el.value = d.value;
+  });
+  $('d-date').value = todayStr();
+}
+buildSettingsUI();
+resetToDefaults();
+$('ver').textContent = 'v' + APP_VERSION;
+setPill('segMethod', method); setPill('segBolt', boltKind); setPill('segSeries', series); setPill('segTest', String(testTier));
+const local = loadLocalPrices();
+if (local) applyPrices(local); else { fillSettings(); }
+lockSettings(true);
+fillSizes();
+renderItems();
+renderTest();
+if (typeof Denpyo !== 'undefined') $('dp-css').textContent = Denpyo.CSS;
+renderClients();
+updateButtons();
+setKind('mitsumori');
+window.addEventListener('pageshow', e => { if (e.persisted) { resetToDefaults(); calcAll(); } });
+loadJisha().then(renderPreview).catch(e => console.error(e));
+cloudInit();
+</script>
+</body>
+</html>
