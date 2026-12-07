@@ -404,11 +404,13 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   </div>
   <div class="note floor" id="d-ok"></div>
   <div class="note warn" id="d-msg"></div>
-  <div class="reopen" data-for="mitsumori">
-    <span>前に出した見積書を直す</span>
-    <input type="text" id="d-open" class="n" placeholder="見積No.（例 0026012）">
-    <button type="button" onclick="openMitsumori()">開く</button>
-    <button type="button" onclick="newMitsumori()">新しい見積りにする（№を外す）</button>
+  <div class="reopen">
+    <span>前に出した帳票を開いて直す</span>
+    <select id="d-open-kind"><option value="mitsumori">見積書</option><option value="nouhin">納品書</option><option value="seikyu">請求書</option></select>
+    <input type="text" id="d-open" class="n" placeholder="No.（例 0026012）">
+    <button type="button" onclick="openDoc()">開く</button>
+    <button type="button" onclick="newMitsumori()" data-for="mitsumori">新しい見積りにする（№を外す）</button>
+    <span class="hint" style="flex:1 1 100%">保存した帳票の単価は、その時点のまま固定です（あとで単価設定を変えても変わりません）。見積書を開いてから「納品書」に切り替えると、見積りの単価のまま実績の本数に直して出せます</span>
   </div>
   <div class="reopen">
     <span>自社情報（住所・振込先）が読めないとき</span>
@@ -544,7 +546,11 @@ const TEST_LABEL = { 1: 'M8〜M16／W5/16〜W5/8／D10〜D16', 2: 'M20〜M24／W
 let P = null;                   // 単価。読み込めていないときは null
 let method = 'AP', boltKind = 'D', series = 'GA', testTier = 1;
 let known = ['emb', 'out'];     // 直近に確定した2つ。残り1つを自動計算
-let ITEMS = [], TESTITEM = null, seq = 0;
+let ITEMS = [], TESTITEM = null, seq = 0, DIRTY = false;
+/* 保存していない明細があるときは、閉じる・再読込の前に確かめる */
+window.addEventListener('beforeunload', e => {
+  if (DIRTY && (ITEMS.length || TESTITEM)) { e.preventDefault(); e.returnValue = ''; }
+});
 
 const rates = () => (P && P.rates) || {};
 const rt = k => { const v = rates()[k]; return typeof v === 'number' && isFinite(v) ? v : 0; };
@@ -905,13 +911,14 @@ $('btnAdd').addEventListener('click', () => {
   if (!s || !u || !u.ok) return;
   const qty = numOf('i-qty');
   if (!(qty > 0)) return;
+  DIRTY = true;
   ITEMS.push({ id: ++seq, s: JSON.parse(JSON.stringify(s)), qty: Math.round(qty), tema: $('i-tema').checked });
   renderItems();
   $('itemBody').closest('.card').scrollIntoView({ block: 'center', behavior: 'smooth' });
 });
 $('btnAddTest').addEventListener('click', () => {
   const t = testCalc(); if (!t.ok) return;
-  TESTITEM = { tier: testTier, qty: t.n, rep: t.rep };
+  TESTITEM = { tier: testTier, qty: t.n, rep: t.rep }; DIRTY = true;
   renderItems();
 });
 function renderItems(){
@@ -920,7 +927,7 @@ function renderItems(){
   if (!rows.length) { tb.innerHTML = '<tr><td class="empty" colspan="5">「この条件を明細に入れる」で積算を足していきます</td></tr>'; }
   else {
     tb.innerHTML = rows.map(r => '<tr>' +
-      '<td class="nm">' + esc(r.name) + '<span class="hint">' + esc(r.spec) + '</span></td>' +
+      '<td class="nm">' + esc(r.name) + '<span class="hint">' + esc(r.spec) + (r.fixed ? '　（保存した時点の単価）' : '') + '</span></td>' +
       '<td class="r">' + (r.editable
         ? '<input type="text" class="q n" data-id="' + r.id + '" value="' + r.qty + '"> 本'
         : r.qty + ' ' + r.unit) + '</td>' +
@@ -931,28 +938,45 @@ function renderItems(){
   tb.querySelectorAll('input.q').forEach(el => el.addEventListener('input', () => {
     const it = ITEMS.find(x => x.id === +el.dataset.id); if (!it) return;
     const q = parseFloat(String(el.value).replace(/,/g, ''));
-    it.qty = isFinite(q) && q > 0 ? Math.round(q) : 0;
+    it.qty = isFinite(q) && q > 0 ? Math.round(q) : 0; DIRTY = true;
     totals(); renderPreview();
   }));
   tb.querySelectorAll('button[data-del]').forEach(el => el.addEventListener('click', () => {
     const id = el.dataset.del;
     if (id === 'test') TESTITEM = null; else ITEMS = ITEMS.filter(x => x.id !== +id);
+    DIRTY = true;
     renderItems();
   }));
   totals();
 }
 /* 明細の行（画面・帳票で共通に使う） */
+/* 保存した帳票の単価は、その時点のまま固定する（あとで単価設定を変えても変わらない） */
+function freezeItem(it){
+  if (it.fix) return it;
+  const u = unitOf(it.s);
+  return Object.assign({}, it, { fix: { sek: u.sek, exec: u.exec, temaSek: u.temaSek, temaExec: u.temaExec } });
+}
+function freezeTest(t){
+  if (!t || t.fix) return t;
+  const c = testCalc(t);
+  return Object.assign({}, t, { fix: { jSum: c.jSum, eSum: c.eSum } });
+}
+function itemPrice(it){
+  if (!it.fix) return unitPrice(it.s, it.tema);
+  const sek = $('i-basis').value === 'sekisan';
+  return it.tema ? (sek ? it.fix.temaSek : it.fix.temaExec) : (sek ? it.fix.sek : it.fix.exec);
+}
 function itemRows(short){
   const out = [];
   ITEMS.forEach(it => {
-    const price = unitPrice(it.s, it.tema);
+    const price = itemPrice(it);
     out.push({ id: it.id, name: nameOf(it.s, it.tema), spec: specOf(it.s, short), qty: it.qty, unit: '本',
-      price, amt: Math.round(price * it.qty), editable: true });
+      price, amt: Math.round(price * it.qty), editable: true, fixed: !!it.fix });
   });
   if (TESTITEM) {
-    const t = testCalc(TESTITEM);
+    const amt = TESTITEM.fix ? ($('i-basis').value === 'sekisan' ? TESTITEM.fix.jSum : TESTITEM.fix.eSum) : testCalc(TESTITEM).amt;
     out.push({ id: 'test', name: 'あと施工アンカー 引張試験', spec: TEST_LABEL[TESTITEM.tier] + '　' + TESTITEM.qty + '本' + (TESTITEM.rep ? '・報告書あり' : ''),
-      qty: 1, unit: '式', price: null, amt: t.amt, editable: false });
+      qty: 1, unit: '式', price: null, amt, editable: false, fixed: !!TESTITEM.fix });
   }
   return out;
 }
@@ -1134,7 +1158,7 @@ function fillSettings(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const APP_KEY = 'anchorsk';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
@@ -1594,6 +1618,7 @@ async function assignNo(kind){
 const FORM_IDS = ['i-basis', 'd-keisho', 'd-person', 'd-date', 'd-ddate', 'd-site', 'd-place', 'd-kouki', 'd-shiharai', 'd-yuko',
   'd-biko', 'd-seal', 'd-tanto', 'd-taxin', 'd-from', 'd-to-date', 'd-dno', 'd-free'];
 async function storeDoc(kind, no, printed){
+  ITEMS = ITEMS.map(freezeItem); TESTITEM = freezeTest(TESTITEM); totals();   // 保存した時点の単価で固定
   const doc = buildDoc(kind, no), hash = hashOf(doc);
   const out = Denpyo.render(doc);
   if (out.total !== LAST.T) console.warn('帳票の合計が積算と違います', out.total, LAST.T);
@@ -1607,6 +1632,7 @@ async function storeDoc(kind, no, printed){
     start: rg.start, end: rg.end, no, total: out.total, at: now, by: (USER && USER.email) || '', saved: true };
   if (printed) rec.printed = true;
   await db.collection('denpyo').doc(id).set(rec, { merge: true });
+  DIRTY = false; renderItems();
   return out;
 }
 let busy = false;
@@ -1660,27 +1686,34 @@ async function printDoc(){
 }
 window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
 
-/* ---------- 前に出した見積書を開き直す ---------- */
-async function openMitsumori(){
+/* ---------- 前に出した帳票（見積書・納品書・請求書）を開き直す ---------- */
+async function openDoc(){
   docMsg(''); okMsg('');
-  const no = hankaku(val('d-open')).replace(/\s/g, '');
-  if (!no) return docMsg('見積No.を入れてください');
+  const kind = $('d-open-kind').value, no = hankaku(val('d-open')).replace(/\s/g, '');
+  if (!no) return docMsg('No.を入れてください');
   if (!USER || !db) return docMsg('共有にログインしてください');
+  if (DIRTY && (ITEMS.length || TESTITEM) && !confirm('保存していない明細があります。開くと今の明細は消えます。\n\n［OK］開く\n［キャンセル］やめる')) return;
   try {
-    const d = await db.collection('denpyoFile').doc(idOf('mitsumori', no)).get();
+    const d = await db.collection('denpyoFile').doc(idOf(kind, no)).get();
     let p = null; try { p = d.exists && d.data().doc ? JSON.parse(d.data().doc) : null; } catch(e) {}
-    if (!p || !p.form) return docMsg(`見積No.${esc(no)} は、アンカー積算ツールで出した見積書の中にありません`);
+    if (!p || !p.form) return docMsg(`${KIND_NAME[kind]} No.${esc(no)} は、アンカー積算ツールで出した帳票の中にありません（帳票台帳では見られます）`);
     FORM_IDS.forEach(k => { if (!(k in p.form) || !$(k)) return; if ($(k).type === 'checkbox') $(k).checked = !!p.form[k]; else $(k).value = p.form[k]; });
-    ITEMS = Array.isArray(p.items) ? p.items : []; TESTITEM = p.test || null;
+    ITEMS = (Array.isArray(p.items) ? p.items : []).map(freezeItem); TESTITEM = freezeTest(p.test || null);
     seq = ITEMS.reduce((a, x) => Math.max(a, x.id || 0), 0);
     $('d-q').value = ''; renderClients();
     const i = p.fromMaster ? CLIENTS.findIndex(c => String(c['得意先名'] || '').trim() === p.client) : -1;
     $('d-client').value = i >= 0 ? String(i) : '';
-    if (i < 0) $('d-free').value = p.client || '';
+    if (i < 0 && kind === 'mitsumori') $('d-free').value = p.client || '';
+    if (i < 0 && kind !== 'mitsumori') return docMsg(`取引先「${esc(p.client)}」が取引先マスタに見つかりません`);
     renderItems(); renderTest();
-    lastClientName = clientName(); NOS.mitsumori = no; MI.hash = p.hash || '';
-    setKind('mitsumori');
-    okMsg(`見積No.${no} を開きました。直して印刷すると、新しい№にするかをたずねます`);
+    lastClientName = clientName();
+    if (kind !== 'mitsumori') lastEnd = rangeOf(curClient()).end;      // 開いた帳票の日付を締日で上書きしない
+    setKind(kind);
+    await docChanged();
+    NOS[kind] = no; if (kind === 'mitsumori') MI.hash = p.hash || '';
+    if (kind === 'seikyu' && 'd-dno' in p.form) $('d-dno').value = p.form['d-dno'];
+    DIRTY = false; showNos(); renderPreview();
+    okMsg(`${KIND_NAME[kind]} No.${no} を開きました（保存した時点の単価のままです）` + (kind === 'mitsumori' ? '。直して印刷すると、新しい№にするかをたずねます' : '。直して印刷すると同じ№で保存し直します'));
   } catch(e) { console.error(e); docMsg('開けませんでした：' + esc(e.message || e)); }
 }
 function newMitsumori(){
