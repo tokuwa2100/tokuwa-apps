@@ -149,6 +149,11 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .itbl button.del{border:1px solid var(--field);background:#fff;color:#b00020;border-radius:8px;
     padding:6px 9px;font-size:13px;font-weight:800;cursor:pointer}
   .itbl td.amt{font-weight:900}
+  .itbl input.tx{width:100%;padding:6px 8px;font-size:14px;font-weight:700}
+  .itbl input.tx.sp{font-weight:400;font-size:12.5px;margin-top:3px;color:#444}
+  .itbl input.pr{width:96px;text-align:right;padding:7px 8px;font-weight:700}
+  .itbl input.ov,.bk input.ov{background:#fff8c5;border-color:#e0b400}
+  .bk input.sv{width:110px;text-align:right;padding:6px 8px;font-weight:700}
   .empty{padding:18px 6px;color:var(--muted);font-size:13px;text-align:center}
   @media(max-width:560px){
     .itbl thead{display:none}
@@ -340,12 +345,13 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
     <select id="i-basis"><option value="exec">実行価格</option><option value="sekisan">積算単価</option></select></div>
   <table class="bk" style="margin-top:6px">
     <tr class="sum"><td class="lbl">直接工事費 <span class="hint">明細の合計</span></td><td class="v" id="o-sub">—</td></tr>
-    <tr><td class="lbl">法定福利費 <span class="hint" id="o-frl"></span></td><td class="v" id="o-F">—</td></tr>
-    <tr><td class="lbl">諸経費 <span class="hint" id="o-grl"></span></td><td class="v" id="o-G">—</td></tr>
+    <tr><td class="lbl">法定福利費 <span class="hint" id="o-frl"></span></td><td class="v"><input type="text" class="sv n" id="o-F" data-ov="F"> 円</td></tr>
+    <tr><td class="lbl">諸経費 <span class="hint" id="o-grl"></span></td><td class="v"><input type="text" class="sv n" id="o-G" data-ov="G"> 円</td></tr>
     <tr id="r-gap"><td class="lbl">最低請負金額との差額</td><td class="v" id="o-gap">—</td></tr>
-    <tr id="r-adj"><td class="lbl">調整金額 <span class="hint">1,000円未満を値引き</span></td><td class="v" id="o-adj">—</td></tr>
+    <tr id="r-adj"><td class="lbl">調整金額 <span class="hint">1,000円未満を値引き</span></td><td class="v"><input type="text" class="sv n" id="o-adj" data-ov="adj"> 円</td></tr>
   </table>
   <div class="total"><span class="k">御見積金額（税抜）</span><span class="v" id="o-T">—<small>円</small></span></div>
+  <p class="hint" style="margin-top:8px">品名・仕様・本数・単価、法定福利費・諸経費・調整金額は、ここで直接直せます（黄色＝手で直した所）。空にすると計算どおりに戻ります。直した内容は保存した帳票にそのまま残ります。</p>
   <div class="note warn" id="n-items"></div>
 </div>
 
@@ -553,6 +559,7 @@ let P = null;                   // 単価。読み込めていないときは nu
 let method = 'AP', boltKind = 'D', series = 'GA', testTier = 1;
 let known = ['emb', 'out'];     // 直近に確定した2つ。残り1つを自動計算
 let ITEMS = [], TESTITEM = null, seq = 0, DIRTY = false;
+let OV = {};   // 合計欄を手で直した値（F 法定福利費・G 諸経費・adj 調整金額）
 /* 保存していない明細があるときは、閉じる・再読込の前に確かめる */
 window.addEventListener('beforeunload', e => {
   if (DIRTY && (ITEMS.length || TESTITEM)) { e.preventDefault(); e.returnValue = ''; }
@@ -933,20 +940,33 @@ function renderItems(){
   if (!rows.length) { tb.innerHTML = '<tr><td class="empty" colspan="5">「この条件を明細に入れる」で積算を足していきます</td></tr>'; }
   else {
     tb.innerHTML = rows.map(r => '<tr>' +
-      '<td class="nm">' + esc(r.name) + '<span class="hint">' + esc(r.spec) + (r.fixed ? '　（保存した時点の単価）' : '') + '</span></td>' +
+      '<td class="nm"><input type="text" class="tx' + (r.ov.name ? ' ov' : '') + '" data-id="' + r.id + '" data-f="name" value="' + esc(r.name) + '">' +
+        '<input type="text" class="tx sp' + (r.ov.spec ? ' ov' : '') + '" data-id="' + r.id + '" data-f="spec" value="' + esc(r.spec) + '">' +
+        (r.fixed ? '<span class="hint">保存した時点の単価</span>' : '') + '</td>' +
       '<td class="r">' + (r.editable
-        ? '<input type="text" class="q n" data-id="' + r.id + '" value="' + r.qty + '"> 本'
+        ? '<input type="text" class="q n" data-id="' + r.id + '" data-f="qty" value="' + r.qty + '"> 本'
         : r.qty + ' ' + r.unit) + '</td>' +
-      '<td class="r">' + (r.price == null ? '—' : yen(r.price)) + '</td>' +
-      '<td class="r amt">' + yen(r.amt) + '</td>' +
+      '<td class="r">' + (r.editable
+        ? '<input type="text" class="pr n' + (r.ov.price ? ' ov' : '') + '" data-id="' + r.id + '" data-f="price" value="' + (r.ov.price ? r.price : '') + '" placeholder="' + yen(r.auto) + '">'
+        : '—') + '</td>' +
+      '<td class="r amt">' + (r.editable ? '<span id="amt-' + r.id + '">' + yen(r.amt) + '</span>'
+        : '<input type="text" class="pr n' + (r.ov.amt ? ' ov' : '') + '" data-id="' + r.id + '" data-f="amt" value="' + (r.ov.amt ? r.amt : '') + '" placeholder="' + yen(r.auto) + '">') + '</td>' +
       '<td class="r"><button type="button" class="del" data-del="' + r.id + '">消す</button></td></tr>').join('');
   }
-  tb.querySelectorAll('input.q').forEach(el => el.addEventListener('input', () => {
-    const it = ITEMS.find(x => x.id === +el.dataset.id); if (!it) return;
-    const q = parseFloat(String(el.value).replace(/,/g, ''));
-    it.qty = isFinite(q) && q > 0 ? Math.round(q) : 0; DIRTY = true;
+  /* 打つたびに表を作り直さない（続けて打てるように）。金額の欄と合計だけ書き換える */
+  tb.querySelectorAll('input[data-f]').forEach(el => el.addEventListener('input', () => {
+    const id = el.dataset.id, f = el.dataset.f;
+    const it = id === 'test' ? TESTITEM : ITEMS.find(x => x.id === +id); if (!it) return;
+    const raw = el.value.trim(), num = parseFloat(raw.replace(/,/g, ''));
+    if (f === 'qty') it.qty = isFinite(num) && num > 0 ? Math.round(num) : 0;
+    else if (f === 'price' || f === 'amt') { const k = f === 'price' ? 'priceO' : 'amtO'; if (raw === '' || !isFinite(num)) delete it[k]; else it[k] = Math.round(num); el.classList.toggle('ov', k in it); }
+    else { const k = f + 'O'; if (raw === '') delete it[k]; else it[k] = raw; el.classList.toggle('ov', raw !== ''); }
+    DIRTY = true;
+    const r = itemRows().find(x => String(x.id) === id);
+    if (r && $('amt-' + id)) $('amt-' + id).textContent = yen(r.amt);
     totals(); renderPreview();
   }));
+  tb.querySelectorAll('input.tx').forEach(el => el.addEventListener('blur', () => { if (el.value.trim() === '') { const r = itemRows().find(x => String(x.id) === el.dataset.id); if (r) el.value = r[el.dataset.f]; } }));
   tb.querySelectorAll('button[data-del]').forEach(el => el.addEventListener('click', () => {
     const id = el.dataset.del;
     if (id === 'test') TESTITEM = null; else ITEMS = ITEMS.filter(x => x.id !== +id);
@@ -975,40 +995,56 @@ function itemPrice(it){
 function itemRows(short){
   const out = [];
   ITEMS.forEach(it => {
-    const price = itemPrice(it);
-    out.push({ id: it.id, name: nameOf(it.s, it.tema), spec: specOf(it.s, short), qty: it.qty, unit: '本',
-      price, amt: Math.round(price * it.qty), editable: true, fixed: !!it.fix });
+    const auto = itemPrice(it), price = it.priceO != null ? it.priceO : auto;
+    out.push({ id: it.id, name: it.nameO || nameOf(it.s, it.tema), spec: it.specO != null ? it.specO : specOf(it.s, short), qty: it.qty, unit: '本',
+      price, auto, amt: Math.round(price * it.qty), editable: true, fixed: !!it.fix,
+      ov: { name: !!it.nameO, spec: it.specO != null, price: it.priceO != null } });
   });
   if (TESTITEM) {
-    const amt = TESTITEM.fix ? ($('i-basis').value === 'sekisan' ? TESTITEM.fix.jSum : TESTITEM.fix.eSum) : testCalc(TESTITEM).amt;
-    out.push({ id: 'test', name: 'あと施工アンカー 引張試験', spec: TEST_LABEL[TESTITEM.tier] + '　' + TESTITEM.qty + '本' + (TESTITEM.rep ? '・報告書あり' : ''),
-      qty: 1, unit: '式', price: null, amt, editable: false, fixed: !!TESTITEM.fix });
+    const auto = TESTITEM.fix ? ($('i-basis').value === 'sekisan' ? TESTITEM.fix.jSum : TESTITEM.fix.eSum) : testCalc(TESTITEM).amt;
+    const T = TESTITEM;
+    out.push({ id: 'test', name: T.nameO || 'あと施工アンカー 引張試験', spec: T.specO != null ? T.specO : TEST_LABEL[T.tier] + '　' + T.qty + '本' + (T.rep ? '・報告書あり' : ''),
+      qty: 1, unit: '式', price: null, auto, amt: T.amtO != null ? T.amtO : auto, editable: false, fixed: !!T.fix,
+      ov: { name: !!T.nameO, spec: T.specO != null, amt: T.amtO != null } });
   }
   return out;
 }
+function showOv(id, k, v, auto){
+  const el = $(id); if (document.activeElement === el) return;   // 打っている途中は書き換えない
+  el.value = OV[k] != null ? OV[k] : '';
+  el.placeholder = yen(auto);
+  el.classList.toggle('ov', OV[k] != null);
+}
+['o-F', 'o-G', 'o-adj'].forEach(id => $(id).addEventListener('input', () => {
+  const el = $(id), k = el.dataset.ov, raw = el.value.trim(), n = parseFloat(raw.replace(/,/g, ''));
+  if (raw === '' || !isFinite(n)) delete OV[k]; else OV[k] = Math.round(n);
+  el.classList.toggle('ov', OV[k] != null);
+  DIRTY = true; totals(); renderPreview();
+}));
 function totals(){
   const rows = itemRows();
   const C = rows.reduce((a, r) => a + r.amt, 0);                 // 直接工事費＝明細の合計
   const R = rt('round') || 1, MIN = rt('min') || 0;
   const fr = rt('fr') / 100, gr = rt('gr') / 100, FMIN = rt('fmin') || 0;
   const Fcalc = Math.round(C * fr);
-  const F = C > 0 ? Math.max(Fcalc, FMIN) : 0;                     // 法定福利費（目地カッターと同じ：率で出して最低額を下回ればその額）
-  const G = C > 0 ? Math.round(C * gr) : 0;                        // 諸経費
+  const Fa = C > 0 ? Math.max(Fcalc, FMIN) : 0, F = OV.F != null ? OV.F : Fa;                     // 法定福利費（目地カッターと同じ：率で出して最低額を下回ればその額）
+  const Ga = C > 0 ? Math.round(C * gr) : 0, G = OV.G != null ? OV.G : Ga;                        // 諸経費
   const sub = C + F + G;
   let gap = 0;
   if (MIN > 0 && C > 0 && sub < MIN) gap = MIN - sub;              // 最低請負金額は法定福利費・諸経費込みで見る
   const base = sub + gap;
-  const T = base > 0 ? Math.floor(base / R) * R : 0;
-  const adj = T - base;
+  const Ta = base > 0 ? Math.floor(base / R) * R : 0;
+  const adjA = Ta - base, adj = OV.adj != null ? OV.adj : adjA;
+  const T = base + adj;
   $('o-sub').textContent = C ? yen(C) + ' 円' : '—';
-  $('o-F').textContent = yen(F) + ' 円';
+  showOv('o-F', 'F', F, Fa);
   $('o-frl').textContent = (C > 0 && Fcalc < FMIN) ? '（最低額）' : '（' + rt('fr') + '%）';
-  $('o-G').textContent = yen(G) + ' 円';
+  showOv('o-G', 'G', G, Ga);
   $('o-grl').textContent = '（' + rt('gr') + '%）';
   $('o-gap').textContent = yen(gap) + ' 円';
   $('r-gap').hidden = gap === 0;
-  $('o-adj').textContent = yen(adj) + ' 円';
-  $('r-adj').hidden = adj === 0;
+  showOv('o-adj', 'adj', adj, adjA);
+  $('r-adj').hidden = adj === 0 && OV.adj == null;
   $('o-T').innerHTML = yen(T) + '<small>円</small>';
   const w = [];
   if (gap) w.push('最低請負金額 ' + yen(MIN) + ' 円との差額 ' + yen(gap) + ' 円を1行足しています');
@@ -1175,7 +1211,7 @@ function fillSettings(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
-const APP_VERSION = '0.9.3';
+const APP_VERSION = '0.9.4';
 const APP_KEY = 'anchorsk';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
@@ -1645,7 +1681,7 @@ async function storeDoc(kind, no, printed){
   const c = curClient(), site = val('d-site'), id = idOf(kind, no), now = new Date().toISOString();
   const rg = (kind !== 'mitsumori' && c) ? rangeOf(c) : { start: '', end: '' };
   const form = {}; FORM_IDS.forEach(k => { form[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value; });
-  const pack = { form, items: ITEMS, test: TESTITEM, client: clientName(), fromMaster: !freeName(), hash };
+  const pack = { form, items: ITEMS, test: TESTITEM, ov: OV, client: clientName(), fromMaster: !freeName(), hash };
   const file = { html: out.html, doc: JSON.stringify(pack) }; if (printed) file.printedAt = now;
   await db.collection('denpyoFile').doc(id).set(file, { merge: true });
   const rec = { id, app: APP_KEY, kind, type: NOS_TYPE, client: clientName(), site, title: kind === 'mitsumori' ? site : '',
@@ -1718,7 +1754,7 @@ async function openDoc(){
     let p = null; try { p = d.exists && d.data().doc ? JSON.parse(d.data().doc) : null; } catch(e) {}
     if (!p || !p.form) return docMsg(`${KIND_NAME[kind]} No.${esc(no)} は、アンカー積算ツールで出した帳票の中にありません（帳票台帳では見られます）`);
     FORM_IDS.forEach(k => { if (!(k in p.form) || !$(k)) return; if ($(k).type === 'checkbox') $(k).checked = !!p.form[k]; else $(k).value = p.form[k]; });
-    ITEMS = (Array.isArray(p.items) ? p.items : []).map(freezeItem); TESTITEM = freezeTest(p.test || null);
+    ITEMS = (Array.isArray(p.items) ? p.items : []).map(freezeItem); TESTITEM = freezeTest(p.test || null); OV = p.ov || {};
     seq = ITEMS.reduce((a, x) => Math.max(a, x.id || 0), 0);
     $('d-q').value = ''; renderClients();
     const i = p.fromMaster ? CLIENTS.findIndex(c => String(c['得意先名'] || '').trim() === p.client) : -1;
