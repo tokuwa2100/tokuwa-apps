@@ -1158,7 +1158,7 @@ function fillSettings(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
-const APP_VERSION = '0.9.1';
+const APP_VERSION = '0.9.2';
 const APP_KEY = 'anchorsk';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
@@ -1239,7 +1239,8 @@ async function saveSettings(){
   if (!confirm(`次の ${changes.length} か所を変えて保存します。まちがいがないか確かめてください。\n\n${changes.slice(0, 25).join('\n')}${changes.length > 25 ? `\n…ほか ${changes.length - 25} か所` : ''}\n\n［OK］${shared ? '共有に保存（全員の金額が変わります）' : 'このPCにだけ保存'}\n［キャンセル］保存しない（編集にもどる）`)) return;
   if (!shared) { saveLocalPrices(P); SAVED = JSON.stringify(P); lockSettings(true); $('set-msg').textContent = 'このPCにだけ保存しました（共有にログインすると全員に反映できます）'; return; }
   try {
-    await db.collection(APP_KEY).doc('settings').set(Object.assign({}, P, { updatedAt: new Date().toISOString(), updatedBy: USER.email || '' }));
+    // Firestore は配列の中の配列（労務の表）をそのまま持てないので、単価は JSON の文字列で1つにまとめて置く
+    await db.collection(APP_KEY).doc('settings').set({ json: JSON.stringify(P), updatedAt: new Date().toISOString(), updatedBy: USER.email || '' });
     saveLocalPrices(P); SAVED = JSON.stringify(P);
     lockSettings(true);
     $('set-msg').textContent = '共有に保存しました（' + new Date().toLocaleTimeString('ja-JP') + '）';
@@ -1296,7 +1297,8 @@ function startListen(){
   stopListen();
   unsubs.push(db.collection(APP_KEY).doc('settings').onSnapshot(d => {
     if (!d.exists || EDITING) return;                 // 単価設定の編集中は上書きしない
-    const o = d.data();
+    let o = d.data();
+    try { if (o && typeof o.json === 'string') o = JSON.parse(o.json); } catch(e) { console.error(e); return; }
     applyPrices(o); saveLocalPrices(o);
   }, e => { console.error('settings', e); $('set-msg').textContent = '共有の単価を読めませんでした：' + (e.message || e); }));
   unsubs.push(db.collection('torihiki').doc('master').onSnapshot(d => {
