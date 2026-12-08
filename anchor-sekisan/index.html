@@ -149,6 +149,11 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
   .itbl button.del{border:1px solid var(--field);background:#fff;color:#b00020;border-radius:8px;
     padding:6px 9px;font-size:13px;font-weight:800;cursor:pointer}
   .itbl td.amt{font-weight:900}
+  .itbl tr.ed td{background:#e8f3f7}
+  .itbl tr.ed td:first-child{box-shadow:inset 4px 0 0 #1f6f8b}
+  .itbl button.edit{border:1px solid #1f6f8b;background:#fff;color:#1f6f8b;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12.5px;cursor:pointer;margin-bottom:4px}
+  .edbar{display:none;margin:10px 0 0;padding:9px 12px;border-radius:10px;background:#e8f3f7;color:#16566c;font-size:13px;font-weight:700;line-height:1.5}
+  .edbar.on{display:block}
   .itbl input.tx{width:100%;padding:6px 8px;font-size:14px;font-weight:700}
   .itbl input.tx.sp{font-weight:400;font-size:12.5px;margin-top:3px;color:#444}
   .itbl input.pr{width:96px;text-align:right;padding:7px 8px;font-weight:700}
@@ -324,7 +329,9 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
       <input type="checkbox" id="i-tema"></div>
     <div class="btns">
       <button type="button" class="green" id="btnAdd">この条件を明細に入れる</button>
+      <button type="button" class="btn" id="btnEdDone" hidden style="background:#fff;color:#1f6f8b;border:1px solid #1f6f8b">この行の直しを終える</button>
     </div>
+    <div class="edbar" id="edbar"></div>
     <div class="note warn" id="n-warn"></div>
   </div>
 
@@ -559,6 +566,7 @@ let P = null;                   // 単価。読み込めていないときは nu
 let method = 'AP', boltKind = 'D', series = 'GA', testTier = 1;
 let known = ['emb', 'out'];     // 直近に確定した2つ。残り1つを自動計算
 let ITEMS = [], TESTITEM = null, seq = 0, DIRTY = false;
+let EDIT = null;   // 上の条件と連動して直している明細の行（id）
 let OV = {};   // 合計欄を手で直した値（F 法定福利費・G 諸経費・adj 調整金額）
 /* 保存していない明細があるときは、閉じる・再読込の前に確かめる */
 window.addEventListener('beforeunload', e => {
@@ -814,7 +822,15 @@ bindPills('segMethod', v => {
 });
 bindPills('segBolt', v => { boltKind = v; fillSizes(); });
 bindPills('segSeries', v => { series = v; fillSizes(); });
-bindPills('segTest', v => { testTier = +v; renderTest(); });
+bindPills('segTest', v => { testTier = +v; syncTest(); renderTest(); renderItems(); });
+/* 引張試験を明細に入れた後も、試験の条件を変えたらすぐ明細に反映する */
+function syncTest(){
+  if (!TESTITEM) return;
+  const t = testCalc();
+  TESTITEM.tier = testTier; TESTITEM.qty = t.n; TESTITEM.rep = t.rep;
+  delete TESTITEM.fix; delete TESTITEM.amtO;
+  DIRTY = true;
+}
 
 function fillSizes(){
   const list = sizeList(), sel = $('i-size'), prev = sel.value;
@@ -915,8 +931,64 @@ function calcUnit(){
   $('n-warn').innerHTML = w.join('<br>');
   $('n-warn').classList.toggle('on', w.length > 0);
   showFormula(s, u);
+  liveEdit(s, u);
   return u;
 }
+/* 明細の行を直している間は、上の条件を変えるとすぐその行（と見積り）に反映する */
+let LOADING = false;
+function liveEdit(s, u){
+  if (LOADING || EDIT == null) return;
+  const it = ITEMS.find(x => x.id === EDIT);
+  if (!it) { setEdit(null); return; }
+  if (!s || !u || !u.ok) return;
+  const qty = numOf('i-qty');
+  const key = x => ['method', 'boltKind', 'series', 'product', 'bolt', 'dir', 'plate', 'emb', 'out', 'total'].map(k => x[k]).join('|');
+  const nq = qty > 0 ? Math.round(qty) : it.qty;
+  const changed = key(s) !== key(it.s) || $('i-tema').checked !== !!it.tema;
+  if (!changed && nq === it.qty) return;   // 何も変えていない（開いただけ）なら単価はそのまま
+  it.qty = nq;
+  if (changed) {
+    it.s = JSON.parse(JSON.stringify(s));
+    it.tema = $('i-tema').checked;
+    delete it.fix; delete it.priceO;   // 条件を変えたので、いまの単価で出し直す
+  }
+  DIRTY = true;
+  renderItems();
+}
+function setEdit(id){
+  EDIT = id;
+  const n = id == null ? 0 : ITEMS.findIndex(x => x.id === id) + 1;
+  $('btnAdd').textContent = id == null ? 'この条件を明細に入れる' : 'この条件で別の行を足す';
+  $('btnEdDone').hidden = id == null;
+  $('edbar').classList.toggle('on', id != null);
+  $('edbar').textContent = id == null ? '' : '明細の ' + n + ' 行目を直しています。上の条件（材質・長さ・本数など）を変えると、すぐ明細と見積りに反映します';
+}
+/* 明細の行の条件を上の入力欄に戻す */
+function loadItem(id){
+  const it = ITEMS.find(x => x.id === id); if (!it) return;
+  const s = it.s;
+  LOADING = true;
+  try {
+    method = s.method; setPill('segMethod', method);
+    if (s.method === 'MET') { series = s.series; setPill('segSeries', series); }
+    else { boltKind = s.boltKind; setPill('segBolt', boltKind); }
+    fillSizes();
+    $('i-size').value = s.method === 'MET' ? s.product : s.bolt;
+    $('i-dir').value = s.dir || 'down';
+    if (s.plate) $('i-plate').value = s.plate;
+    if (s.method !== 'MET') {
+      $('i-emb').value = s.emb; $('i-out').value = s.out; $('i-total').value = s.total;
+      known = ['emb', 'out']; syncTri();
+    }
+    $('i-qty').value = it.qty;
+    $('i-tema').checked = !!it.tema;
+  } finally { LOADING = false; }
+  setEdit(id);
+  calcUnit();
+  renderItems();
+  $('i-size').closest('.card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+$('btnEdDone').addEventListener('click', () => { setEdit(null); renderItems(); });
 
 /* ════════ 明細 ════════ */
 $('btnAdd').addEventListener('click', () => {
@@ -926,20 +998,21 @@ $('btnAdd').addEventListener('click', () => {
   if (!(qty > 0)) return;
   DIRTY = true;
   ITEMS.push({ id: ++seq, s: JSON.parse(JSON.stringify(s)), qty: Math.round(qty), tema: $('i-tema').checked });
+  setEdit(seq);   // 入れた行は、続けて条件を変えるとそのまま直る
   renderItems();
   $('itemBody').closest('.card').scrollIntoView({ block: 'center', behavior: 'smooth' });
 });
 $('btnAddTest').addEventListener('click', () => {
   const t = testCalc(); if (!t.ok) return;
   TESTITEM = { tier: testTier, qty: t.n, rep: t.rep }; DIRTY = true;
-  renderItems();
+  renderTest(); renderItems();
 });
 function renderItems(){
   const tb = $('itemBody');
   const rows = itemRows();
   if (!rows.length) { tb.innerHTML = '<tr><td class="empty" colspan="5">「この条件を明細に入れる」で積算を足していきます</td></tr>'; }
   else {
-    tb.innerHTML = rows.map(r => '<tr>' +
+    tb.innerHTML = rows.map(r => '<tr' + (r.id === EDIT ? ' class="ed"' : '') + '>' +
       '<td class="nm"><input type="text" class="tx' + (r.ov.name ? ' ov' : '') + '" data-id="' + r.id + '" data-f="name" value="' + esc(r.name) + '">' +
         '<input type="text" class="tx sp' + (r.ov.spec ? ' ov' : '') + '" data-id="' + r.id + '" data-f="spec" value="' + esc(r.spec) + '">' +
         (r.fixed ? '<span class="hint">保存した時点の単価</span>' : '') + '</td>' +
@@ -951,14 +1024,15 @@ function renderItems(){
         : '—') + '</td>' +
       '<td class="r amt">' + (r.editable ? '<span id="amt-' + r.id + '">' + yen(r.amt) + '</span>'
         : '<input type="text" class="pr n' + (r.ov.amt ? ' ov' : '') + '" data-id="' + r.id + '" data-f="amt" value="' + (r.ov.amt ? r.amt : '') + '" placeholder="' + yen(r.auto) + '">') + '</td>' +
-      '<td class="r"><button type="button" class="del" data-del="' + r.id + '">消す</button></td></tr>').join('');
+      '<td class="r">' + (r.id !== 'test' ? (r.id === EDIT ? '<span class="hint" style="display:block;color:#1f6f8b;font-weight:700;margin-bottom:4px">直し中</span>' : '<button type="button" class="edit" data-edit="' + r.id + '">直す</button><br>') : '') +
+        '<button type="button" class="del" data-del="' + r.id + '">消す</button></td></tr>').join('');
   }
   /* 打つたびに表を作り直さない（続けて打てるように）。金額の欄と合計だけ書き換える */
   tb.querySelectorAll('input[data-f]').forEach(el => el.addEventListener('input', () => {
     const id = el.dataset.id, f = el.dataset.f;
     const it = id === 'test' ? TESTITEM : ITEMS.find(x => x.id === +id); if (!it) return;
     const raw = el.value.trim(), num = parseFloat(raw.replace(/,/g, ''));
-    if (f === 'qty') it.qty = isFinite(num) && num > 0 ? Math.round(num) : 0;
+    if (f === 'qty') { it.qty = isFinite(num) && num > 0 ? Math.round(num) : 0; if (it.id === EDIT && it.qty > 0) $('i-qty').value = it.qty; }
     else if (f === 'price' || f === 'amt') { const k = f === 'price' ? 'priceO' : 'amtO'; if (raw === '' || !isFinite(num)) delete it[k]; else it[k] = Math.round(num); el.classList.toggle('ov', k in it); }
     else { const k = f + 'O'; if (raw === '') delete it[k]; else it[k] = raw; el.classList.toggle('ov', raw !== ''); }
     DIRTY = true;
@@ -970,10 +1044,14 @@ function renderItems(){
   tb.querySelectorAll('button[data-del]').forEach(el => el.addEventListener('click', () => {
     const id = el.dataset.del;
     if (id === 'test') TESTITEM = null; else ITEMS = ITEMS.filter(x => x.id !== +id);
+    if (+id === EDIT) setEdit(null);
     DIRTY = true;
     renderItems();
   }));
+  tb.querySelectorAll('button[data-edit]').forEach(el => el.addEventListener('click', () => loadItem(+el.dataset.edit)));
+  if (EDIT != null) setEdit(EDIT);   // 行番号の表示を合わせる
   totals();
+  renderPreview();   // 明細を足す・消す・直すたびに見積りの印刷イメージも出し直す
 }
 /* 明細の行（画面・帳票で共通に使う） */
 /* 保存した帳票の単価は、その時点のまま固定する（あとで単価設定を変えても変わらない） */
@@ -1083,7 +1161,7 @@ function renderTest(){
   if (t.clamped) h += '<tr class="info"><td class="lbl" colspan="3">試験本数は3本からです（3本として計算しました）</td></tr>';
   $('testBody').innerHTML = h;
 }
-['t-qty', 't-rep'].forEach(id => { $(id).addEventListener('input', () => { renderTest(); renderItems(); }); $(id).addEventListener('change', () => { renderTest(); renderItems(); }); });
+['t-qty', 't-rep'].forEach(id => { $(id).addEventListener('input', () => { syncTest(); renderTest(); renderItems(); }); $(id).addEventListener('change', () => { syncTest(); renderTest(); renderItems(); }); });
 $('i-basis').addEventListener('change', () => { calcUnit(); renderTest(); renderItems(); renderPreview(); });
 
 function showFormula(s, u){
@@ -1211,7 +1289,7 @@ function fillSettings(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ）
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const APP_KEY = 'anchorsk';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
@@ -1756,6 +1834,8 @@ async function openDoc(){
     FORM_IDS.forEach(k => { if (!(k in p.form) || !$(k)) return; if ($(k).type === 'checkbox') $(k).checked = !!p.form[k]; else $(k).value = p.form[k]; });
     ITEMS = (Array.isArray(p.items) ? p.items : []).map(freezeItem); TESTITEM = freezeTest(p.test || null); OV = p.ov || {};
     seq = ITEMS.reduce((a, x) => Math.max(a, x.id || 0), 0);
+    setEdit(null);
+    if (TESTITEM) { testTier = TESTITEM.tier; setPill('segTest', String(testTier)); $('t-qty').value = TESTITEM.qty; $('t-rep').value = TESTITEM.rep ? '1' : '0'; }
     $('d-q').value = ''; renderClients();
     const i = p.fromMaster ? CLIENTS.findIndex(c => String(c['得意先名'] || '').trim() === p.client) : -1;
     $('d-client').value = i >= 0 ? String(i) : '';
