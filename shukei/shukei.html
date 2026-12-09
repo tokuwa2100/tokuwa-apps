@@ -1048,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.5";
+const APP_VERSION   = "1.47.6";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8101,7 +8101,7 @@ function nbUpdateButtons(){
   if(wrap) wrap.classList.toggle("hidden", !hasJ);
   const ex = document.getElementById("nb-out-excel"); if(ex) ex.style.display = has ? "" : "none";      // Excelで出す分は雛形のあるPCだけ
   const exn = document.getElementById("nb-out-noexcel"); if(exn) exn.style.display = (!has && hasJ) ? "" : "none";
-  const nw = document.getElementById("dp-new-row"); if(nw) nw.style.display = hasJ ? "flex" : "none";
+  const nw = document.getElementById("dp-new-row"); if(nw) nw.style.display = "flex";   // いつも出す（自社情報が無ければ押したときに案内する）
   // 雛形が入ったら、雛形を使わない旧い納品書ボタンは隠す
   const old = document.getElementById("nohinsho-btn");
   if(old && has) old.style.display = "none";
@@ -9669,7 +9669,7 @@ function dpRender(){
   const card = document.getElementById("dp-card"), body = document.getElementById("dp-body");
   if(!card || !body) return;
   const all = Object.values(dpItems).filter(x => x && x.id);
-  card.classList.toggle("hidden", !all.length && !(nbTmplBuf || dcJishaShared));
+  card.classList.toggle("hidden", false);
   const badge = document.getElementById("dp-badge");
   if(badge){
     const un = all.filter(x => x.saved && !x.printed).length;
@@ -9866,7 +9866,7 @@ async function dcJisha(){
   if(!nbTmplBuf){ try{ nbTmplBuf = await nbIdbGet("template"); }catch(e){} }
   if(!nbTmplBuf){
     if(dcJishaShared) return dcJishaShared;                 // 共有のもの（控えにはしない。あとで雛形を読み込んだらそちらを使う）
-    showToast("❌ 自社情報がまだありません。どれか1台で雛形（納品書・請求書.xlsx）を読み込むと、ほかのPCでも使えるようになります");
+    dcNeedTmpl();
     return null;
   }
   const wb = await nbOpenWb();
@@ -9887,6 +9887,35 @@ async function dcJisha(){
     bank: [[g("B16"), g("B17"), g("B18")].filter(Boolean).join(" "), [g("B19"), g("B20"), g("B21")].filter(Boolean).join(" ")].filter(x => x.trim()),
     holder: g("B22"), seikyuNote: g("B23"), nouhinNote: g("B24") };
   return dcJisha.cache;
+}
+/* 自社情報（会社名・住所・振込先など）がまだ無いとき：雛形のファイルを1回読み込んでもらう（取引先マスタは置き換えない） */
+let dcAfterTmpl = null;
+function dcNeedTmpl(){
+  const box = document.getElementById("dc-new"), wrap = document.getElementById("dc-new-wrap");
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">会社の情報がまだありません</div>
+    <div class="hint" style="margin:0 0 8px;">帳票に載せる会社名・住所・振込先などは、雛形のファイル「納品書・請求書.xlsx」の「自社情報」から読みます。下のボタンからこのファイルを1回選んでください。<br>
+      読み込むと共有に送られ、ほかのパソコンでも使えるようになります。取引先マスタは置き換えません。</div>
+    <label class="btn btn-primary" style="width:auto;">📂 納品書・請求書.xlsx を選ぶ<input type="file" accept=".xlsx" style="display:none;" onchange="dcLoadTmplOnly(event)"></label>
+    <div id="dc-tmpl-msg" style="font-size:12px;margin:6px 0;"></div>
+    <button class="btn btn-outline" style="width:auto;" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button>`;
+  wrap.classList.remove("hidden");
+}
+async function dcLoadTmplOnly(ev){
+  const f = ev.target.files && ev.target.files[0]; if(!f) return;
+  const msg = document.getElementById("dc-tmpl-msg");
+  try{
+    const buf = await f.arrayBuffer();
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
+    if(!wb.getWorksheet("自社情報")){ msg.style.color = "#c62828"; msg.textContent = "このファイルには「自社情報」のシートがありません。納品書・請求書.xlsx を選んでください。"; return; }
+    nbTmplBuf = buf; dcJisha.cache = null;
+    try{ await nbIdbPut("template", buf); }catch(e){}
+    await dcJishaPush(true);
+    nbUpdateButtons(); try{ dpRender(); }catch(e){}
+    document.getElementById("dc-new-wrap").classList.add("hidden");
+    showToast("✅ 会社の情報を読み込みました（ほかのパソコンでも使えます）");
+    const k = dcAfterTmpl; dcAfterTmpl = null;
+    if(k) dcNewDoc(k);
+  }catch(e){ console.error(e); msg.style.color = "#c62828"; msg.textContent = "読み込めませんでした：" + (e.message || e); }
 }
 /* このPCの雛形から読んだ自社情報を共有へ送る。force=雛形を読み込み直したとき（内容が変わっていれば上書き）。それ以外は共有に無いときだけ */
 async function dcJishaPush(force){
@@ -10127,7 +10156,7 @@ function nbListEntries(){
 let dcNewKind = "mitsumori", dcNewMap = {};
 async function dcNewDoc(kind){
   const jisha = await dcJisha();
-  if(!jisha) return;
+  if(!jisha){ dcAfterTmpl = kind || "mitsumori"; return; }
   dcNewKind = kind || "mitsumori";
   const isMi = dcNewKind === "mitsumori", ttl = DC_TITLE[dcNewKind];
   const list = nbListEntries();
