@@ -1040,7 +1040,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.43.0";
+const APP_VERSION   = "1.44.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9968,7 +9968,8 @@ function dcCalc(d){
     d.total = u.konkai;
   }
   const j = d.jisha;
-  d.showTax = d.kind === "seikyu" || (d.kind === "mitsumori" ? !!(d.mitsumori && d.mitsumori.taxIncluded) : j.showTax);
+  // 消費税：納品書は税抜きで固定。請求書・見積書は税抜きが基本で、「消費税を含める」を選んだときだけ税込（内訳書は雛形の設定のまま）
+  d.showTax = d.kind === "nouhin" ? false : d.kind === "seikyu" ? !!d.taxIncluded : d.kind === "mitsumori" ? !!(d.mitsumori && d.mitsumori.taxIncluded) : j.showTax;
   d.tax = (d.showTax && d.total) ? (j.round === "四捨五入" ? Math.round(d.total * j.taxRate)
     : (j.round === "切り上げ" ? Math.ceil(d.total * j.taxRate - 1e-9) : Math.floor(d.total * j.taxRate + 1e-9))) : null;
   return d;
@@ -10068,7 +10069,7 @@ function dcSheetHtml(d, edit){
       <tr class="dc-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${esc(dcYen(uk.konkai))}</td></tr>
     </table>`;
   const foot = isMi ? "" : ukeoiHtml + `<div class="dc-foot">
-      <div class="dc-note">${esc(d.kind === "seikyu" ? j.seikyuNote : (d.showTax ? "" : j.nouhinNote))}</div>
+      <div class="dc-note">${(edit && isSk) ? `<label class="dc-taxsel" style="display:block;margin-bottom:1mm;font-weight:700;"><input type="checkbox" ${d.taxIncluded ? "checked" : ""} onchange="dcTaxToggle(this)"> 消費税を含める（外すと税抜きの合計になります）</label>` : ""}${esc(dcNoteOf(d))}</div>
       <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
     </div>` + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
@@ -10087,6 +10088,19 @@ function dcSheetHtml(d, edit){
       + tblOpen + pages[p].join("") + `</table>` + (p === n - 1 ? foot : `<div class="dc-cont-note">（次のページへ続く）</div>`) + `</div>`;
   }
   return out;
+}
+/* 合計の横の注記。請求書は請求の注記。税抜きのときは「消費税は別途」の注記（納品書と同じ文）も出す */
+function dcNoteOf(d){
+  const j = d.jisha || {};
+  if(d.kind === "seikyu") return [j.seikyuNote, d.showTax ? "" : j.nouhinNote].map(x => String(x || "").trim()).filter(Boolean).join("\n");
+  return d.showTax ? "" : String(j.nouhinNote || "");
+}
+/* 請求書：消費税を含める／含めないを切り替える */
+function dcTaxToggle(el){
+  if(!dcDoc) return;
+  dcDoc.taxIncluded = !!el.checked;
+  dcDirty = true; dcSavedNote("");
+  dcRefresh();
 }
 /* 入力を離れたら、全角などを半角の数字に直して見せる */
 function dcTidy(el){
@@ -10388,7 +10402,7 @@ function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
     toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "",
-    mitsumori: d.mitsumori || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient, free: !!d.free });
+    mitsumori: d.mitsumori || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient, free: !!d.free, taxIncluded: d.kind === "seikyu" ? !!d.taxIncluded : undefined });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);
@@ -10399,6 +10413,7 @@ async function dcUnpack(json){
   if(!jisha) throw new Error("雛形が読み込まれていません");
   o.c = c; o.jisha = jisha; o.date = new Date(o.date);
   if(!o.range) o.range = { start: "", end: "" };
+  if(o.kind === "seikyu" && o.taxIncluded == null) o.taxIncluded = true;   // 税抜きが基本になる前に出した請求書は、税込のまま開く
   if(o.toName == null) o.toName = o.client;
   if(o.toPerson == null) o.toPerson = "";
   if(o.kind === "mitsumori") o.mitsumori = Object.assign({}, DC_MI_DEFAULT, o.mitsumori || {});

@@ -18,7 +18,7 @@
              { name:"諸経費", qty:1, unit:"式", amtFixed:30000 } ],                 // 単価なしで金額だけ（一式）は amtFixed
      sums: [ { key:"keihi", name:"諸経費", amt:null }, ... ],        // 省略すると種類ごとの既定（請求書・見積書は無し）
      mc:   { core:0, keihi:0, fukuri:0, adj:0 },                     // コアの最低料金の日の固定額（通常は0）
-     showTax: true, taxRate: 0.10, round: "切り捨て" | "四捨五入" | "切り上げ",
+     showTax: true, taxRate: 0.10, round: "切り捨て" | "四捨五入" | "切り上げ",   // 徳和の決まり：納品書は false で固定、請求書は false が基本（選べば true）。必ず渡すこと
      ukeoi: { torikime, ruikei, rate, kibarai },                     // 請負（出来高）請求のときだけ
      mitsumori: {                                                     // 見積書のときだけ（省略時は既定値）
        kouji: "工事名", basho: "工事場所", kouki: "", shiharai: "ご相談", yuko: "3ヶ月",
@@ -283,7 +283,8 @@
   <tr><th>取極金額</th><td class="r">${yen(num(uk.torikime))}</td><th>出来高率</th><td class="r">${uk.rateCalc == null ? "" : uk.rateCalc}％</td></tr>
   <tr><th>出来高累計</th><td class="r">${yen(uk.ruikeiCalc)}</td><th>既払金額</th><td class="r">${yen(num(uk.kibarai))}</td></tr>
   <tr class="dp-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${yen(uk.konkai)}</td></tr></table>`;
-    const note = isSk ? (fr.seikyuNote || "") : (d.showTax ? "" : (fr.nouhinNote || ""));
+    // 合計の横の注記。税抜きの請求書には「消費税は別途」の注記（納品書と同じ文）も出す
+    const note = isSk ? [fr.seikyuNote, d.showTax ? "" : fr.nouhinNote].map(x => String(x || "").trim()).filter(Boolean).join("\n") : (d.showTax ? "" : (fr.nouhinNote || ""));
     const qrSrc = fr.qr || (IMG + "qr.png");
     const foot = isMi ? `<div class="dp-mi-foot">
   <div class="dp-mi-notes"><b>備考</b>\n${esc((mi.notes || []).join("\n"))}</div>
