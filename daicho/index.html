@@ -261,7 +261,9 @@ function printIt(){
   // 「PDFに保存」のファイル名を 御見積書0026055 のように（種別＋№）
   const x = items[cur.id] || {}, back = document.title;
   const PDFN = { nouhin: "納品書", seikyu: "請求書", mitsumori: "御見積書", uchiwake: "内訳書" };
-  document.title = ((PDFN[x.kind] || "帳票") + (x.no || ("_" + (x.client || "")))).replace(/[\\/:*?"<>|]/g, "");
+  const bare = String(x.client || "").replace(/株式会社|有限会社|合同会社|合資会社|合名会社|一般社団法人|一般財団法人|社会福祉法人|医療法人|学校法人|（株）|\(株\)|㈱|（有）|\(有\)|㈲/g, "").replace(/^[\s　]+|[\s　]+$/g, "");
+  document.title = [(PDFN[x.kind] || "帳票") + (x.no || ""), bare || x.client || "", String(x.site || x.title || "").trim()].filter(Boolean).join("_")
+    .replace(/[\\/:*?"<>|\r\n\t]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
   window.print();
   const clear = () => { p.innerHTML = ""; document.title = back; window.removeEventListener("afterprint", clear); };
   window.addEventListener("afterprint", clear); setTimeout(clear, 60000);

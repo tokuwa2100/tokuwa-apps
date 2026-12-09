@@ -1048,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.3";
+const APP_VERSION   = "1.47.4";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10910,9 +10910,11 @@ const DC_PDF_NAME = { nouhin: "納品書", seikyu: "請求書", mitsumori: "御�
 let dcTitleBack = null;
 function dcPdfTitle(d){
   if(!d) return;
-  const name = (DC_PDF_NAME[d.kind] || "帳票") + (d.no ? String(d.no) : ("_" + String(nbBareName(d.client) || d.client || "") + (d.site ? "_" + d.site : "")));
+  // 御見積書0026055_お客様名_現場名（お客様名は㈱などを外す。現場名が無ければ付けない）
+  const site = d.kind === "mitsumori" ? String((d.mitsumori && d.mitsumori.kouji) || d.site || "") : String(d.site || "");
+  const name = [(DC_PDF_NAME[d.kind] || "帳票") + (d.no ? String(d.no) : ""), String(nbBareName(d.client) || d.client || ""), site.trim()].filter(Boolean).join("_");
   if(dcTitleBack == null) dcTitleBack = document.title;
-  document.title = name.replace(/[\\/:*?"<>|]/g, "");
+  document.title = name.replace(/[\\/:*?"<>|\r\n\t]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 function dcAfterPrint(p){
   let done = false;
