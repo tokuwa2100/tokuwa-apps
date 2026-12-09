@@ -1049,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.8";
+const APP_VERSION   = "1.47.9";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -8097,7 +8097,7 @@ async function nbExportMaster(){
 
 /* ---------- ボタンの出し入れ ---------- */
 function nbUpdateButtons(){
-  const has = !!nbTmplBuf, hasJ = has || !!dcJishaShared;
+  const has = !!nbTmplBuf, hasJ = has || !!dcJishaShared || !!(dcJishaLocal() || {}).name;
   const wrap = document.getElementById("nb-out");
   if(wrap) wrap.classList.toggle("hidden", !hasJ);
   const ex = document.getElementById("nb-out-excel"); if(ex) ex.style.display = has ? "" : "none";      // Excelで出す分は雛形のあるPCだけ
@@ -9861,12 +9861,24 @@ function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 
 /* 自社情報（会社名・住所・振込先・注記など）。
    このPCに雛形（納品書・請求書.xlsx）があれば、その「自社情報」シートから読む。
    無ければ、共有に置いてあるもの（雛形のあるPCが送ったもの）を使う。→ 雛形を読み込んでいないPCでも、画面の帳票は作れる */
-var dcJishaShared = null;   // var：起動の途中（この行より前）にボタンの出し入れが動いても困らないように
+var dcJishaShared = null;
+const DC_JISHA_LS = "shukei_jisha_local";
+function dcJishaLocal(){ try{ return JSON.parse(localStorage.getItem(DC_JISHA_LS) || "null"); }catch(e){ return null; } }
+function dcJishaKeep(j){ try{ localStorage.setItem(DC_JISHA_LS, JSON.stringify(j)); }catch(e){} }
+/* 共有への書き込み。返事が来ない・断られたら false（理由は msgOut に） */
+async function dcJishaWrite(val, extra){
+  try{
+    await Promise.race([nbBackend.setJisha(Object.assign({ val, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" }, extra || {})),
+      new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), 15000))]);
+    return "";
+  }catch(e){ console.error(e); return String((e && (e.code || e.message)) || e); }
+}   // var：起動の途中（この行より前）にボタンの出し入れが動いても困らないように
 async function dcJisha(){
   if(dcJisha.cache) return dcJisha.cache;
   if(!nbTmplBuf){ try{ nbTmplBuf = await nbIdbGet("template"); }catch(e){} }
   if(!nbTmplBuf){
     if(dcJishaShared) return dcJishaShared;                 // 共有のもの（控えにはしない。あとで雛形を読み込んだらそちらを使う）
+    const loc = dcJishaLocal(); if(loc && loc.name) return loc;   // このPCに手で入れたもの
     dcNeedTmpl();
     return null;
   }
@@ -9933,7 +9945,8 @@ async function dcJishaSendNow(){
     dcJisha.cache = null;
     const j = await dcJisha();
     if(!j || !j.name){ say("雛形の「自社情報」から会社名を読めませんでした。ファイルを選び直してください。"); return; }
-    await nbBackend.setJisha({ val: j, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
+    const err = await dcJishaWrite(j);
+    if(err){ say("共有へ送れませんでした：" + err + "（共有の書き込みの決まりで断られている可能性があります）"); return; }
     dcJishaShared = j; nbUpdateButtons();
     say("✅ 共有へ送りました（" + j.name + "）。ほかのパソコンでも、開き直すと使えます。", true);
   }catch(e){ console.error(e); say("送れませんでした：" + (e.code || e.message || e)); }
@@ -9971,12 +9984,12 @@ async function dcJishaFormSave(){
     taxRate: old.taxRate || 0.1, round: old.round || "切り捨て", showTax: false,
     bank: [o.bank0, o.bank1].filter(Boolean), holder: o.holder, seikyuNote: o.seikyuNote, nouhinNote: o.nouhinNote };
   try{
-    if(!nbBackend || !nbBackend.setJisha){ msg.textContent = "共有にログインしてから入れてください。"; return; }
-    await nbBackend.setJisha({ val, updatedAt: tkNowIso(), updatedBy: tkEditor() || "", byHand: true });
-    dcJishaShared = val; dcJisha.cache = null;
+    dcJishaKeep(val); dcJisha.cache = null;
+    const err = (nbBackend && nbBackend.setJisha) ? await dcJishaWrite(val, { byHand: true }) : "ログインしていません";
+    if(!err) dcJishaShared = val;
     nbUpdateButtons(); try{ dpRender(); }catch(e){}
     document.getElementById("dc-new-wrap").classList.add("hidden");
-    showToast("✅ 会社の情報を保存しました（ほかのパソコンでも使えます）");
+    showToast(err ? "⚠️ このパソコンにだけ保存しました（共有へは送れませんでした：" + err + "）" : "✅ 会社の情報を保存しました（ほかのパソコンでも使えます）");
     const k = dcAfterTmpl; dcAfterTmpl = null;
     if(k) dcNewDoc(k);
   }catch(e){ console.error(e); msg.textContent = "保存できませんでした。通信の状態を確かめてください。"; }
