@@ -856,6 +856,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     </div>
     <div id="uc-days" style="margin-top:10px;"></div>
     <div id="nb-out" class="hidden" style="margin-top:10px;border-top:1.5px dashed var(--border);padding-top:10px;">
+      <div id="nb-out-noexcel" class="hint" style="display:none;margin:0 0 8px;">このPCには雛形のファイル（納品書・請求書.xlsx）が無いので、Excelで出すボタンは出していません。下の「画面で仕上げて印刷」は使えます。</div>
+      <div id="nb-out-excel">
       <div style="font-size:13px;font-weight:800;margin-bottom:6px;">雛形で出す</div>
       <div class="cf-btnrow" style="align-items:center;">
         <button class="btn btn-green" onclick="nbMakeNouhin()">📄 納品書</button>
@@ -880,6 +882,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
             <option value="blank">空欄にする（手入力）</option>
           </select>
         </label>
+      </div>
       </div>
       <div style="font-size:13px;font-weight:800;margin:10px 0 6px;">画面で仕上げて印刷</div>
       <div class="cf-btnrow" style="align-items:center;">
@@ -925,6 +928,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
   <!-- 出した帳票 -->
   <div class="card hidden" id="dp-card">
+    <div id="dp-new-row" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+      <span style="font-size:13px;font-weight:800;">📄 日報なしで新しく作る：</span>
+      <button class="btn btn-outline" onclick="dcNewDoc('nouhin')">納品書</button>
+      <button class="btn btn-outline" onclick="dcNewDoc('seikyu')">請求書</button>
+      <button class="btn btn-outline" onclick="dcNewDoc('mitsumori')">見積書</button>
+    </div>
     <details id="dp-det">
     <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・見積書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
     <p class="tk-p" style="margin-top:8px;">出した帳票は共有に保管されます。一覧から開いて中身を確かめられ、Excelで直したものは「差し替え」で上書きできます。</p>
@@ -1040,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.44.0";
+const APP_VERSION   = "1.45.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5337,6 +5346,13 @@ function tkFirebaseBackend(cfg){
                     err => console.error("listenTanka", err)));
     },
     setTanka: data => db.collection("torihiki").doc("tanka").set(data),
+    // 自社情報（会社名・住所・振込先・注記など）。雛形を読み込んでいないPCでも、画面の帳票を作れるように共有に置く
+    listenJisha(onChange){
+      unsubs.push(db.collection("torihiki").doc("jisha")
+        .onSnapshot(d => onChange(d.exists ? (d.data() || {}) : null),
+                    err => console.error("listenJisha", err)));
+    },
+    setJisha: data => db.collection("torihiki").doc("jisha").set(data),
     // 納品書・請求書の発行記録（締め期間ごとに1ドキュメント）
     listenSeikyu(onChange){
       unsubs.push(db.collection("seikyu").onSnapshot(snap => {
@@ -6816,12 +6832,13 @@ async function nbPickTemplate(ev){
         nbTmplBuf = buf;
         try{ await nbIdbPut("template", buf); }catch(e){}
         if(msg) msg.textContent = "";
-        nbRenderCard(); nbUpdateButtons();
+        nbRenderCard(); nbUpdateButtons(); dcJishaPush(true);
         showToast("✅ 雛形だけ読み込みました（取引先マスタは共有のまま）");
         return;
       }
     }
     nbClients = cl; nbItems = it; nbTmplBuf = buf;
+    setTimeout(() => dcJishaPush(true), 800);
     nbMeta = { fileName: file.name, loadedAt: new Date().toISOString() };
     try{ await nbIdbPut("template", buf); }
     catch(e){ showToast("⚠️ 雛形をこのPCに残せませんでした。次に開いたら読み込み直してください"); }
@@ -8065,9 +8082,12 @@ async function nbExportMaster(){
 
 /* ---------- ボタンの出し入れ ---------- */
 function nbUpdateButtons(){
-  const has = !!nbTmplBuf;
+  const has = !!nbTmplBuf, hasJ = has || !!dcJishaShared;
   const wrap = document.getElementById("nb-out");
-  if(wrap) wrap.classList.toggle("hidden", !has);
+  if(wrap) wrap.classList.toggle("hidden", !hasJ);
+  const ex = document.getElementById("nb-out-excel"); if(ex) ex.style.display = has ? "" : "none";      // Excelで出す分は雛形のあるPCだけ
+  const exn = document.getElementById("nb-out-noexcel"); if(exn) exn.style.display = (!has && hasJ) ? "" : "none";
+  const nw = document.getElementById("dp-new-row"); if(nw) nw.style.display = hasJ ? "flex" : "none";
   // 雛形が入ったら、雛形を使わない旧い納品書ボタンは隠す
   const old = document.getElementById("nohinsho-btn");
   if(old && has) old.style.display = "none";
@@ -9512,9 +9532,9 @@ function tkaRender(){
   // 共有が始まったら単価マスタも受け取る
   if(typeof nbCloudStart === "function"){
     const orig = nbCloudStart;
-    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } return r; };
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } return r; };
   }
-  try{ if(typeof nbBackend !== "undefined" && nbBackend) tkaCloudStart(nbBackend); }catch(e){}
+  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); } }catch(e){}
   try{ tkaRender(); }catch(e){ console.error(e); }
 })();
 </script>
@@ -9635,7 +9655,7 @@ function dpRender(){
   const card = document.getElementById("dp-card"), body = document.getElementById("dp-body");
   if(!card || !body) return;
   const all = Object.values(dpItems).filter(x => x && x.id);
-  card.classList.toggle("hidden", !all.length);
+  card.classList.toggle("hidden", !all.length && !(nbTmplBuf || dcJishaShared));
   const badge = document.getElementById("dp-badge");
   if(badge){
     const un = all.filter(x => x.saved && !x.printed).length;
@@ -9735,13 +9755,22 @@ function dcNum(v){
 function dcYen(v){ return (v == null || v === "") ? "" : Number(v).toLocaleString(); }
 function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 
-/* 自社情報（納品書・請求書.xlsx の「自社情報」シート）を読む */
+/* 自社情報（会社名・住所・振込先・注記など）。
+   このPCに雛形（納品書・請求書.xlsx）があれば、その「自社情報」シートから読む。
+   無ければ、共有に置いてあるもの（雛形のあるPCが送ったもの）を使う。→ 雛形を読み込んでいないPCでも、画面の帳票は作れる */
+var dcJishaShared = null;   // var：起動の途中（この行より前）にボタンの出し入れが動いても困らないように
 async function dcJisha(){
   if(dcJisha.cache) return dcJisha.cache;
+  if(!nbTmplBuf){ try{ nbTmplBuf = await nbIdbGet("template"); }catch(e){} }
+  if(!nbTmplBuf){
+    if(dcJishaShared) return dcJishaShared;                 // 共有のもの（控えにはしない。あとで雛形を読み込んだらそちらを使う）
+    showToast("❌ 自社情報がまだありません。どれか1台で雛形（納品書・請求書.xlsx）を読み込むと、ほかのPCでも使えるようになります");
+    return null;
+  }
   const wb = await nbOpenWb();
   if(!wb) return null;
   const js = wb.getWorksheet("自社情報");
-  if(!js) return null;
+  if(!js) return dcJishaShared || null;
   const g = a => {
     let v = js.getCell(a).value;
     if(v && typeof v === "object"){
@@ -9757,6 +9786,28 @@ async function dcJisha(){
     holder: g("B22"), seikyuNote: g("B23"), nouhinNote: g("B24") };
   return dcJisha.cache;
 }
+/* このPCの雛形から読んだ自社情報を共有へ送る。force=雛形を読み込み直したとき（内容が変わっていれば上書き）。それ以外は共有に無いときだけ */
+async function dcJishaPush(force){
+  try{
+    if(!nbBackend || !nbBackend.setJisha || !nbTmplBuf) return;
+    if(!force && dcJishaShared) return;
+    if(force) dcJisha.cache = null;
+    const j = await dcJisha();
+    if(!j || !j.name) return;
+    if(dcJishaShared && JSON.stringify(dcJishaShared) === JSON.stringify(j)) return;
+    await nbBackend.setJisha({ val: j, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
+  }catch(e){ console.error(e); }
+}
+function dcJishaCloudStart(backend){
+  if(!backend || !backend.listenJisha) return;
+  let first = true;
+  backend.listenJisha(data => {
+    dcJishaShared = (data && data.val && data.val.name) ? data.val : null;
+    try{ nbUpdateButtons(); }catch(e){}
+    try{ dpRender(); }catch(e){}
+    if(first){ first = false; if(!dcJishaShared) dcJishaPush(false); }   // 共有にまだ無ければ、雛形のあるPCが送る
+  });
+}
 /* 画面に出す帳票を組み立てる */
 async function dcBuild(kind){
   const site = document.getElementById("sel-site").value;
@@ -9767,7 +9818,7 @@ async function dcBuild(kind){
   const c = nbFindClient(client);
   if(!c){ showToast(`❌ ${client} が取引先マスタにありません`); nbRenderAlert(); return null; }
   const jisha = await dcJisha();
-  if(!jisha){ showToast("❌ 先に雛形（納品書・請求書.xlsx）を読み込んでください"); return null; }
+  if(!jisha) return null;
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
   const range = getPeriodRange(month, cutoff);
   const isJoyou = activeType === "joyou", isCore = activeType === "core";
@@ -9862,7 +9913,7 @@ function nbListEntries(){
 let dcNewKind = "mitsumori", dcNewMap = {};
 async function dcNewDoc(kind){
   const jisha = await dcJisha();
-  if(!jisha){ showToast("❌ 先に雛形（納品書・請求書.xlsx）を読み込んでください"); return; }
+  if(!jisha) return;
   dcNewKind = kind || "mitsumori";
   const isMi = dcNewKind === "mitsumori", ttl = DC_TITLE[dcNewKind];
   const list = nbListEntries();
@@ -10410,7 +10461,7 @@ async function dcUnpack(json){
   if(!c && (o.tempClient || o.free || o.kind === "mitsumori")) c = { "得意先名": o.client, "敬称": o.toKeisho || "御中", _temp: true };   // 見積書だけの相手
   if(!c) throw new Error("取引先マスタにありません: " + o.client);
   const jisha = await dcJisha();
-  if(!jisha) throw new Error("雛形が読み込まれていません");
+  if(!jisha) throw new Error("自社情報がありません");
   o.c = c; o.jisha = jisha; o.date = new Date(o.date);
   if(!o.range) o.range = { start: "", end: "" };
   if(o.kind === "seikyu" && o.taxIncluded == null) o.taxIncluded = true;   // 税抜きが基本になる前に出した請求書は、税込のまま開く
