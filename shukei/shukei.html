@@ -1049,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.9";
+const APP_VERSION   = "1.48.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5339,6 +5339,30 @@ function tkFirebaseBackend(cfg){
                     err => console.error("listenMaster", err)));
     },
     setMaster: data => db.collection("torihiki").doc("master").set(data),
+    // 共有の今の中身を読み、merge(今の中身) が返したものを書く（2台が同時に保存しても、相手の変更を消さない）
+    updateMaster: merge => db.runTransaction(async tx => {
+      const ref = db.collection("torihiki").doc("master");
+      const snap = await tx.get(ref);
+      const body = merge(snap.exists ? (snap.data() || {}) : {});
+      tx.set(ref, body);
+      return body;
+    }),
+    // 端末の中の控え（キャッシュ）が共有とずれていないか確かめる。ずれていたら控えを消して読み直す
+    async checkCache(){
+      try{
+        const u = auth.currentUser; if(!u) return "";
+        const tok = await u.getIdToken();
+        const base = `https://firestore.googleapis.com/v1/projects/${app.options.projectId}/databases/(default)/documents/`;
+        for(const path of ["torihiki/master", "torihiki/jisha"]){
+          const r = await fetch(base + path, { headers: { Authorization: "Bearer " + tok } });
+          if(r.status !== 200) continue;                        // 共有に無い（または読めない）なら比べない
+          const s = await db.doc(path).get({ source: "server" });
+          if(!s.exists) return path;                             // 共有にはあるのに、この端末では「無い」と出る
+        }
+      }catch(e){ console.error("checkCache", e); }
+      return "";
+    },
+    async resetCache(){ await db.terminate(); await db.clearPersistence(); },
     // 単価マスタ（古い版のアプリが取引先マスタを書き直しても消えないよう、別のドキュメントに持つ）
     listenTanka(onChange){
       unsubs.push(db.collection("torihiki").doc("tanka")
@@ -6662,10 +6686,57 @@ function nbPushMaster(){
       updatedAt: tkNowIso(),
       updatedBy: tkEditor() || "",
     };
-    Promise.resolve(nbBackend.setMaster(body))
-      .catch(e => { console.error(e); showToast("⚠️ 取引先マスタを共有に送れませんでした"); })
+    const run = nbBackend.updateMaster
+      ? nbBackend.updateMaster(cur => nbMergeMaster(cur, body)).then(res => {
+          // 相手の変更も入った結果に、この画面をそろえる
+          if(res && Array.isArray(res.clients) && JSON.stringify(res.clients) !== JSON.stringify(nbClients)){
+            nbClients = res.clients; nbSaveLocal(); nbRenderCard(!nbListBusy()); nbRenderAlert();
+          }
+          if(res && Array.isArray(res.clients)) nbMasterBase = nbMasterMap(res.clients);
+        })
+      : Promise.resolve(nbBackend.setMaster(body));
+    run.catch(e => { console.error(e); showToast("⚠️ 取引先マスタを共有に送れませんでした：" + (e.code || e.message || e)); })
       .then(() => { setTimeout(() => { nbPushing = false; }, 300); });
   }, 700);
+}
+/* ---------- 2台以上で同時に直しても消し合わないための仕組み ----------
+   取引先1件ごとに見分けの番号（_id）を持たせ、「最後に共有から受け取った内容（base）」と比べて
+   この画面で 足した・直した・消した 分だけを、共有の今の中身に当てはめて書く。
+   同じ取引先を2台が同時に直したときも、直した項目ごとに当てはめる（同じ項目なら、あとから保存した方） */
+let nbMasterBase = null;
+function nbIdOf(c, i){
+  if(c._id) return c._id;
+  const key = [c["得意先名"], c["部署"], c["日報での表記"], c["お客様コード"], i].map(x => String(x == null ? "" : x)).join("|");
+  let h = 2166136261; for(let k = 0; k < key.length; k++){ h ^= key.charCodeAt(k); h = Math.imul(h, 16777619); }
+  return "c" + (h >>> 0).toString(36);
+}
+function nbEnsureIds(list){ (list || []).forEach((c, i) => { if(c && !c._id) c._id = nbIdOf(c, i); }); return list; }
+function nbMasterMap(list){ const m = {}; (list || []).forEach(c => { if(c && c._id) m[c._id] = JSON.stringify(c); }); return m; }
+function nbMergeMaster(cur, mine){
+  const server = nbEnsureIds(Array.isArray(cur.clients) ? cur.clients.map(c => Object.assign({}, c)) : []);
+  const own = nbEnsureIds(mine.clients || []);
+  const base = nbMasterBase;
+  let out;
+  if(!base || !server.length){
+    out = own.slice();                                         // 共有がまだ空・比べる元が無いときは、この画面の内容
+  }else{
+    const ownMap = {}; own.forEach(c => { ownMap[c._id] = c; });
+    out = server.filter(c => !(base[c._id] && !ownMap[c._id]));          // この画面で消したものは消す
+    const idx = {}; out.forEach((c, i) => { idx[c._id] = i; });
+    own.forEach(c => {
+      const j = JSON.stringify(c);
+      if(!base[c._id]){ if(idx[c._id] == null){ idx[c._id] = out.length; out.push(c); } }   // この画面で足したもの
+      else if(base[c._id] !== j){                                          // 直したもの：直した項目だけを当てはめる（相手が別の項目を直していても消さない）
+        if(idx[c._id] == null){ idx[c._id] = out.length; out.push(c); return; }
+        const b0 = JSON.parse(base[c._id]), t = Object.assign({}, out[idx[c._id]]);
+        new Set(Object.keys(b0).concat(Object.keys(c))).forEach(k => {
+          if(JSON.stringify(c[k]) !== JSON.stringify(b0[k])){ if(c[k] === undefined) delete t[k]; else t[k] = c[k]; }
+        });
+        out[idx[c._id]] = t;
+      }
+    });
+  }
+  return Object.assign({}, mine, { clients: out });
 }
 /* 入力中に一覧を作り直すと打てなくなるので、そのときは描き直さない */
 function nbListBusy(){
@@ -6674,12 +6745,22 @@ function nbListBusy(){
 }
 function nbCloudStart(backend){
   nbBackend = backend;
+  setTimeout(async () => {
+    if(!backend || !backend.checkCache) return;
+    const bad = await backend.checkCache();
+    if(!bad) return;
+    const key = "shukei_cache_reset_" + new Date().toISOString().slice(0, 10);
+    try{ if(sessionStorage.getItem(key)) { showToast("⚠️ このパソコンの共有の控えがずれています。ブラウザを閉じて開き直してください"); return; } sessionStorage.setItem(key, "1"); }catch(e){}
+    showToast("🔄 このパソコンの共有の控えが古くなっていたので、読み直します");
+    try{ await backend.resetCache(); }catch(e){ console.error(e); }
+    setTimeout(() => location.reload(), 800);
+  }, 12000);
   backend.listenMaster(data => {
     if(nbPushing) return;
     const cl = Array.isArray(data.clients) ? data.clients : null;
     const it = Array.isArray(data.items) ? data.items : null;
     if(!cl && !it) return;
-    if(cl) nbClients = cl;
+    if(cl){ nbClients = nbEnsureIds(cl); nbMasterBase = nbMasterMap(nbClients); }
     if(it) nbItems = it;
     if(data.meta) nbMeta = data.meta;
     nbSaveLocal();
