@@ -891,11 +891,6 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
         <button class="btn btn-primary" onclick="dcOpen('uchiwake')">🖨 内訳書</button>
         <button class="btn btn-primary" onclick="dcOpen('mitsumori')">🖨 見積書</button>
         <span style="flex-basis:100%;height:0;"></span>
-        <span style="font-size:12px;font-weight:800;">日報なしで新しく作る：</span>
-        <button class="btn btn-outline" onclick="dcNewDoc('nouhin')">📄 納品書</button>
-        <button class="btn btn-outline" onclick="dcNewDoc('seikyu')">📄 請求書</button>
-        <button class="btn btn-outline" onclick="dcNewDoc('mitsumori')">📄 見積書</button>
-        <span style="flex-basis:100%;height:0;"></span>
         <span class="hint" style="margin:0;">画面で単価や摘要を直してから、そのまま印刷（紙・PDF）。印刷した内容は共有に保管されます。請求書の単位・明細の設定は上と同じものを使います。</span>
       </div>
       <div class="hint">読み込んだ「納品書・請求書.xlsx」の体裁で出します。単価を「空欄にする」と、数量だけ入った状態で出るので、Excel側で単価を打てば金額・消費税・合計が計算されます。条件で変わる分や一式も同じようにExcel側で直してください。</div>
@@ -1050,7 +1045,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.46.0";
+const APP_VERSION   = "1.46.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
