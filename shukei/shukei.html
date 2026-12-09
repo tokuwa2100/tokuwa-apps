@@ -1045,7 +1045,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.46.1";
+const APP_VERSION   = "1.46.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9756,7 +9756,9 @@ function dcNum(v){
   const n = Number(m[0]);
   return isFinite(n) ? n : null;
 }
-function dcYen(v){ return (v == null || v === "") ? "" : Number(v).toLocaleString(); }
+function dcYen(v){ return (v == null || v === "") ? "" : (Math.round(Number(v) * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
+/* 数量・単価は小数点第2位まで（それより下は四捨五入）。画面・印刷・計算をそろえる */
+function dcR2(v){ return (v == null || v === "" || !isFinite(Number(v))) ? v : Math.round(Number(v) * 100) / 100; }
 function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 
 /* 自社情報（会社名・住所・振込先・注記など）。
@@ -10100,7 +10102,7 @@ function dcCalc(d){
   d.rows.forEach(r => {
     if(r.kind === "head"){ r.amt = null; return; }
     // 数量×単価があれば計算。単価が無いときは、金額の欄に直接入れた値（一式など）
-    r.amt = (r.qty == null || r.price == null) ? (r.amtFixed == null ? null : r.amtFixed) : Math.round(r.qty * r.price);
+    r.amt = (r.qty == null || r.price == null) ? (r.amtFixed == null ? null : r.amtFixed) : Math.round(dcR2(r.qty) * dcR2(r.price));
     if(r.amt == null){ if(String(r.name || "").trim() || r.qty != null) miss++; }   // 空いている枠行は数えない
     else sub += r.amt;
   });
@@ -10151,7 +10153,7 @@ function dcSheetHtml(d, edit){
   const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const inp = (val, cls, ds) => edit
-    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : val)}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' onblur="dcTidy(this)"' : ""}>`
+    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : (cls === "n" && typeof val === "number" ? dcR2(val) : val))}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isMi = d.kind === "mitsumori";
   if(isMi && !edit) return dcMiPrintHtml(d);
@@ -10273,7 +10275,7 @@ function dcTaxToggle(el){
 function dcTidy(el){
   if(el.value.trim() === "") return;
   const n = dcNum(el.value);
-  if(n != null) el.value = String(n);
+  if(n != null) el.value = String(dcR2(n));
 }
 function dcEditMi(el){
   if(!dcDoc || !dcDoc.mitsumori) return;
@@ -10283,9 +10285,7 @@ function dcEditMi(el){
   if(k === "taxIncluded") dcUpdate();
   if(k === "uchiwake"){
     // 内訳書を付けるときは、見積書の方に諸経費・法定福利費・調整金額の行を用意する（要らなければ名称を消す）
-    if(el.checked && !dcDoc.sums.length) dcDoc.sums = (dcDoc.type === "joyou")
-      ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
-      : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }];
+    if(el.checked && !dcDoc.sums.length) dcDoc.sums = dcMiSums(dcDoc);
     // 最初から工種を入れられるよう、1行目に工種の見出しを置く
     if(el.checked && !dcDoc.rows.some(r => r.kind === "head")){
       const R = dcDoc.rows, lastR = R[R.length - 1];
@@ -10342,7 +10342,7 @@ function dcEdit(el){
     r.amtFixed = el.value.trim() === "" ? null : dcNum(el.value);
     if(r.amtFixed != null && r.price != null){ r.price = null; const pi = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="price"]`); if(pi) pi.value = ""; }
   }
-  else if(k === "qty" || k === "price"){ r[k] = el.value.trim() === "" ? null : dcNum(el.value); if(k === "price" && r.price != null) r.amtFixed = null; }
+  else if(k === "qty" || k === "price"){ r[k] = el.value.trim() === "" ? null : dcR2(dcNum(el.value)); if(k === "price" && r.price != null) r.amtFixed = null; }
   else r[k] = el.value;
   if(k === "name" && dcDoc.kind !== "uchiwake" && dcDoc.kind !== "mitsumori") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
   // 見積書：品名を打ったら単価マスタ（そのほかの項目・常用の単価）に同じ名前があれば単価を入れる
@@ -10467,7 +10467,9 @@ async function nbNewDocNo(kind, date){
 /* 見積書の印刷。「内訳書を付ける」のときは、見積書には工種ごとの一式（＋諸経費など）だけを載せ、明細は内訳書として後ろに付ける */
 function dcMiPrintHtml(d){
   const base = dcToDenpyo(d);
-  if(!(d.mitsumori && d.mitsumori.uchiwake)) return Denpyo.render(base).html;
+  const m = d.mitsumori || {};
+  const on = m.uchiwake || (m.uchiwake !== false && d.rows.some(r => r.kind === "head" && String(r.name || "").trim()));
+  if(!on) return Denpyo.render(base).html;
   const map = r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed });
   const used = d.rows.filter(r => r.kind === "head" ? String(r.name || "").trim() : (String(r.name || "").trim() || r.qty != null || r.price != null || r.amtFixed != null));
   const groups = [], loose = []; let cur = null;
@@ -10481,14 +10483,38 @@ function dcMiPrintHtml(d){
   return Denpyo.render(top).html + Denpyo.render(att).html;
 }
 /* 工種の見出し行を足す（明細の最後、空いている行の先頭に） */
+/* 見積書の合計欄（内訳書を付けるとき、見積書の方に置く諸経費など） */
+function dcMiSums(d){
+  return (d.type === "joyou")
+    ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
+    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }];
+}
+/* 見積書で工種の見出しを使ったら、自動で「内訳書を付ける」にする（見積書には工種ごとの一式と小計、明細は内訳書へ）。
+   force=「＋工種の見出し」を押したとき。それ以外は、見出しに名前を入れたときで、自分で外した場合はそのまま */
+function dcMiAutoUchiwake(force){
+  const d = dcDoc;
+  if(!d || d.kind !== "mitsumori" || !d.mitsumori || d.mitsumori.uchiwake) return false;
+  if(!force && d.mitsumori.uchiwake === false) return false;
+  if(!force && !d.rows.some(r => r.kind === "head" && String(r.name || "").trim())) return false;
+  d.mitsumori.uchiwake = true;
+  if(!d.sums.length) d.sums = dcMiSums(d);
+  return true;
+}
+document.addEventListener("change", e => {
+  const el = e.target;
+  if(!el || !el.closest || !el.closest("#dc-body tr.dc-h") || el.dataset.k !== "name") return;
+  if(dcMiAutoUchiwake(false)){ dcRefresh(); showToast("📋 工種の見出しがあるので「内訳書を付ける」にしました（明細は内訳書に、見積書には工種ごとの一式が載ります）"); }
+});
 function dcAddHead(){
   if(!dcDoc) return;
+  const autoOn = dcMiAutoUchiwake(true);
   let i = dcDoc.rows.length;
   while(i > 0 && dcDoc.rows[i - 1].kind !== "head" && !String(dcDoc.rows[i - 1].name || "").trim() && dcDoc.rows[i - 1].qty == null && dcDoc.rows[i - 1].price == null && dcDoc.rows[i - 1].amtFixed == null) i--;
   const head = { kind: "head", name: "", spec: "", unit: "", qty: null, price: null };
   if(i < dcDoc.rows.length) dcDoc.rows[i] = head; else dcDoc.rows.push(head);
   if(i >= dcDoc.rows.length - 2) for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
   dcDirty = true; dcSavedNote(""); dcRefresh();
+  if(autoOn) showToast("📋 「内訳書を付ける」にしました。見出しの下の明細は内訳書に、見積書には工種ごとの一式が載ります");
   const el = document.querySelector(`#dc-body input[data-i="${i}"][data-k="name"]`); if(el){ el.focus(); }
 }
 /* 明細の行を5行足す */

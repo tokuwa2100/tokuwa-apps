@@ -44,7 +44,8 @@
 
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = v => { if (v == null || v === "") return null; const t = String(v).normalize("NFKC").replace(/[,\s円¥￥]/g, "").replace(/[−ー―－]/g, "-"); const m = t.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
-  const yen = v => (v == null || v === "") ? "" : Number(v).toLocaleString();
+  const r2  = v => (v == null || !isFinite(v)) ? v : Math.round(v * 100) / 100;      // 数量・単価は小数点第2位まで
+  const yen = v => (v == null || v === "") ? "" : r2(Number(v)).toLocaleString(undefined, { maximumFractionDigits: 2 });
   const qty = v => (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
   const isLine  = r => r && r.kind !== "head";
@@ -69,7 +70,7 @@
     d.rows.forEach(r => {   // 数量×単価。単価が無いときは amtFixed（金額を直接入れたもの）
       const fx = num(r.amtFixed);
       if (r.subtotal) { r.amt = fx; return; }          // 小計の行（合計には足さない）
-      r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(num(r.qty) * num(r.price)) : (isLine(r) && fx != null ? fx : null);
+      r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(r2(num(r.qty)) * r2(num(r.price))) : (isLine(r) && fx != null ? fx : null);
       if (r.amt != null) sub += r.amt;
     });
     d.sub = sub;
