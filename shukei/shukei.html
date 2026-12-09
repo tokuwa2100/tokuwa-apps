@@ -1048,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.2";
+const APP_VERSION   = "1.47.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10813,14 +10813,14 @@ async function dcPrint(){
     if(ok){ if(!(await dcAssignNo())) return; }
     else{
       p.className = "pr-denpyo"; p.innerHTML = dcSheetHtml(d0, false);
-      await dcWaitImages(p); window.print(); dcAfterPrint(p);
+      await dcWaitImages(p); dcPdfTitle(d0); window.print(); dcAfterPrint(p);
       return;
     }
   }
   if(d0.kind === "uchiwake"){
     // 内訳書は№が無いので、保存するか聞く
     const ok = confirm("内訳書を印刷します。共有に保存しますか？\n\n［OK］保存して印刷\n［キャンセル］保存せずに印刷");
-    if(!ok){ p.className = "pr-denpyo"; p.innerHTML = dcSheetHtml(d0, false); await dcWaitImages(p); window.print(); dcAfterPrint(p); return; }
+    if(!ok){ p.className = "pr-denpyo"; p.innerHTML = dcSheetHtml(d0, false); await dcWaitImages(p); dcPdfTitle(d0); window.print(); dcAfterPrint(p); return; }
   }
   if(!dcMiReady(d0)) return;
   try{ await dcMaybeRenumber(d0); dcRefresh(); }catch(e){ console.error(e); alert("№を共有から取れませんでした（通信の状態を確かめてください）。"); return; }
@@ -10836,6 +10836,7 @@ async function dcPrint(){
     dcDirty = false; dcSavedNote("保存して印刷しました");
   }catch(e){ console.error(e); }
   await dcWaitImages(p);
+  dcPdfTitle(d);
   window.print();
   dcAfterPrint(p);
 }
@@ -10904,9 +10905,18 @@ async function dcShow(id){
   return true;
 }
 /* 印刷画面が閉じてから片付ける（スマホなど、print() がすぐ戻る場合も見据えて） */
+/* 「PDFに保存」のときのファイル名（ブラウザはページの題名を使う）：御見積書0026055 のように種別＋№ */
+const DC_PDF_NAME = { nouhin: "納品書", seikyu: "請求書", mitsumori: "御見積書", uchiwake: "内訳書" };
+let dcTitleBack = null;
+function dcPdfTitle(d){
+  if(!d) return;
+  const name = (DC_PDF_NAME[d.kind] || "帳票") + (d.no ? String(d.no) : ("_" + String(nbBareName(d.client) || d.client || "") + (d.site ? "_" + d.site : "")));
+  if(dcTitleBack == null) dcTitleBack = document.title;
+  document.title = name.replace(/[\\/:*?"<>|]/g, "");
+}
 function dcAfterPrint(p){
   let done = false;
-  const clear = () => { if(done) return; done = true; p.innerHTML = ""; p.className = ""; window.removeEventListener("afterprint", clear); };
+  const clear = () => { if(done) return; done = true; p.innerHTML = ""; p.className = ""; if(dcTitleBack != null){ document.title = dcTitleBack; dcTitleBack = null; } window.removeEventListener("afterprint", clear); };
   window.addEventListener("afterprint", clear);
   setTimeout(clear, 60000);
 }

@@ -258,8 +258,12 @@ function printIt(){
   if(!cur) return;
   const p = document.getElementById("pr");
   p.innerHTML = cur.html;
+  // 「PDFに保存」のファイル名を 御見積書0026055 のように（種別＋№）
+  const x = items[cur.id] || {}, back = document.title;
+  const PDFN = { nouhin: "納品書", seikyu: "請求書", mitsumori: "御見積書", uchiwake: "内訳書" };
+  document.title = ((PDFN[x.kind] || "帳票") + (x.no || ("_" + (x.client || "")))).replace(/[\\/:*?"<>|]/g, "");
   window.print();
-  const clear = () => { p.innerHTML = ""; window.removeEventListener("afterprint", clear); };
+  const clear = () => { p.innerHTML = ""; document.title = back; window.removeEventListener("afterprint", clear); };
   window.addEventListener("afterprint", clear); setTimeout(clear, 60000);
 }
 async function supersede(id){
