@@ -18,6 +18,7 @@
              { name:"諸経費", qty:1, unit:"式", amtFixed:30000 } ],                 // 単価なしで金額だけ（一式）は amtFixed
      sums: [ { key:"keihi", name:"諸経費", amt:null }, ... ],        // 省略すると種類ごとの既定（請求書・見積書は無し）
      mc:   { core:0, keihi:0, fukuri:0, adj:0 },                     // コアの最低料金の日の固定額（通常は0）
+     fmt: { qty: { a: "r", d: "auto" }, price: { a: "r", d: 0 }, ... },  // 列ごとの寄せ方（l/c/r）と小数（"auto"・0・1・2）。name/spec/memo/qty/unit/price/amt。省略時は今の形
      showTax: true, taxRate: 0.10, round: "切り捨て" | "四捨五入" | "切り上げ",   // 徳和の決まり：納品書は false で固定、請求書は false が基本（選べば true）。必ず渡すこと
      ukeoi: { torikime, ruikei, rate, kibarai },                     // 請負（出来高）請求のときだけ
      mitsumori: {                                                     // 見積書のときだけ（省略時は既定値）
@@ -48,6 +49,13 @@
   const yen = v => (v == null || v === "") ? "" : r2(Number(v)).toLocaleString(undefined, { maximumFractionDigits: 2 });
   const qty = v => (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
+  /* 列ごとの表示（寄せ方 a: "l"左・"c"中央・"r"右、小数 d: "auto"＝最大2桁・0・1・2＝その桁にそろえる）。doc.fmt で変えられる */
+  const FMT = { name: { a: "l" }, spec: { a: "l" }, memo: { a: "l" }, qty: { a: "r", d: "auto" }, unit: { a: "c" }, price: { a: "r", d: "auto" }, amt: { a: "r", d: 0 } };
+  const fmtOf = doc => { const f = {}; Object.keys(FMT).forEach(k => { f[k] = Object.assign({}, FMT[k], (doc && doc.fmt && doc.fmt[k]) || {}); }); return f; };
+  const digits = d => (d === "auto" || d == null || d === "") ? 2 : Math.max(0, Math.min(2, Number(d) || 0));
+  const rnd = (v, d) => { if (v == null || !isFinite(v)) return v; const p = Math.pow(10, digits(d)); return Math.round(v * p) / p; };
+  const fnum = (v, d) => { if (v == null || v === "" || !isFinite(Number(v))) return ""; const n = rnd(Number(v), d);
+    return (d === "auto" || d == null || d === "") ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : n.toLocaleString(undefined, { minimumFractionDigits: digits(d), maximumFractionDigits: digits(d) }); };
   const isLine  = r => r && r.kind !== "head";
   const isNinku = r => isLine(r) && (String(r.unit || "").trim() === "人工" || String(r.name || "").trim() === "常用");
   const isOt    = r => isLine(r) && /^残業/.test(String(r.name || "").trim());
@@ -67,10 +75,11 @@
     if (!d.sums) d.sums = defaultSums(d);
     d.sums.forEach(s => { if (s.qty == null) s.qty = 1; if (s.unit == null) s.unit = "式"; });
     let sub = 0;
+    const F = fmtOf(d);
     d.rows.forEach(r => {   // 数量×単価。単価が無いときは amtFixed（金額を直接入れたもの）
       const fx = num(r.amtFixed);
       if (r.subtotal) { r.amt = fx; return; }          // 小計の行（合計には足さない）
-      r.amt = (isLine(r) && r.qty != null && r.price != null) ? Math.round(r2(num(r.qty)) * r2(num(r.price))) : (isLine(r) && fx != null ? fx : null);
+      r.amt = (isLine(r) && r.qty != null && r.price != null) ? rnd(rnd(num(r.qty), F.qty.d) * rnd(num(r.price), F.price.d), F.amt.d) : (isLine(r) && fx != null ? fx : null);
       if (r.amt != null) sub += r.amt;
     });
     d.sub = sub;
@@ -253,6 +262,7 @@
     const ncol = cols.length;
     const trs = [], blank = [];
     let no = 0;
+    const F = fmtOf(d), A = k => F[k].a;
     d.rows.forEach(r => {
       const isHead = r.kind === "head";
       const nm = hasSpec ? r.name : [r.name, r.spec].filter(Boolean).join("　");
@@ -260,15 +270,15 @@
       if (isHead && !(hasSpec && String(r.spec || "").trim())) { trs.push(`<tr><td class="l" colspan="${ncol}">${esc(nm)}</td></tr>`); return; }
       trs.push(`<tr${r.subtotal ? ' class="dp-s"' : ""}>` + (isUchi ? `<td class="c">${(isHead || r.subtotal) ? "" : ++no}</td>` : "")
         + (isSk ? `<td class="c">${esc(r.ddate || "")}</td><td class="c">${esc(r.dno || "")}</td>` : "")
-        + `<td class="l">${esc(nm)}</td>` + (hasSpec ? `<td class="l">${esc(r.spec || "")}</td>` : "")
-        + `<td class="r">${isHead ? "" : qty(num(r.qty))}</td><td class="c">${isHead ? "" : esc(r.unit || "")}</td>`
-        + `<td class="r">${isHead ? "" : yen(num(r.price))}</td><td class="r money">${yen(r.amt)}</td><td class="l">${esc(r.memo || "")}</td></tr>`);
+        + `<td class="${A("name")}">${esc(nm)}</td>` + (hasSpec ? `<td class="${A("spec")}">${esc(r.spec || "")}</td>` : "")
+        + `<td class="${A("qty")}">${isHead ? "" : fnum(num(r.qty), F.qty.d)}</td><td class="${A("unit")}">${isHead ? "" : esc(r.unit || "")}</td>`
+        + `<td class="${A("price")}">${isHead ? "" : fnum(num(r.price), F.price.d)}</td><td class="${A("amt")} money">${fnum(r.amt, F.amt.d)}</td><td class="${A("memo")}">${esc(r.memo || "")}</td></tr>`);
     });
     d.sums.forEach(s => {
       const on = String(s.name || "").trim();
       trs.push(`<tr class="dp-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
-        + `<td class="l">${esc(s.name || "")}</td>` + (hasSpec ? `<td></td>` : "")
-        + `<td class="r">${on ? esc(s.qty) : ""}</td><td class="c">${on ? esc(s.unit) : ""}</td><td class="r">${yen(s.amt)}</td><td class="r money">${yen(s.amt)}</td><td></td></tr>`);
+        + `<td class="${A("name")}">${esc(s.name || "")}</td>` + (hasSpec ? `<td></td>` : "")
+        + `<td class="${A("qty")}">${on ? esc(s.qty) : ""}</td><td class="${A("unit")}">${on ? esc(s.unit) : ""}</td><td class="${A("price")}">${fnum(s.amt, F.amt.d)}</td><td class="${A("amt")} money">${fnum(s.amt, F.amt.d)}</td><td></td></tr>`);
     });
     if (attached) {
       // 見積書などに付ける内訳書：どのページも同じ簡単な形（「内訳書」と、右に見積No.・ページ数だけ。宛名・社名なし）。1ページ30行
@@ -319,5 +329,5 @@
     return prefix + String(n).padStart(3, "0");
   }
 
-  global.Denpyo = { calc, render, CSS, fiscalPrefix, nextDocNo, TITLE };
+  global.Denpyo = { calc, render, CSS, fiscalPrefix, nextDocNo, TITLE, FMT };
 })(typeof window !== "undefined" ? window : globalThis);

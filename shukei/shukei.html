@@ -1025,12 +1025,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" id="dc-pick-btn" onclick="dcPickTo()">送付先を選ぶ</button>
       <button class="btn btn-outline" id="dc-addhead-btn" onclick="dcAddHead()" style="display:none;">＋工種の見出し</button>
       <button class="btn btn-outline" id="dc-addrow-btn" onclick="dcAddRows()">＋行を追加</button>
+      <button class="btn btn-outline" id="dc-fmt-btn" onclick="dcFmtPanel()">⚙ 表示の設定</button>
       <button class="btn btn-outline" id="dc-prev-btn" onclick="dcPreviewToggle()">👁 印刷イメージ</button>
       <button class="btn btn-green" id="dc-no-btn" onclick="dcAssignNo()">№を発番</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
       <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
     </div>
+    <div id="dc-fmt" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-pick" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-prev" style="display:none;background:#e5e7eb;padding:10px;overflow:auto;"></div>
     <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。一式などで単価を入れないときは、金額の欄に直接金額を入れられます（単価を入れると数量×単価の計算に戻ります）。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
@@ -1045,7 +1047,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.46.3";
+const APP_VERSION   = "1.47.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5357,6 +5359,13 @@ function tkFirebaseBackend(cfg){
     },
     setLock: data => db.collection("torihiki").doc("lock").set(data),
     delLock: () => db.collection("torihiki").doc("lock").delete(),
+    // 帳票の表示の設定（列ごとの寄せ方・小数の桁）
+    listenFmt(onChange){
+      unsubs.push(db.collection("torihiki").doc("fmt")
+        .onSnapshot(d => onChange(d.exists ? (d.data() || {}) : null),
+                    err => console.error("listenFmt", err)));
+    },
+    setFmt: data => db.collection("torihiki").doc("fmt").set(data),
     // 納品書・請求書の発行記録（締め期間ごとに1ドキュメント）
     listenSeikyu(onChange){
       unsubs.push(db.collection("seikyu").onSnapshot(snap => {
@@ -9536,9 +9545,9 @@ function tkaRender(){
   // 共有が始まったら単価マスタも受け取る
   if(typeof nbCloudStart === "function"){
     const orig = nbCloudStart;
-    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } try{ dcLockCloudStart(backend); }catch(e){ console.error(e); } return r; };
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } try{ dcLockCloudStart(backend); }catch(e){ console.error(e); } try{ dcFmtCloudStart(backend); }catch(e){ console.error(e); } return r; };
   }
-  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); dcLockCloudStart(nbBackend); } }catch(e){}
+  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); dcLockCloudStart(nbBackend); dcFmtCloudStart(nbBackend); } }catch(e){}
   try{ tkaRender(); }catch(e){ console.error(e); }
 })();
 </script>
@@ -9759,6 +9768,92 @@ function dcNum(v){
 function dcYen(v){ return (v == null || v === "") ? "" : (Math.round(Number(v) * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
 /* 数量・単価は小数点第2位まで（それより下は四捨五入）。画面・印刷・計算をそろえる */
 function dcR2(v){ return (v == null || v === "" || !isFinite(Number(v))) ? v : Math.round(Number(v) * 100) / 100; }
+/* =========================================================
+   帳票の表示の設定（列ごとの寄せ方・小数の桁）。全部の帳票（納品書・請求書・見積書・内訳書）に効き、共有で全部のPCに同じ設定
+   a: "l"左・"c"中央・"r"右　d: "auto"＝最大2桁（入れた分だけ）・0・1・2＝その桁にそろえる
+   ========================================================= */
+const DC_FMT_DEF = { name: { a: "l" }, spec: { a: "l" }, memo: { a: "l" }, qty: { a: "r", d: "auto" }, unit: { a: "c" }, price: { a: "r", d: "auto" }, amt: { a: "r", d: 0 } };
+const DC_FMT_LABEL = { name: "品名・名称", spec: "仕様・規格", memo: "備考・摘要", qty: "数量", unit: "単位", price: "単価", amt: "金額" };
+const DC_FMT_KEY = "shukei_dc_fmt";
+var dcFmtData = null;
+function dcFmt(){
+  if(!dcFmtData){ try{ dcFmtData = JSON.parse(localStorage.getItem(DC_FMT_KEY) || "null"); }catch(e){} }
+  const f = {}; Object.keys(DC_FMT_DEF).forEach(k => { f[k] = Object.assign({}, DC_FMT_DEF[k], (dcFmtData && dcFmtData[k]) || {}); });
+  return f;
+}
+function dcDig(d){ return (d === "auto" || d == null || d === "") ? 2 : Math.max(0, Math.min(2, Number(d) || 0)); }
+function dcRnd(v, d){ if(v == null || v === "" || !isFinite(Number(v))) return v; const p = Math.pow(10, dcDig(d)); return Math.round(Number(v) * p) / p; }
+/* 入力欄に見せる形（桁区切りなし。桁をそろえる設定なら 1.50 のように） */
+function dcInVal(v, d){ if(v == null || v === "" || !isFinite(Number(v))) return v == null ? "" : v; const n = dcRnd(v, d); return (d === "auto" || d == null || d === "") ? String(n) : n.toFixed(dcDig(d)); }
+/* 入力欄がどの列か（寄せ方・桁の設定を引く） */
+function dcFmtCol(el){
+  const k = el.dataset.k || "", f = el.dataset.f || "";
+  if(k === "qty" || f === "qty") return "qty";
+  if(k === "price") return "price";
+  if(k === "amt" || el.dataset.s != null) return "amt";
+  return "";
+}
+/* 画面の入力欄の寄せ方 */
+function dcFmtStyle(){
+  const F = dcFmt(), al = { l: "left", c: "center", r: "right" };
+  const sel = { name: ['[data-k="name"]', '[data-f="name"]'], spec: ['[data-k="spec"]'], memo: ['[data-k="memo"]'], qty: ['[data-k="qty"]', '[data-f="qty"]'],
+    unit: ['[data-k="unit"]', '[data-f="unit"]'], price: ['[data-k="price"]'], amt: ['[data-k="amt"]', '[data-s]'] };
+  let css = Object.keys(sel).map(k => sel[k].map(x => `#dc-body .dc-in${x}`).join(",") + `{ text-align: ${al[F[k].a] || "left"} !important; }`).join("\n");
+  let st = document.getElementById("dc-fmt-style");
+  if(!st){ st = document.createElement("style"); st.id = "dc-fmt-style"; document.head.appendChild(st); }
+  st.textContent = css;
+}
+function dcFmtCloudStart(backend){
+  if(!backend || !backend.listenFmt) return;
+  backend.listenFmt(data => {
+    if(dcFmtPushing) return;
+    dcFmtData = (data && data.val) ? data.val : null;
+    try{ if(dcFmtData) localStorage.setItem(DC_FMT_KEY, JSON.stringify(dcFmtData)); else localStorage.removeItem(DC_FMT_KEY); }catch(e){}
+    dcFmtStyle();
+    if(dcDoc && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("#dc-body"))){ dcCalc(dcDoc); dcRefresh(); }
+    if(document.getElementById("dc-fmt") && document.getElementById("dc-fmt").style.display !== "none") dcFmtPanel(true);
+  });
+}
+let dcFmtPushing = false, dcFmtTimer = null;
+function dcFmtSet(k, prop, v){
+  const F = dcFmt(); F[k][prop] = (prop === "d" && v !== "auto") ? Number(v) : v;
+  dcFmtData = F;
+  try{ localStorage.setItem(DC_FMT_KEY, JSON.stringify(F)); }catch(e){}
+  dcFmtStyle();
+  if(dcDoc){ dcCalc(dcDoc); dcRefresh(); }
+  clearTimeout(dcFmtTimer);
+  dcFmtTimer = setTimeout(() => {
+    if(!nbBackend || !nbBackend.setFmt) return;
+    dcFmtPushing = true;
+    Promise.resolve(nbBackend.setFmt({ val: dcFmtData, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" }))
+      .catch(e => { console.error(e); showToast("⚠️ 表示の設定を共有に保存できませんでした（このPCには残っています）"); })
+      .then(() => setTimeout(() => { dcFmtPushing = false; }, 300));
+  }, 500);
+}
+function dcFmtReset(){
+  if(!confirm("表示の設定を最初の形（文字は左、数量・単価・金額は右、数量・単価は最大2桁、金額は整数）に戻します。よろしいですか？")) return;
+  Object.keys(DC_FMT_DEF).forEach(k => { dcFmtSet(k, "a", DC_FMT_DEF[k].a); if(DC_FMT_DEF[k].d != null) dcFmtSet(k, "d", DC_FMT_DEF[k].d); });
+  dcFmtPanel(true);
+}
+/* 表示の設定の欄（帳票の画面の上） */
+function dcFmtPanel(keep){
+  const box = document.getElementById("dc-fmt");
+  if(!keep && box.style.display !== "none"){ box.style.display = "none"; return; }
+  const F = dcFmt();
+  const aSel = k => `<select onchange="dcFmtSet('${k}','a',this.value)">${[["l", "左"], ["c", "中央"], ["r", "右"]].map(([v, t]) => `<option value="${v}" ${F[k].a === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const dSel = (k, auto) => `<select onchange="dcFmtSet('${k}','d',this.value)">${(auto ? [["auto", "自動（最大2桁）"]] : []).concat([[0, "0桁（整数）"], [1, "1桁（0.0）"], [2, "2桁（0.00）"]]).map(([v, t]) => `<option value="${v}" ${String(F[k].d) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><b style="font-size:13px;">⚙ 表示の設定（列ごと）</b>
+      <span class="hint" style="margin:0;">納品書・請求書・見積書・内訳書のすべてに効き、ほかのPCにも同じ設定が届きます。画面と印刷の両方に効きます。</span></div>
+    <table style="border-collapse:collapse;font-size:12px;">
+      <tr style="background:#eef2f7;"><th style="padding:3px 8px;text-align:left;">列</th><th style="padding:3px 8px;">寄せ方</th><th style="padding:3px 8px;">小数の桁</th></tr>
+      ${["name", "spec", "memo", "qty", "unit", "price", "amt"].map(k => `<tr><td style="padding:3px 8px;">${DC_FMT_LABEL[k]}</td><td style="padding:3px 8px;">${aSel(k)}</td>
+        <td style="padding:3px 8px;">${k === "qty" || k === "price" ? dSel(k, true) : k === "amt" ? dSel(k, false) : "―"}</td></tr>`).join("")}
+    </table>
+    <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center;"><button class="btn btn-outline" style="font-size:12px;padding:4px 10px;" onclick="dcFmtReset()">最初の形に戻す</button>
+      <button class="btn btn-outline" style="font-size:12px;padding:4px 10px;" onclick="document.getElementById('dc-fmt').style.display='none'">閉じる</button>
+      <span class="hint" style="margin:0;">小数の桁は、数量×単価の計算にも使います（例：数量を1桁にすると 1.67 は 1.7 として計算）。金額を1桁・2桁にすると、円未満も金額に残ります。</span></div>`;
+  box.style.display = "";
+}
 function dcQty(v){ return (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 
 /* 自社情報（会社名・住所・振込先・注記など）。
@@ -10099,10 +10194,11 @@ async function dcNewMitsumoriGo(){
 /* 金額の計算（画面で直した分をそのまま使う） */
 function dcCalc(d){
   let sub = 0, miss = 0;
+  const FMT = dcFmt();
   d.rows.forEach(r => {
     if(r.kind === "head"){ r.amt = null; return; }
     // 数量×単価があれば計算。単価が無いときは、金額の欄に直接入れた値（一式など）
-    r.amt = (r.qty == null || r.price == null) ? (r.amtFixed == null ? null : r.amtFixed) : Math.round(dcR2(r.qty) * dcR2(r.price));
+    r.amt = (r.qty == null || r.price == null) ? (r.amtFixed == null ? null : r.amtFixed) : dcRnd(dcRnd(r.qty, FMT.qty.d) * dcRnd(r.price, FMT.price.d), FMT.amt.d);
     if(r.amt == null){ if(String(r.name || "").trim() || r.qty != null) miss++; }   // 空いている枠行は数えない
     else sub += r.amt;
   });
@@ -10152,8 +10248,9 @@ function dcSheetHtml(d, edit){
   const toIn = (k, cls, ph) => edit ? `<input class="dc-in ${cls}" value="${esc(to[k] || "")}" placeholder="${ph}" data-t="${k}" oninput="dcHeadTo(this)" onchange="dcHeadTo(this)">` : esc(to[k] || "");
   const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
+  const FMTV = dcFmt();
   const inp = (val, cls, ds) => edit
-    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : (cls === "n" && typeof val === "number" ? dcR2(val) : val))}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' onblur="dcTidy(this)"' : ""}>`
+    ? `<input class="dc-in ${cls}" value="${esc(val == null ? "" : (cls === "n" && typeof val === "number" ? dcInVal(val, (ds.indexOf('data-k="qty"') >= 0 ? FMTV.qty : FMTV.price).d) : val))}" ${ds} oninput="dcEdit(this)" onchange="dcEdit(this)"${cls === "n" ? ' onblur="dcTidy(this)"' : ""}>`
     : esc(cls === "n" && typeof val === "number" ? (ds.indexOf('data-k="qty"') >= 0 ? dcQty(val) : dcYen(val)) : (val == null ? "" : val));
   const isMi = d.kind === "mitsumori";
   if(isMi && !edit) return dcMiPrintHtml(d);
@@ -10219,7 +10316,7 @@ function dcSheetHtml(d, edit){
       + `<td class="r">${head ? "" : inp(r.qty, "n", `data-i="${i}" data-k="qty"`)}</td>`
       + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
       + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
-      + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : r.amt}" data-i="${i}" data-k="amt" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
+      + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : dcInVal(r.amt, FMTV.amt.d)}" data-i="${i}" data-k="amt" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
       + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`);
   });
   d.sums.forEach((s, k) => {
@@ -10227,7 +10324,7 @@ function dcSheetHtml(d, edit){
       + `<td class="l">${edit ? `<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
       + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(s.qty == null ? (String(s.name).trim() ? 1 : "") : s.qty)}" data-sn="${k}" data-f="qty" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.qty == null ? 1 : s.qty) : "")}</td>`
       + `<td class="c">${edit ? `<input class="dc-in u" value="${esc(s.unit == null ? (String(s.name).trim() ? "式" : "") : s.unit)}" data-sn="${k}" data-f="unit" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.unit == null ? "式" : s.unit) : "")}</td>`
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : s.amt}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : dcInVal(s.amt, FMTV.amt.d)}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
       + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`);
   });
   const uk = d.ukeoi;
@@ -10275,7 +10372,8 @@ function dcTaxToggle(el){
 function dcTidy(el){
   if(el.value.trim() === "") return;
   const n = dcNum(el.value);
-  if(n != null) el.value = String(dcR2(n));
+  const col = dcFmtCol(el);
+  if(n != null) el.value = col ? dcInVal(n, dcFmt()[col].d) : String(dcR2(n));
 }
 function dcEditMi(el){
   if(!dcDoc || !dcDoc.mitsumori) return;
@@ -10342,7 +10440,7 @@ function dcEdit(el){
     r.amtFixed = el.value.trim() === "" ? null : dcNum(el.value);
     if(r.amtFixed != null && r.price != null){ r.price = null; const pi = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="price"]`); if(pi) pi.value = ""; }
   }
-  else if(k === "qty" || k === "price"){ r[k] = el.value.trim() === "" ? null : dcR2(dcNum(el.value)); if(k === "price" && r.price != null) r.amtFixed = null; }
+  else if(k === "qty" || k === "price"){ r[k] = el.value.trim() === "" ? null : dcRnd(dcNum(el.value), dcFmt()[k].d); if(k === "price" && r.price != null) r.amtFixed = null; }
   else r[k] = el.value;
   if(k === "name" && dcDoc.kind !== "uchiwake" && dcDoc.kind !== "mitsumori") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
   // 見積書：品名を打ったら単価マスタ（そのほかの項目・常用の単価）に同じ名前があれば単価を入れる
@@ -10531,7 +10629,7 @@ function dcToDenpyo(d){
   const m = Object.assign({}, d.mitsumori || {});
   m.notes = String(m.notes || "").split(/\n/).map(x => x.trim()).filter(Boolean);
   const isMi = d.kind === "mitsumori";
-  return Object.assign({ kind: d.kind, type: d.type, no: d.no || "", dateText: ymd,
+  return Object.assign({ kind: d.kind, type: d.type, no: d.no || "", dateText: ymd, fmt: dcFmt(),
     to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: to.tel, fax: to.fax, code: to.code },
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
     rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed, ddate: r.ddate, dno: r.dno })),
@@ -10553,6 +10651,7 @@ function dcAddNote(){
   dcRefresh();
 }
 function dcShowDoc(d, suffix){
+  try{ dcFmtStyle(); }catch(e){}
   dcDoc = dcCalc(d); dcDirty = false; dcSavedNote("");
   { const pv = document.getElementById("dc-prev"); pv.style.display = "none"; pv.innerHTML = ""; document.getElementById("dc-body").style.display = ""; document.getElementById("dc-prev-btn").textContent = "👁 印刷イメージ"; document.getElementById("dc-prev-btn").style.display = ""; }
   document.getElementById("dc-note-btn").style.display = (d.type === "joyou" && d.kind !== "seikyu") ? "" : "none";
