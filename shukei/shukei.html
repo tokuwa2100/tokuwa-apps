@@ -1048,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.6";
+const APP_VERSION   = "1.47.7";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9895,10 +9895,56 @@ function dcNeedTmpl(){
   box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">会社の情報がまだありません</div>
     <div class="hint" style="margin:0 0 8px;">帳票に載せる会社名・住所・振込先などは、雛形のファイル「納品書・請求書.xlsx」の「自社情報」から読みます。下のボタンからこのファイルを1回選んでください。<br>
       読み込むと共有に送られ、ほかのパソコンでも使えるようになります。取引先マスタは置き換えません。</div>
-    <label class="btn btn-primary" style="width:auto;">📂 納品書・請求書.xlsx を選ぶ<input type="file" accept=".xlsx" style="display:none;" onchange="dcLoadTmplOnly(event)"></label>
-    <div id="dc-tmpl-msg" style="font-size:12px;margin:6px 0;"></div>
-    <button class="btn btn-outline" style="width:auto;" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <label class="btn btn-primary" style="width:auto;margin:0;">📂 納品書・請求書.xlsx を選ぶ<input type="file" accept=".xlsx" style="display:none;" onchange="dcLoadTmplOnly(event)"></label>
+      <button class="btn btn-outline" style="width:auto;margin:0;" onclick="dcJishaForm()">✏ ファイルが無いので手で入れる</button>
+      <button class="btn btn-outline" style="width:auto;margin:0;" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button>
+    </div>
+    <div id="dc-tmpl-msg" style="font-size:12px;margin:6px 0;"></div>`;
   wrap.classList.remove("hidden");
+}
+/* 会社の情報を手で入れる（雛形のファイルが手元に無いとき）。共有に送るので、ほかのPCでも使える */
+function dcJishaForm(){
+  const j = dcJishaShared || {};
+  const box = document.getElementById("dc-new");
+  const f = (k, label, ph, v) => `<label style="font-size:12px;display:block;margin-bottom:5px;">${label}<br><input class="tk-in" data-jk="${k}" value="${esc(v != null ? v : (j[k] || ""))}" placeholder="${ph || ""}" style="width:100%;"></label>`;
+  const bank = j.bank || [];
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">会社の情報を入れる</div>
+    <div class="hint" style="margin:0 0 6px;">帳票の右上の会社欄と、請求書の振込先に出ます。あとで雛形のファイルを読み込めば、そちらの内容に置き換わります。</div>
+    <div style="max-height:60vh;overflow:auto;padding-right:4px;">
+    ${f("name", "会社名 ※必須", "株式会社　徳和工業", j.name || "株式会社　徳和工業")}
+    ${f("rep", "代表者（肩書と名前）", "代表取締役　○○　○○")}
+    ${f("zip", "郵便番号", "943-0000")}
+    ${f("addr", "住所", "", j.addr || "新潟県上越市上島479-1")}
+    <div style="display:flex;gap:8px;">${f("tel", "電話", "025-000-0000")}${f("fax", "FAX", "")}</div>
+    ${f("reg", "登録番号（インボイス）", "T0000000000000")}
+    ${f("bank0", "振込先1（銀行・支店・種別・番号）", "", bank[0] || "")}
+    ${f("bank1", "振込先2", "", bank[1] || "")}
+    ${f("holder", "口座名義", "")}
+    ${f("seikyuNote", "請求書の注記", "", j.seikyuNote || "")}
+    ${f("nouhinNote", "税抜きのときの注記", "", j.nouhinNote || "消費税は別途申し受けます。")}
+    </div>
+    <div id="dc-tmpl-msg" style="font-size:12px;margin:6px 0;color:#c62828;"></div>
+    <div style="display:flex;gap:8px;"><button class="btn btn-primary" style="width:auto;" onclick="dcJishaFormSave()">保存して続ける</button><button class="btn btn-outline" style="width:auto;" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">やめる</button></div>`;
+}
+async function dcJishaFormSave(){
+  const o = {}; document.querySelectorAll("#dc-new [data-jk]").forEach(el => { o[el.dataset.jk] = dcHankaku(String(el.value || "").trim()); });
+  const msg = document.getElementById("dc-tmpl-msg");
+  if(!o.name){ msg.textContent = "会社名を入れてください。"; return; }
+  const old = dcJishaShared || {};
+  const val = { name: o.name, rep: o.rep, zip: o.zip, addr: o.addr, tel: o.tel, fax: o.fax, reg: o.reg,
+    taxRate: old.taxRate || 0.1, round: old.round || "切り捨て", showTax: false,
+    bank: [o.bank0, o.bank1].filter(Boolean), holder: o.holder, seikyuNote: o.seikyuNote, nouhinNote: o.nouhinNote };
+  try{
+    if(!nbBackend || !nbBackend.setJisha){ msg.textContent = "共有にログインしてから入れてください。"; return; }
+    await nbBackend.setJisha({ val, updatedAt: tkNowIso(), updatedBy: tkEditor() || "", byHand: true });
+    dcJishaShared = val; dcJisha.cache = null;
+    nbUpdateButtons(); try{ dpRender(); }catch(e){}
+    document.getElementById("dc-new-wrap").classList.add("hidden");
+    showToast("✅ 会社の情報を保存しました（ほかのパソコンでも使えます）");
+    const k = dcAfterTmpl; dcAfterTmpl = null;
+    if(k) dcNewDoc(k);
+  }catch(e){ console.error(e); msg.textContent = "保存できませんでした。通信の状態を確かめてください。"; }
 }
 async function dcLoadTmplOnly(ev){
   const f = ev.target.files && ev.target.files[0]; if(!f) return;
@@ -9920,7 +9966,9 @@ async function dcLoadTmplOnly(ev){
 /* このPCの雛形から読んだ自社情報を共有へ送る。force=雛形を読み込み直したとき（内容が変わっていれば上書き）。それ以外は共有に無いときだけ */
 async function dcJishaPush(force){
   try{
-    if(!nbBackend || !nbBackend.setJisha || !nbTmplBuf) return;
+    if(!nbBackend || !nbBackend.setJisha) return;
+    if(!nbTmplBuf){ try{ nbTmplBuf = await nbIdbGet("template"); }catch(e){} }
+    if(!nbTmplBuf) return;
     if(!force && dcJishaShared) return;
     if(force) dcJisha.cache = null;
     const j = await dcJisha();
