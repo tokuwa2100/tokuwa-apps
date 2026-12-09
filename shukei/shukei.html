@@ -929,7 +929,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" onclick="dcNewDoc('nouhin')">納品書</button>
       <button class="btn btn-outline" onclick="dcNewDoc('seikyu')">請求書</button>
       <button class="btn btn-outline" onclick="dcNewDoc('mitsumori')">見積書</button>
-      <button class="btn btn-outline" id="dc-lock-btn" onclick="dcLockSetup()" style="margin-left:auto;font-size:12px;">🔓 暗証番号を設定</button>
+      <button class="btn btn-outline" onclick="dcJishaPanel()" style="margin-left:auto;font-size:12px;">🏢 会社の情報</button>
+      <button class="btn btn-outline" id="dc-lock-btn" onclick="dcLockSetup()" style="font-size:12px;">🔓 暗証番号を設定</button>
     </div>
     <details id="dp-det">
     <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・見積書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
@@ -1048,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.7";
+const APP_VERSION   = "1.47.8";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9903,6 +9904,40 @@ function dcNeedTmpl(){
     <div id="dc-tmpl-msg" style="font-size:12px;margin:6px 0;"></div>`;
   wrap.classList.remove("hidden");
 }
+/* 会社の情報の状態を見て、このPCの雛形から共有へ送る（うまくいかないときは理由を出す） */
+async function dcJishaPanel(){
+  let local = null; try{ local = nbTmplBuf || await nbIdbGet("template"); }catch(e){}
+  const shared = dcJishaShared, login = !!(nbBackend && nbBackend.setJisha);
+  const box = document.getElementById("dc-new"), wrap = document.getElementById("dc-new-wrap");
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">🏢 会社の情報（帳票の会社欄・振込先）</div>
+    <table style="font-size:13px;border-collapse:collapse;margin-bottom:8px;">
+      <tr><td style="padding:3px 8px;">共有（全部のPC）</td><td style="padding:3px 8px;font-weight:800;color:${shared ? "var(--green)" : "#c62828"};">${shared ? "あり（" + esc(shared.name || "") + "）" : "まだ無い"}</td></tr>
+      <tr><td style="padding:3px 8px;">このPCの雛形の控え</td><td style="padding:3px 8px;font-weight:800;color:${local ? "var(--green)" : "#999"};">${local ? "あり" : "無い"}</td></tr>
+      <tr><td style="padding:3px 8px;">共有へのログイン</td><td style="padding:3px 8px;font-weight:800;color:${login ? "var(--green)" : "#c62828"};">${login ? "している" : "していない"}</td></tr>
+      <tr><td style="padding:3px 8px;">アプリの版</td><td style="padding:3px 8px;">${esc(APP_VERSION)}</td></tr>
+    </table>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${local && login ? `<button class="btn btn-primary" style="width:auto;margin:0;" onclick="dcJishaSendNow()">⬆ このPCの雛形から共有へ送る</button>` : ""}
+      <label class="btn btn-outline" style="width:auto;margin:0;">📂 納品書・請求書.xlsx を選ぶ<input type="file" accept=".xlsx" style="display:none;" onchange="dcLoadTmplOnly(event)"></label>
+      <button class="btn btn-outline" style="width:auto;margin:0;" onclick="dcJishaForm()">✏ ${shared ? "手で直す" : "手で入れる"}</button>
+      <button class="btn btn-outline" style="width:auto;margin:0;" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">閉じる</button>
+    </div>
+    <div id="dc-tmpl-msg" style="font-size:12px;margin:8px 0 0;"></div>`;
+  wrap.classList.remove("hidden");
+}
+async function dcJishaSendNow(){
+  const msg = document.getElementById("dc-tmpl-msg");
+  const say = (t, ok) => { msg.style.color = ok ? "var(--green)" : "#c62828"; msg.textContent = t; };
+  try{
+    if(!nbTmplBuf) nbTmplBuf = await nbIdbGet("template");
+    dcJisha.cache = null;
+    const j = await dcJisha();
+    if(!j || !j.name){ say("雛形の「自社情報」から会社名を読めませんでした。ファイルを選び直してください。"); return; }
+    await nbBackend.setJisha({ val: j, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
+    dcJishaShared = j; nbUpdateButtons();
+    say("✅ 共有へ送りました（" + j.name + "）。ほかのパソコンでも、開き直すと使えます。", true);
+  }catch(e){ console.error(e); say("送れませんでした：" + (e.code || e.message || e)); }
+}
 /* 会社の情報を手で入れる（雛形のファイルが手元に無いとき）。共有に送るので、ほかのPCでも使える */
 function dcJishaForm(){
   const j = dcJishaShared || {};
@@ -9975,7 +10010,7 @@ async function dcJishaPush(force){
     if(!j || !j.name) return;
     if(dcJishaShared && JSON.stringify(dcJishaShared) === JSON.stringify(j)) return;
     await nbBackend.setJisha({ val: j, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
-  }catch(e){ console.error(e); }
+  }catch(e){ console.error(e); showToast("⚠️ 会社の情報を共有へ送れませんでした：" + (e.code || e.message || e)); }
 }
 /* =========================================================
    帳票の暗証番号（4桁）
