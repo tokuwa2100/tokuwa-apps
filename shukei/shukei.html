@@ -933,6 +933,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" onclick="dcNewDoc('nouhin')">納品書</button>
       <button class="btn btn-outline" onclick="dcNewDoc('seikyu')">請求書</button>
       <button class="btn btn-outline" onclick="dcNewDoc('mitsumori')">見積書</button>
+      <button class="btn btn-outline" id="dc-lock-btn" onclick="dcLockSetup()" style="margin-left:auto;font-size:12px;">🔓 暗証番号を設定</button>
     </div>
     <details id="dp-det">
     <summary style="cursor:pointer;list-style:none;"><div class="card-title blue" style="display:flex;align-items:center;gap:8px;margin:0;">📁 出した帳票（納品書・請求書・見積書・内訳書） <span id="dp-badge" class="tk-badge"></span><a href="../daicho/" target="_blank" onclick="event.stopPropagation()" style="font-size:12px;font-weight:700;margin-left:auto;">📚 帳票台帳（全アプリ）を開く</a></div></summary>
@@ -1049,7 +1050,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.45.0";
+const APP_VERSION   = "1.46.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -5353,6 +5354,14 @@ function tkFirebaseBackend(cfg){
                     err => console.error("listenJisha", err)));
     },
     setJisha: data => db.collection("torihiki").doc("jisha").set(data),
+    // 帳票の暗証番号（番号そのものは置かない。照合用の値だけ）
+    listenLock(onChange){
+      unsubs.push(db.collection("torihiki").doc("lock")
+        .onSnapshot(d => onChange(d.exists ? (d.data() || {}) : null),
+                    err => console.error("listenLock", err)));
+    },
+    setLock: data => db.collection("torihiki").doc("lock").set(data),
+    delLock: () => db.collection("torihiki").doc("lock").delete(),
     // 納品書・請求書の発行記録（締め期間ごとに1ドキュメント）
     listenSeikyu(onChange){
       unsubs.push(db.collection("seikyu").onSnapshot(snap => {
@@ -9532,9 +9541,9 @@ function tkaRender(){
   // 共有が始まったら単価マスタも受け取る
   if(typeof nbCloudStart === "function"){
     const orig = nbCloudStart;
-    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } return r; };
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } try{ dcLockCloudStart(backend); }catch(e){ console.error(e); } return r; };
   }
-  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); } }catch(e){}
+  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); dcLockCloudStart(nbBackend); } }catch(e){}
   try{ tkaRender(); }catch(e){ console.error(e); }
 })();
 </script>
@@ -9797,6 +9806,118 @@ async function dcJishaPush(force){
     if(dcJishaShared && JSON.stringify(dcJishaShared) === JSON.stringify(j)) return;
     await nbBackend.setJisha({ val: j, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
   }catch(e){ console.error(e); }
+}
+/* =========================================================
+   帳票の暗証番号（4桁）
+   ログインに加えた鍵。設定してあると、帳票を作る・開いて直す・消す・Excelで出す前に番号をたずねる。
+   一度合えば、この画面を閉じるまで（または「鍵をかける」まで）はたずねない。
+   番号そのものは保存しない（照合用の値だけを共有に置くので、どのPCでも同じ番号）。
+   ========================================================= */
+var dcLock = null;                       // 共有にある照合用の値 { salt, hash }。無ければ鍵なし
+const DC_LOCK_SS = "shukei_lock_ok";
+async function dcLockHash(pin, salt){
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(String(pin)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("tokuwa-denpyo:" + salt), iterations: 150000 }, key, 256);
+  return Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function dcLockIsOpen(){
+  if(!dcLock || !dcLock.hash) return true;
+  try{ return sessionStorage.getItem(DC_LOCK_SS) === dcLock.hash; }catch(e){ return false; }
+}
+function dcLockPinOf(el){ return dcHankaku(String((el && el.value) || "")).replace(/\D/g, ""); }
+function dcLockUi(){
+  const b = document.getElementById("dc-lock-btn"); if(!b) return;
+  const on = !!(dcLock && dcLock.hash);
+  b.textContent = !on ? "🔓 暗証番号を設定" : (dcLockIsOpen() ? "🔒 暗証番号（解除中）" : "🔒 暗証番号（鍵がかかっています）");
+}
+/* 鍵が開いていれば true。かかっていれば番号をたずね、合えば true・やめたら false */
+let dcLockFails = 0, dcLockWaitUntil = 0;
+function dcLockOk(){
+  if(dcLockIsOpen()) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const box = document.getElementById("dc-new"), wrap = document.getElementById("dc-new-wrap");
+    box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">🔒 暗証番号</div>
+      <div class="hint" style="margin:0 0 8px;">帳票の作成・修正・削除には暗証番号が必要です。4桁の番号を入れてください。</div>
+      <input id="dc-lock-in" class="tk-in" type="password" maxlength="8" autocomplete="off" style="width:140px;font-size:20px;letter-spacing:.3em;text-align:center;">
+      <div id="dc-lock-msg" style="font-size:12px;color:#c62828;min-height:18px;margin:4px 0;"></div>
+      <div style="display:flex;gap:8px;"><button class="btn btn-primary" id="dc-lock-go">開ける</button><button class="btn btn-outline" id="dc-lock-no">やめる</button></div>`;
+    wrap.classList.remove("hidden");
+    const inp = document.getElementById("dc-lock-in"), msg = document.getElementById("dc-lock-msg");
+    const done = ok => { wrap.classList.add("hidden"); box.innerHTML = ""; dcLockUi(); resolve(ok); };
+    const go = async () => {
+      const wait = Math.ceil((dcLockWaitUntil - Date.now()) / 1000);
+      if(wait > 0){ msg.textContent = `まちがいが続いたので、あと${wait}秒待ってください。`; return; }
+      const pin = dcLockPinOf(inp);
+      if(!pin){ msg.textContent = "番号を入れてください。"; return; }
+      let h = ""; try{ h = await dcLockHash(pin, dcLock.salt); }catch(e){ console.error(e); msg.textContent = "照合できませんでした。"; return; }
+      if(h === dcLock.hash){ dcLockFails = 0; try{ sessionStorage.setItem(DC_LOCK_SS, h); }catch(e){} done(true); return; }
+      dcLockFails++; inp.value = ""; inp.focus();
+      if(dcLockFails >= 5){ dcLockWaitUntil = Date.now() + 30000; dcLockFails = 0; msg.textContent = "5回まちがえました。30秒待ってから入れ直してください。"; }
+      else msg.textContent = "番号が違います。";
+    };
+    document.getElementById("dc-lock-go").onclick = go;
+    document.getElementById("dc-lock-no").onclick = () => done(false);
+    inp.onkeydown = e => { if(e.key === "Enter" && !e.isComposing){ e.preventDefault(); go(); } };
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+/* 暗証番号の設定画面（設定・変更・解除・鍵をかける） */
+function dcLockSetup(){
+  if(!nbBackend || !nbBackend.setLock){ alert("暗証番号は、共有にログインしてから設定できます。"); return; }
+  const on = !!(dcLock && dcLock.hash);
+  const box = document.getElementById("dc-new"), wrap = document.getElementById("dc-new-wrap");
+  const f = (id, label) => `<label style="font-size:12px;display:block;margin-bottom:6px;">${label}<br><input id="${id}" class="tk-in" type="password" maxlength="8" autocomplete="off" style="width:140px;font-size:18px;letter-spacing:.3em;text-align:center;"></label>`;
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px;">🔒 帳票の暗証番号</div>
+    <div class="hint" style="margin:0 0 8px;">${on ? "暗証番号が設定されています。" : "まだ設定されていません。"}設定すると、どのパソコンでも、納品書・請求書・見積書を作る・開いて直す・消す・Excelで出す前に番号をたずねます（一度合えば、画面を閉じるまではたずねません）。ログインの代わりにはなりません。</div>
+    ${on ? f("dc-lock-old", "今の番号") : ""}
+    ${f("dc-lock-n1", on ? "新しい番号（4桁。変えるとき）" : "番号（4桁の数字）")}
+    ${f("dc-lock-n2", "もう一度")}
+    <div id="dc-lock-msg" style="font-size:12px;color:#c62828;min-height:18px;margin:4px 0;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="dcLockSave(false)">${on ? "番号を変える" : "設定する"}</button>
+      ${on ? `<button class="btn btn-outline" onclick="dcLockSave(true)">暗証番号をやめる</button>` : ""}
+      ${on && dcLockIsOpen() ? `<button class="btn btn-outline" onclick="dcLockClose()">今すぐ鍵をかける</button>` : ""}
+      <button class="btn btn-outline" onclick="document.getElementById('dc-new-wrap').classList.add('hidden')">閉じる</button>
+    </div>`;
+  wrap.classList.remove("hidden");
+  setTimeout(() => { const e = document.getElementById(on ? "dc-lock-old" : "dc-lock-n1"); if(e) e.focus(); }, 50);
+}
+async function dcLockSave(remove){
+  const msg = document.getElementById("dc-lock-msg"), on = !!(dcLock && dcLock.hash);
+  const say = t => { if(msg) msg.textContent = t; };
+  try{
+    if(on){
+      const old = dcLockPinOf(document.getElementById("dc-lock-old"));
+      if(!old){ say("今の番号を入れてください。"); return; }
+      if((await dcLockHash(old, dcLock.salt)) !== dcLock.hash){ say("今の番号が違います。"); return; }
+    }
+    if(remove){
+      if(!confirm("暗証番号をやめます。ログインしている人は、番号なしで帳票を作れるようになります。よろしいですか？")) return;
+      await nbBackend.delLock(); dcLock = null;
+      try{ sessionStorage.removeItem(DC_LOCK_SS); }catch(e){}
+      document.getElementById("dc-new-wrap").classList.add("hidden"); dcLockUi(); showToast("🔓 暗証番号をやめました"); return;
+    }
+    const n1 = dcLockPinOf(document.getElementById("dc-lock-n1")), n2 = dcLockPinOf(document.getElementById("dc-lock-n2"));
+    if(!/^\d{4}$/.test(n1)){ say("番号は4桁の数字にしてください。"); return; }
+    if(n1 !== n2){ say("2回の番号が合っていません。"); return; }
+    if(/^(\d)\1{3}$/.test(n1) || n1 === "1234" || n1 === "0123"){ if(!confirm("この番号は当てられやすい並びです。このまま設定しますか？")) return; }
+    const salt = Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2, "0")).join("");
+    const hash = await dcLockHash(n1, salt);
+    await nbBackend.setLock({ salt, hash, updatedAt: tkNowIso(), updatedBy: tkEditor() || "" });
+    dcLock = { salt, hash };
+    try{ sessionStorage.setItem(DC_LOCK_SS, hash); }catch(e){}
+    document.getElementById("dc-new-wrap").classList.add("hidden"); dcLockUi();
+    showToast("🔒 暗証番号を設定しました（ほかのパソコンでも同じ番号です）");
+  }catch(e){ console.error(e); say("保存できませんでした。通信の状態を確かめてください。"); }
+}
+function dcLockClose(){
+  try{ sessionStorage.removeItem(DC_LOCK_SS); }catch(e){}
+  document.getElementById("dc-new-wrap").classList.add("hidden"); dcLockUi(); showToast("🔒 鍵をかけました");
+}
+function dcLockCloudStart(backend){
+  if(!backend || !backend.listenLock) return;
+  backend.listenLock(data => { dcLock = (data && data.hash && data.salt) ? { salt: data.salt, hash: data.hash } : null; dcLockUi(); });
 }
 function dcJishaCloudStart(backend){
   if(!backend || !backend.listenJisha) return;
@@ -10694,6 +10815,15 @@ if(/^#new-(mitsumori|nouhin|seikyu)$/.test(location.hash)){
   const tryOpen = (n) => { if(typeof nbClients !== "undefined" && nbClients && nbClients.length){ history.replaceState(null, "", location.pathname); dcNewDoc(newKind); } else if(n < 40) setTimeout(() => tryOpen(n + 1), 500); else showToast("取引先マスタがまだ読み込めていません。少し待ってからもう一度「新しく作る」を押してください"); };
   setTimeout(() => tryOpen(0), 1500);
 }
+/* 暗証番号が設定してあるとき、番号が合うまで動かさない操作 */
+["dcOpen", "dcNewDoc", "dcShow", "dpDelete", "dpOpen", "dpReplace", "nbMakeNouhin", "nbMakeSeikyu", "ucMake"].forEach(n => {
+  const f = window[n];
+  if(typeof f !== "function") return;
+  window[n] = async function(){
+    if(!(await dcLockOk())) return false;
+    return f.apply(this, arguments);
+  };
+});
 function dcPrintView(){
   const p = document.getElementById("cf-print");
   p.className = "pr-denpyo";
