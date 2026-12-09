@@ -1047,7 +1047,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.0";
+const APP_VERSION   = "1.47.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10741,6 +10741,17 @@ async function dcSave(quiet){
 /* №を発番する（見積書は毎回新しい№。納品書・請求書は同じ取引先・現場・期間なら同じ№）。発番したら保存する */
 /* 見積書は、画面に入れた工事名を現場名として記録する。空なら止める */
 function dcMiReady(d){
+  if(d.free && d.kind !== "mitsumori"){
+    // 日報なしの納品書・請求書：最初の見出しの行（【工事名】）を現場名として記録し直す。直したら一覧の現場名も変わる
+    const h = d.rows.find(r => r.kind === "head" && String(r.name || "").trim());
+    const k = h ? String(h.name).trim().replace(/^【(.*)】$/, "$1").trim() : "";
+    if(k && k !== d.site){
+      d.site = k;
+      d.title = `${k}　${DC_TITLE[d.kind]}　${d.client}`;
+      const t = document.getElementById("dc-ttl"); if(t) t.textContent = DC_TITLE[d.kind] + "　" + d.client + " ／ " + k + "（日報なし）";
+    }
+    return true;
+  }
   if(d.kind !== "mitsumori") return true;
   const k = String((d.mitsumori && d.mitsumori.kouji) || "").trim();
   if(!k){ alert("工事名を入れてください（あとで台帳から探すときに使います）。"); const e = document.querySelector('#dc-body input[data-m="kouji"]'); if(e) e.focus(); return false; }
