@@ -923,6 +923,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
   <!-- 出した帳票 -->
   <div class="card hidden" id="dp-card">
+    <style>#dp-new-row .btn { width: auto; margin: 0; padding: 6px 16px; font-size: 13px; }</style>
     <div id="dp-new-row" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
       <span style="font-size:13px;font-weight:800;">📄 日報なしで新しく作る：</span>
       <button class="btn btn-outline" onclick="dcNewDoc('nouhin')">納品書</button>
@@ -1047,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.1";
+const APP_VERSION   = "1.47.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
