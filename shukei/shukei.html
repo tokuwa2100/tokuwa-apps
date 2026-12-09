@@ -1048,7 +1048,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.47.4";
+const APP_VERSION   = "1.47.5";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10908,6 +10908,17 @@ async function dcShow(id){
 /* 「PDFに保存」のときのファイル名（ブラウザはページの題名を使う）：御見積書0026055 のように種別＋№ */
 const DC_PDF_NAME = { nouhin: "納品書", seikyu: "請求書", mitsumori: "御見積書", uchiwake: "内訳書" };
 let dcTitleBack = null;
+/* 題名（＝PDFの中の「タイトル」）は、印刷の画面が閉じてから戻す。
+   印刷の画面を開いたままカラーなどを変えると作り直しが起き、そのときの題名がPDFのタイトルに入るため、
+   印刷の画面が閉じたあと（この画面をさわった時）に戻す */
+function dcTitleRestoreLater(){
+  if(dcTitleBack == null) return;
+  const back = () => {
+    ["pointerdown", "keydown", "mousemove"].forEach(ev => window.removeEventListener(ev, back, true));
+    if(dcTitleBack != null){ document.title = dcTitleBack; dcTitleBack = null; }
+  };
+  setTimeout(() => ["pointerdown", "keydown", "mousemove"].forEach(ev => window.addEventListener(ev, back, true)), 1500);
+}
 function dcPdfTitle(d){
   if(!d) return;
   // 御見積書0026055_お客様名_現場名（お客様名は㈱などを外す。現場名が無ければ付けない）
@@ -10918,7 +10929,8 @@ function dcPdfTitle(d){
 }
 function dcAfterPrint(p){
   let done = false;
-  const clear = () => { if(done) return; done = true; p.innerHTML = ""; p.className = ""; if(dcTitleBack != null){ document.title = dcTitleBack; dcTitleBack = null; } window.removeEventListener("afterprint", clear); };
+  const clear = () => { if(done) return; done = true; p.innerHTML = ""; p.className = ""; window.removeEventListener("afterprint", clear); };
+  dcTitleRestoreLater();
   window.addEventListener("afterprint", clear);
   setTimeout(clear, 60000);
 }

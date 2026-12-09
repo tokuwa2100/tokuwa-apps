@@ -265,7 +265,11 @@ function printIt(){
   document.title = [(PDFN[x.kind] || "帳票") + (x.no || ""), bare || x.client || "", String(x.site || x.title || "").trim()].filter(Boolean).join("_")
     .replace(/[\\/:*?"<>|\r\n\t]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
   window.print();
-  const clear = () => { p.innerHTML = ""; document.title = back; window.removeEventListener("afterprint", clear); };
+  // 題名（PDFの中のタイトル）は、印刷の画面が閉じてから（この画面をさわった時に）戻す
+  const evs = ["pointerdown", "keydown", "mousemove"];
+  const restore = () => { evs.forEach(ev => window.removeEventListener(ev, restore, true)); document.title = back; };
+  setTimeout(() => evs.forEach(ev => window.addEventListener(ev, restore, true)), 1500);
+  const clear = () => { p.innerHTML = ""; window.removeEventListener("afterprint", clear); };
   window.addEventListener("afterprint", clear); setTimeout(clear, 60000);
 }
 async function supersede(id){
