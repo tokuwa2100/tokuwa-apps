@@ -140,6 +140,8 @@
 .dp-lead { margin-top: 4mm; font-size: 10pt; }
 .dp-sheet .dp-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; border: 1.2px solid #000; }
 .dp-sheet .dp-tbl th, .dp-sheet .dp-tbl td { border: 1px solid #000; text-align: left; font-weight: 400; padding: 1.2mm 1.5mm; height: 6.4mm; box-sizing: border-box; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
+.dp-sheet .dp-tbl.dp-fit th, .dp-sheet .dp-tbl.dp-fit td { height: calc(6.4mm * var(--f, 1)); padding: calc(1.2mm * var(--f, 1)) 1.5mm; font-size: calc(10pt * var(--f, 1)); line-height: 1.25; }
+.dp-sheet .dp-tbl.dp-fit th { font-size: calc(9pt * var(--f, 1)); }
 .dp-sheet .dp-tbl td:last-child, .dp-sheet .dp-tbl th:last-child { border-right: 1.2px solid #000; }
 .dp-sheet .dp-tbl th { background: #eee; font-weight: 800; text-align: center; font-size: 9pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .dp-sheet .dp-tbl td.l { text-align: left; } .dp-sheet .dp-tbl td.r { text-align: right; } .dp-sheet .dp-tbl td.c { text-align: center; }
@@ -315,6 +317,17 @@
     const emptyTr = `<tr>${"<td></td>".repeat(ncol)}</tr>`;
     while (trs.length < cap1) { blank[trs.length] = true; trs.push(emptyTr); }
     while (uk && trs.length > cap1 && blank[trs.length - 1]) trs.pop();
+    // 1枚分を少し超えるだけ（25％まで）なら、行の高さと文字を少し詰めて1枚に収める。それでも超えるときは、明細の途中の空き行も外して試す
+    if (!attached && trs.length > cap1) {
+      const maxN = Math.floor(cap1 * 1.25);
+      let fit = trs;
+      if (fit.length > maxN) fit = trs.filter((t, i) => !blank[i]);
+      if (fit.length <= maxN) {
+        const f = Math.min(1, cap1 / fit.length);
+        const open = tblOpen.replace('<table class="dp-tbl', `<table style="--f:${f.toFixed(3)}" class="dp-tbl dp-fit`);
+        return { html: head + open + fit.join("") + `</table>` + foot + `</div>`, css: CSS, total: d.total, tax: d.tax, grand: d.grand, pages: 1 };
+      }
+    }
     if (trs.length <= cap1) return { html: head + tblOpen + trs.join("") + `</table>` + foot + `</div>`, css: CSS, total: d.total, tax: d.tax, grand: d.grand, pages: 1 };
     const pages = [trs.slice(0, cap1)];
     for (let i = cap1; i < trs.length; i += ROWSN) pages.push(trs.slice(i, i + ROWSN));
