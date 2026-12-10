@@ -274,6 +274,11 @@
         + `<td class="${A("qty")}">${isHead ? "" : fnum(num(r.qty), F.qty.d)}</td><td class="${A("unit")}">${isHead ? "" : esc(r.unit || "")}</td>`
         + `<td class="${A("price")}">${isHead ? "" : fnum(num(r.price), F.price.d)}</td><td class="${A("amt")} money">${fnum(r.amt, F.amt.d)}</td><td class="${A("memo")}">${esc(r.memo || "")}</td></tr>`);
     });
+    // 明細と合計欄（諸経費など）の間の空いた行を、1枚に収まるところまで詰める（空き行のせいで2枚にならないように）
+    if (!attached) {
+      const capFit = (ROWS1[kind] || 20) - (d.ukeoi ? 5 : 0);
+      while (trs.length + d.sums.length > capFit && trs.length && blank[trs.length - 1]) trs.pop();
+    }
     d.sums.forEach(s => {
       const on = String(s.name || "").trim();
       trs.push(`<tr class="dp-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
