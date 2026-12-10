@@ -278,7 +278,7 @@
       const on = String(s.name || "").trim();
       trs.push(`<tr class="dp-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
         + `<td class="${A("name")}">${esc(s.name || "")}</td>` + (hasSpec ? `<td></td>` : "")
-        + `<td class="${A("qty")}">${on ? esc(s.qty) : ""}</td><td class="${A("unit")}">${on ? esc(s.unit) : ""}</td><td class="${A("price")}">${fnum(s.amt, F.amt.d)}</td><td class="${A("amt")} money">${fnum(s.amt, F.amt.d)}</td><td></td></tr>`);
+        + `<td class="${A("qty")}">${on ? esc(s.qty) : ""}</td><td class="${A("unit")}">${on ? esc(s.unit) : ""}</td><td class="${A("price")}">${s.price != null && s.price !== "" ? fnum(num(s.price), F.price.d) : fnum(s.amt, F.amt.d)}</td><td class="${A("amt")} money">${fnum(s.amt, F.amt.d)}</td><td></td></tr>`);
     });
     if (attached) {
       // 見積書などに付ける内訳書：どのページも同じ簡単な形（「内訳書」と、右に見積No.・ページ数だけ。宛名・社名なし）。1ページ30行

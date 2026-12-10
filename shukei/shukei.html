@@ -1049,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.48.0";
+const APP_VERSION   = "1.49.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9837,7 +9837,36 @@ let dcDoc = null, dcDirty = false;
 function dcBlankRow(){ return { name: "", spec: "", unit: "", qty: null, price: null, memo: "" }; }
 function dcPad(d){
   const want = DC_ROWS[d.kind] || 20;
-  while(d.rows.length + d.sums.length < want) d.rows.push(dcBlankRow());
+  dcSumsNorm(d);
+  const nOn = () => d.sums.filter(x => !x.off).length;
+  while(d.rows.length + nOn() < want) d.rows.push(dcBlankRow());
+}
+/* =========================================================
+   合計欄（諸経費・搬入費・交通費・法定福利費・値引き）
+   どの行も ☑ で出す／出さないを選べ、名前・数量・単位・率（%）・単価・金額を直せ、▲▼で並びを変えられる。
+   既定：諸経費・法定福利費・調整金額（値引き）は今までどおり。搬入費・交通費は ☐（入れるときに ☑）
+   ========================================================= */
+const DC_SUM_DEF = { keihi: "諸経費", hannyu: "搬入費", kotsu: "交通費", fukuri: "法定福利費", adj: "調整金額" };
+const DC_SUM_ORDER = ["keihi", "hannyu", "kotsu", "fukuri", "adj"];
+function dcSumsNorm(d){
+  if(!d || d.kind === "uchiwake" || !Array.isArray(d.sums) || d._sumsNorm) return;
+  const hadAny = d.sums.length > 0;
+  d.sums.forEach(x => {
+    if(x.key === "han") x.key = /交通/.test(String(x.name || "")) || d.type === "joyou" && !/搬入/.test(String(x.name || "")) ? "kotsu" : "hannyu";
+    if(!String(x.name || "").trim()){ x.off = true; x.name = DC_SUM_DEF[x.key] || ""; }   // 前に名前を消した行＝出さない
+    if((x.key === "hannyu" || x.key === "kotsu") && x.off == null) x.off = !(x.amt != null && x.amt !== 0);   // 金額が入っていなければ ☐
+  });
+  DC_SUM_ORDER.forEach(k => {
+    if(d.sums.some(x => x.key === k)) return;
+    const row = { key: k, name: DC_SUM_DEF[k], off: true };
+    // 合計欄がまだ無い帳票（請求書・日報なし）は、今までどおり全部 ☐ から
+    if(hadAny && (k === "keihi" || k === "fukuri" || k === "adj")) row.off = true;
+    const at = DC_SUM_ORDER.indexOf(k);
+    let pos = d.sums.findIndex(x => DC_SUM_ORDER.indexOf(x.key) > at);
+    if(pos < 0) pos = d.sums.length;
+    d.sums.splice(pos, 0, row);
+  });
+  d._sumsNorm = true;
 }
 
 /* 全角の数字（１２０００）や「円」「,」が混じっていても数にする */
@@ -10292,9 +10321,10 @@ async function dcBuild(kind){
     base.forEach(l => rows.push({ name: l.name, spec: l.spec || "", unit: l.unit || "", qty: l.qty, price: l.price == null ? null : l.price, dec: !!l.dec }));
     if(isJoyou && jyAnyBump(records)) rows.push({ kind: "head", name: JY_NOTE.join(""), spec: "", unit: "", qty: null, price: null });
   }
-  const sums = (kind === "seikyu") ? [] : (isJoyou
+  const sums = (kind === "seikyu") ? [] : (kind === "uchiwake" ? (isJoyou
     ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
-    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }]);
+    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }])
+    : DC_SUM_ORDER.map(k => ({ key: k, name: DC_SUM_DEF[k], off: (k === "hannyu" || k === "kotsu") })));
   const no = nbNoOf(nbGet(c["得意先名"], kind === "seikyu" && unit !== "現場ごと" ? null : site, range)[kind === "uchiwake" ? "nouhin" : kind], activeType);
   const d = { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
     toName: c["得意先名"], toPerson: "",   // 宛名の会社名と担当者（担当者は必要なときだけ画面で入れる）
@@ -10307,7 +10337,8 @@ async function dcBuild(kind){
 /* 見積書の空の帳票（明細は手入力。品名を打つと単価マスタの単価が入る。№は発番のときに取る） */
 function dcMitsumoriDoc(c, site, month, range, jisha){
   const d = { kind: "mitsumori", type: activeType, c, client: c["得意先名"], site: site || "", toName: c["得意先名"], toPerson: "",
-    unit: "", range, month, rows: [], sums: [], mc: { core: 0, keihi: 0, fukuri: 0, adj: 0 }, jisha, no: "", date: nbToday(), dateText: "",
+    unit: "", range, month, rows: [], sums: DC_SUM_ORDER.map(k => ({ key: k, name: DC_SUM_DEF[k], off: (k === "hannyu" || k === "kotsu") })),   // 見積書：諸経費・法定福利費・調整金額は初めから、搬入費・交通費は ☑ で
+    mc: { core: 0, keihi: 0, fukuri: 0, adj: 0 }, jisha, no: "", date: nbToday(), dateText: "",
     mitsumori: Object.assign({}, DC_MI_DEFAULT, { kouji: site || "" }), title: `${site || ""}　見積書　${c["得意先名"]} 様` };
   dcPad(d);
   return d;
@@ -10410,24 +10441,36 @@ function dcCalc(d){
     else sub += r.amt;
   });
   d.sub = sub; d.missing = miss;
+  dcSumsNorm(d);
   const base = sub - d.mc.core;
+  const lines = d.rows.filter(r => r.kind !== "head"), amts = lines.map(r => r.amt);
   d.sums.forEach(s => {
-    if(!String(s.name || "").trim()){ s.amt = null; return; }   // 名称を消した行は無いものとして扱う
-    if(s.dirty) return;
-    if(s.key === "keihi")  s.amt = sub ? Math.floor(base * UC_RATE_SHOKEIHI + 1e-9) + d.mc.keihi : null;
-    if(s.key === "fukuri") s.amt = !sub ? null : (d.type === "joyou"
-      ? jyFukuri(d.rows.filter(r => r.kind !== "head"), d.rows.filter(r => r.kind !== "head").map(r => r.amt))
-      : Math.floor(base * UC_RATE_FUKURI + 1e-9) + d.mc.fukuri);
-    if(s.key === "han" && s.amt === undefined) s.amt = null;
+    if(s.off || !String(s.name || "").trim()){ if(!s.dirty) s.amt = null; return; }   // ☐ の行は合計に入れない
+    if(s.dirty) return;                                                                 // 金額を手で入れた行はそのまま
+    const rate = (s.rate == null || s.rate === "") ? null : Number(s.rate) / 100;
+    if(s.key === "keihi") s.amt = sub ? Math.floor(base * (rate == null ? UC_RATE_SHOKEIHI : rate) + 1e-9) + (rate == null ? d.mc.keihi : 0) : null;
+    else if(s.key === "fukuri"){
+      if(!sub) s.amt = null;
+      else if(rate == null) s.amt = d.type === "joyou" ? jyFukuri(lines, amts) : Math.floor(base * UC_RATE_FUKURI + 1e-9) + d.mc.fukuri;
+      else if(d.type === "joyou" && lines.some((l, i) => jyIsNinku(l) && amts[i] != null)){
+        let b = 0; lines.forEach((l, i) => { if((jyIsNinku(l) || jyIsOt(l)) && amts[i] != null) b += amts[i]; });
+        s.amt = Math.floor(b * rate + 1e-9);
+      }else s.amt = Math.floor(base * rate + 1e-9);
+    }
+    else if(s.key !== "adj"){                                                           // 搬入費・交通費など：数量×単価（単価が無ければ金額を手で）
+      s.amt = (s.price != null && s.price !== "") ? Math.round((s.qty == null ? 1 : Number(s.qty)) * Number(s.price)) : (s.amt === undefined ? null : s.amt);
+    }
   });
-  const g = k => { const s = d.sums.find(x => x.key === k); return s && s.amt ? s.amt : 0; };
+  const on = s => !s.off && String(s.name || "").trim() && s.amt;
+  const g = k => d.sums.filter(x => x.key === k && on(x)).reduce((t, x) => t + x.amt, 0);
   const adjRow = d.sums.find(x => x.key === "adj");
-  if(adjRow && !adjRow.dirty && String(adjRow.name || "").trim()){
-    const rest = sub + g("keihi") + g("han") + g("fukuri") - (d.mc.core + d.mc.keihi + d.mc.fukuri);
+  if(adjRow && !adjRow.dirty && !adjRow.off && String(adjRow.name || "").trim()){
+    // 値引き（調整金額）：小計＋諸経費＋搬入費＋交通費＋法定福利費（＋そのほかの行）の 1,000円未満
+    const rest = sub + d.sums.filter(x => x.key !== "adj" && on(x)).reduce((t, x) => t + x.amt, 0) - (d.mc.core + d.mc.keihi + d.mc.fukuri);
     const m = (((rest % UC_ADJ_UNIT) + UC_ADJ_UNIT) % UC_ADJ_UNIT) + d.mc.adj;
     adjRow.amt = (sub && m) ? -m : null;
   }
-  d.total = sub ? sub + g("keihi") + g("han") + g("fukuri") + g("adj") : null;
+  d.total = sub ? sub + d.sums.filter(on).reduce((t, x) => t + x.amt, 0) : null;
   // 請負（出来高）請求：今回ご請求額＝出来高累計－既払金額。明細の金額は参考で、合計には使わない
   if(d.ukeoi){
     const u = d.ukeoi;
@@ -10527,12 +10570,23 @@ function dcSheetHtml(d, edit){
       + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`);
   });
   d.sums.forEach((s, k) => {
-    trs.push(`<tr class="dc-s">` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
-      + `<td class="l">${edit ? `<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(s.qty == null ? (String(s.name).trim() ? 1 : "") : s.qty)}" data-sn="${k}" data-f="qty" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.qty == null ? 1 : s.qty) : "")}</td>`
-      + `<td class="c">${edit ? `<input class="dc-in u" value="${esc(s.unit == null ? (String(s.name).trim() ? "式" : "") : s.unit)}" data-sn="${k}" data-f="unit" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(String(s.name).trim() ? (s.unit == null ? "式" : s.unit) : "")}</td>`
-      + `<td class="r">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : dcInVal(s.amt, FMTV.amt.d)}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)">` : esc(dcYen(s.amt))}</td>`
-      + `<td class="r money" data-samt="${k}">${dcYen(s.amt)}</td><td class="l">${(edit && s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</td></tr>`);
+    const nm = String(s.name || "").trim();
+    if(!edit && (s.off || !nm)) return;                                   // ☐ の行は印刷に出さない
+    const isRate = s.key === "keihi" || s.key === "fukuri", isAdj = s.key === "adj";
+    const defRate = s.key === "keihi" ? UC_RATE_SHOKEIHI * 100 : (d.type === "joyou" ? "自動" : UC_RATE_FUKURI * 100);
+    const dim = edit && s.off ? ' style="opacity:.45;"' : "";
+    const qtyV = s.qty == null ? (nm ? 1 : "") : s.qty, unitV = s.unit == null ? (nm ? "式" : "") : s.unit;
+    const ctl = edit ? `<input type="checkbox" class="dc-son" ${s.off ? "" : "checked"} onchange="dcSumToggle(${k}, this.checked)" title="☑で帳票に出す">` : "";
+    const priceCell = !edit ? "" : isRate
+      ? `<input class="dc-in n" style="width:62%;" value="${esc(s.rate == null ? "" : s.rate)}" placeholder="${esc(defRate)}" data-sn="${k}" data-f="rate" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)" title="率（%）。空なら既定">%`
+      : (isAdj ? "" : `<input class="dc-in n" value="${esc(s.price == null ? "" : s.price)}" data-sn="${k}" data-f="price" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)" onblur="dcTidy(this)" title="単価（入れると数量×単価で金額）">`);
+    const tools = edit ? `<span class="dc-stools"><button class="dc-auto" onclick="dcSumMove(${k},-1)" title="上へ">▲</button><button class="dc-auto" onclick="dcSumMove(${k},1)" title="下へ">▼</button>${dcSumCanAuto(s) ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</span>` : "";
+    trs.push(`<tr class="dc-s"${dim}>` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
+      + `<td class="l">${edit ? `<span style="display:flex;align-items:center;gap:3px;">${ctl}<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)"></span>` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
+      + `<td class="r">${edit ? `<input class="dc-in n" value="${esc(qtyV)}" data-sn="${k}" data-f="qty" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(qtyV)}</td>`
+      + `<td class="c">${edit ? `<input class="dc-in u" value="${esc(unitV)}" data-sn="${k}" data-f="unit" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)">` : esc(unitV)}</td>`
+      + `<td class="r">${edit ? priceCell : esc(dcYen(s.price != null && s.price !== "" ? s.price : s.amt))}</td>`
+      + `<td class="r money" data-samt="${k}">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : dcInVal(s.amt, FMTV.amt.d)}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)" title="金額を直接直せます（自動計算は止まります）">` : esc(dcYen(s.amt))}</td><td class="l" data-stool="${k}">${tools}</td></tr>`);
   });
   const uk = d.ukeoi;
   const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : val)}" data-u="${k}" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
@@ -10684,11 +10738,16 @@ function dcUpdate(){
     else td.textContent = dcYen(r.amt);
   });
   dcDoc.sums.forEach((s, k) => {
-    const td = box.querySelector(`[data-samt="${k}"]`); if(td) td.textContent = dcYen(s.amt);
     const inp = box.querySelector(`input[data-s="${k}"]`);
-    if(inp && document.activeElement !== inp) inp.value = s.amt == null ? "" : s.amt;
-    const nx = td && td.nextElementSibling;
-    if(nx) nx.innerHTML = (s.dirty && s.key !== "han") ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : "";
+    if(inp){ if(document.activeElement !== inp) inp.value = s.amt == null ? "" : dcInVal(s.amt, dcFmt().amt.d); }
+    else { const td = box.querySelector(`[data-samt="${k}"]`); if(td) td.textContent = dcYen(s.amt); }
+    const tl = box.querySelector(`[data-stool="${k}"] .dc-stools`);
+    if(tl){
+      const has = !!tl.querySelector('[title="自動計算に戻す"]');
+      const can = dcSumCanAuto(s);
+      if(can && !has) tl.insertAdjacentHTML("beforeend", `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>`);
+      if(!can && has) tl.querySelector('[title="自動計算に戻す"]').remove();
+    }
   });
   const j = dcDoc;
   const tv = box.querySelector(".dc-tv"); if(tv) tv.textContent = dcYen(j.showTax && j.total != null ? j.total + (j.tax || 0) : j.total);
@@ -10700,9 +10759,28 @@ function dcUpdate(){
 /* 合計欄の文字（名称・数量・単位）を直す。名称を消せば、その行は空欄の行として出る */
 function dcEditSumText(el){
   const s = dcDoc.sums[Number(el.dataset.sn)], f = el.dataset.f;
-  if(f === "qty") s.qty = el.value.trim() === "" ? null : dcNum(el.value);
+  if(f === "qty" || f === "rate" || f === "price"){
+    s[f] = el.value.trim() === "" ? null : dcNum(el.value);
+    if(f !== "qty" || (s.price != null && s.price !== "")) s.dirty = false;            // 率・単価を入れたら自動計算に戻す
+  }
   else s[f] = el.value;
   dcDirty = true; dcSavedNote("");
+  dcUpdate();
+}
+/* 「自動に戻す」を出すのは、金額を手で直してあり、戻す先の計算がある行（率で出す行・調整金額・単価を入れた行） */
+function dcSumCanAuto(s){ return !!s.dirty && (s.key === "keihi" || s.key === "fukuri" || s.key === "adj" || (s.price != null && s.price !== "")); }
+/* 合計欄：☑ で出す／出さない、▲▼ で並び替え */
+function dcSumToggle(k, on){
+  const s = dcDoc.sums[k]; if(!s) return;
+  s.off = !on;
+  if(on && !String(s.name || "").trim()) s.name = DC_SUM_DEF[s.key] || "";
+  dcDirty = true; dcSavedNote(""); dcRefresh();
+}
+function dcSumMove(k, dir){
+  const a = dcDoc.sums, j = k + dir;
+  if(j < 0 || j >= a.length) return;
+  [a[k], a[j]] = [a[j], a[k]];
+  dcDirty = true; dcSavedNote(""); dcRefresh();
 }
 /* 請負（出来高）請求の切り替えと入力 */
 function dcUkeoiToggle(){
@@ -10733,7 +10811,7 @@ function dcEditUkeoi(el){
 function dcSumAuto(k){
   const s = dcDoc.sums[k];
   s.dirty = false;
-  if(s.key === "han") s.amt = null;
+  if(s.key !== "keihi" && s.key !== "fukuri" && s.key !== "adj" && (s.price == null || s.price === "")) s.amt = null;
   dcDirty = true; dcSavedNote("");
   dcRefresh();
 }
@@ -10790,9 +10868,8 @@ function dcMiPrintHtml(d){
 /* 工種の見出し行を足す（明細の最後、空いている行の先頭に） */
 /* 見積書の合計欄（内訳書を付けるとき、見積書の方に置く諸経費など） */
 function dcMiSums(d){
-  return (d.type === "joyou")
-    ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
-    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }];
+  d._sumsNorm = false;
+  return DC_SUM_ORDER.map(k => ({ key: k, name: DC_SUM_DEF[k], off: (k === "hannyu" || k === "kotsu") }));
 }
 /* 見積書で工種の見出しを使ったら、自動で「内訳書を付ける」にする（見積書には工種ごとの一式と小計、明細は内訳書へ）。
    force=「＋工種の見出し」を押したとき。それ以外は、見出しに名前を入れたときで、自分で外した場合はそのまま */
@@ -10841,7 +10918,7 @@ function dcToDenpyo(d){
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
     rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed, ddate: r.ddate, dno: r.dno })),
     // 合計欄（諸経費など）は画面で計算した金額をそのまま渡す。見積書は金額の無い行（搬入費など）を出さない。納品書・請求書・内訳書は枠としてそのまま出す
-    sums: (d.sums || []).filter(s => !isMi || (String(s.name || "").trim() && s.amt != null)).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, amt: s.amt == null ? null : s.amt, fixed: true })),
+    sums: (d.sums || []).filter(s => !s.off && String(s.name || "").trim() && (!isMi || s.amt != null)).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, price: (s.price != null && s.price !== "") ? s.price : null, amt: s.amt == null ? null : s.amt, fixed: true })),
     mc: d.mc, taxRate: j.taxRate, round: j.round },
     isMi ? { mitsumori: m } : { title: d.title || "", showTax: !!d.showTax, ukeoi: d.ukeoi ? { torikime: d.ukeoi.torikime, ruikei: d.ukeoi.ruikei, rate: d.ukeoi.rate, kibarai: d.ukeoi.kibarai } : undefined });
 }
@@ -10912,6 +10989,7 @@ async function dcUnpack(json){
   if(!jisha) throw new Error("自社情報がありません");
   o.c = c; o.jisha = jisha; o.date = new Date(o.date);
   if(!o.range) o.range = { start: "", end: "" };
+  o._sumsNorm = false;
   if(o.kind === "seikyu" && o.taxIncluded == null) o.taxIncluded = true;   // 税抜きが基本になる前に出した請求書は、税込のまま開く
   if(o.toName == null) o.toName = o.client;
   if(o.toPerson == null) o.toPerson = "";
