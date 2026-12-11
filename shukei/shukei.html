@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.50.1";
+const APP_VERSION   = "1.51.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9860,7 +9860,7 @@ function dcPad(d){
 const DC_SUM_DEF = { keihi: "諸経費", hannyu: "搬入費", kotsu: "交通費", fukuri: "法定福利費", adj: "調整金額" };
 const DC_SUM_ORDER = ["keihi", "hannyu", "kotsu", "fukuri", "adj"];
 function dcSumsNorm(d){
-  if(!d || d.kind === "uchiwake" || !Array.isArray(d.sums) || d._sumsNorm) return;
+  if(!d || !Array.isArray(d.sums) || d._sumsNorm) return;
   const hadAny = d.sums.length > 0;
   d.sums.forEach(x => {
     if(x.key === "han") x.key = /交通/.test(String(x.name || "")) || d.type === "joyou" && !/搬入/.test(String(x.name || "")) ? "kotsu" : "hannyu";
@@ -10332,10 +10332,8 @@ async function dcBuild(kind){
     base.forEach(l => rows.push({ name: l.name, spec: l.spec || "", unit: l.unit || "", qty: l.qty, price: l.price == null ? null : l.price, dec: !!l.dec }));
     if(isJoyou && jyAnyBump(records)) rows.push({ kind: "head", name: JY_NOTE.join(""), spec: "", unit: "", qty: null, price: null });
   }
-  const sums = (kind === "seikyu") ? [] : (kind === "uchiwake" ? (isJoyou
-    ? [{ key: "keihi", name: "諸経費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }, { key: "han", name: "交通費" }]
-    : [{ key: "keihi", name: "諸経費" }, { key: "han", name: "搬入費" }, { key: "fukuri", name: "法定福利費" }, { key: "adj", name: "調整金額" }])
-    : DC_SUM_ORDER.map(k => ({ key: k, name: DC_SUM_DEF[k], off: (k === "hannyu" || k === "kotsu") })));
+  // 合計欄は、日報から作る帳票も日報なしと同じ形（☑・率・並び替え）。納品書・内訳書は諸経費・法定福利費・調整金額を初めから ☑
+  const sums = (kind === "seikyu") ? [] : DC_SUM_ORDER.map(k => ({ key: k, name: DC_SUM_DEF[k], off: (k === "hannyu" || k === "kotsu") }));
   const no = nbNoOf(nbGet(c["得意先名"], kind === "seikyu" && unit !== "現場ごと" ? null : site, range)[kind === "uchiwake" ? "nouhin" : kind], activeType);
   const d = { kind, type: activeType, c, client: c["得意先名"], site: (kind === "seikyu" && unit !== "現場ごと") ? "" : site,
     toName: c["得意先名"], toPerson: "",   // 宛名の会社名と担当者（担当者は必要なときだけ画面で入れる）
@@ -10951,7 +10949,7 @@ function dcShowDoc(d, suffix){
   document.getElementById("dc-ukeoi-btn").textContent = d.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
   document.getElementById("dc-pick-btn").style.display = "";
   document.getElementById("dc-pick").style.display = "none";
-  document.getElementById("dc-addhead-btn").style.display = (d.kind === "mitsumori") ? "" : "none";
+  document.getElementById("dc-addhead-btn").style.display = "";   // 工種の見出しは、どの帳票でも足せる（内訳書を付けるかをたずねるのは見積書だけ）
   document.getElementById("dc-addrow-btn").style.display = "";
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-overlay").classList.remove("hidden");
