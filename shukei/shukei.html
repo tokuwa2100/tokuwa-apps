@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.51.0";
+const APP_VERSION   = "1.51.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -11144,7 +11144,12 @@ async function dcMaybeRenumber(d0){
 /* 画像（ロゴ・社印・QRなど）が出そろってから印刷する */
 async function dcWaitImages(p){
   const imgs = [...p.querySelectorAll("img")];
-  await Promise.race([ Promise.all(imgs.map(i => (i.complete ? Promise.resolve() : new Promise(r => { i.onload = i.onerror = r; })).then(() => i.decode ? i.decode().catch(() => {}) : null))), new Promise(r => setTimeout(r, 4000)) ]);
+  const one = i => new Promise(r => { if(i.complete) return r(); i.addEventListener("load", r, { once: true }); i.addEventListener("error", r, { once: true }); });
+  await Promise.race([Promise.all(imgs.map(one)), new Promise(r => setTimeout(r, 4000))]);
+  // 読めなかった・まだ読めていない画像（ロゴ・社印・担当印・QR）は、部品の中の控えに差し替えてから印刷する
+  const bad = imgs.filter(i => !(i.complete && i.naturalWidth > 0) && i.dataset.img);
+  bad.forEach(i => { try{ Denpyo.fb(i, i.dataset.img); }catch(e){} });
+  await Promise.race([Promise.all(imgs.map(i => one(i).then(() => i.decode ? i.decode().catch(() => {}) : null))), new Promise(r => setTimeout(r, 2000))]);
 }
 /* 印刷（ブラウザの印刷画面から紙にもPDFにも）。№があるものは保存してから印刷、無いものは発番するか聞く */
 async function dcPrint(){
@@ -11190,6 +11195,8 @@ function dcPreviewToggle(){
     if(!dcDoc) return;
     pv.innerHTML = dcSheetHtml(dcDoc, false);
     pv.style.display = ""; body.style.display = "none"; btn.textContent = "✎ 編集に戻る";
+    // ロゴ・社印・担当印・QR が2秒たっても出ないときは、部品の中の控えに差し替える
+    setTimeout(() => { pv.querySelectorAll("img[data-img]").forEach(i => { if(!(i.complete && i.naturalWidth > 0)){ try{ Denpyo.fb(i, i.dataset.img); }catch(e){} } }); }, 2000);
   }else{
     pv.style.display = "none"; pv.innerHTML = ""; body.style.display = ""; btn.textContent = "👁 印刷イメージ";
   }
