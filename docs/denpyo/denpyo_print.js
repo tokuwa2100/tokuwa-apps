@@ -141,7 +141,7 @@
 .dp-ttl { font-size: 22pt; font-weight: 900; letter-spacing: .3em; }
 .dp-meta { text-align: right; font-size: 10pt; }
 .dp-party { display: flex; justify-content: space-between; gap: 8mm; margin-top: 4mm; }
-.dp-to { flex: 1; font-size: 10pt; }
+.dp-to { flex: 1 1 92mm; min-width: 92mm; font-size: 10pt; }
 .dp-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .dp-pname { font-size: 12pt; font-weight: 700; margin-top: 1mm; }
 .dp-code { font-size: 9pt; margin-top: 1mm; }
@@ -177,7 +177,7 @@
 .dp-sheet .dp-uk td.r { text-align: right; }
 .dp-sheet .dp-uk tr.dp-uk-now th, .dp-sheet .dp-uk tr.dp-uk-now td { font-weight: 900; font-size: 11pt; }
 .dp-mi-party { display: flex; justify-content: space-between; gap: 6mm; margin-top: 3mm; align-items: flex-start; }
-.dp-mi-to { flex: 1; font-size: 10pt; padding-top: 2mm; }
+.dp-mi-to { flex: 1; min-width: 0; font-size: 10pt; padding-top: 2mm; white-space: nowrap; overflow: visible; position: relative; z-index: 1; }
 .dp-mi-to .dp-cname { font-size: 15pt; }
 .dp-mi-from { width: 86mm; margin-top: 16mm; font-size: 9pt; line-height: 1.5; position: relative; }
 .dp-mi-from .dp-co { display: flex; align-items: center; gap: 2mm; position: relative; width: max-content; }
@@ -214,6 +214,25 @@
     const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu", isMi = kind === "mitsumori";
     const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
+    /* 宛名（会社名）は途中で折り返さない。
+       幅に入らないときは文字を小さくして1行に。それでも入らない長さのときは、名前の中の空白（会社名と支店名の間など）で2行に分ける。
+       名前に「｜」を入れると、その位置で必ず2行に分ける */
+    const nameHtml = (name, availMm, basePt, minPt, avail2) => {
+      name = String(name || "").trim();
+      const units = t => [...t].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 0.55 : 1), 0);
+      const PT = 0.3528, kw = (units(keisho) + 1) * 10.5 * PT;                       // 「　御中」の幅
+      const size = (t, w) => Math.min(basePt, Math.floor(((w || availMm) - kw) / Math.max(units(t), 1) / PT * 10) / 10);
+      const one = (t, pt) => `<span class="dp-cname" style="white-space:nowrap;font-size:${pt}pt;">${esc(t)}</span>`;
+      let lines = null;
+      if (name.indexOf("｜") >= 0) lines = name.split("｜").map(x => x.trim()).filter(Boolean).slice(0, 2);
+      else if (size(name) < minPt) {
+        const m = [...name.matchAll(/[ 　]+/g)].map(x => x.index);                    // 空白の位置。真ん中にいちばん近い所で分ける
+        if (m.length) { const mid = name.length / 2, at = m.reduce((a, b) => Math.abs(b - mid) < Math.abs(a - mid) ? b : a); lines = [name.slice(0, at).trim(), name.slice(at).trim()]; }
+      }
+      if (!lines || lines.length < 2) return one(name.replace(/｜/g, ""), Math.max(size(name), 7));
+      const pt = Math.max(Math.min(size(lines[0], avail2), size(lines[1], avail2)), 7);   // 2行のときは右の会社欄に掛からない幅で
+      return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${esc(lines[0])}<br>${esc(lines[1])}</span>`;
+    };
     let head;
     const attached = isUchi && d.attached;              // 見積書などの後ろに付ける内訳書（宛名・自社欄なしの簡単な見出し）
     if (attached) {
@@ -232,7 +251,7 @@
   </div>
   <div class="dp-mi-party">
     <div class="dp-mi-to">
-      <span class="dp-cname">${esc(to.name || "")}</span>　${esc(keisho)}
+      ${nameHtml(to.name, 168, 15, 11, 92)}　${esc(keisho)}
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
     </div>
     <div class="dp-mi-from">
@@ -258,7 +277,7 @@
   <div class="dp-party">
     <div class="dp-to">
       ${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}
-      <span class="dp-cname">${esc(to.name || "")}</span>　${esc(keisho)}
+      ${nameHtml(to.name, 92, 14, 9.5)}　${esc(keisho)}
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
       ${to.code ? `<div class="dp-code">お客様コードNo. ${esc(to.code)}</div>` : ""}
     </div>
