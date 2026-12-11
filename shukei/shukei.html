@@ -1049,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.49.4";
+const APP_VERSION   = "1.49.5";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9793,17 +9793,26 @@ function dpRender(){
   }
   if(!list.length){ body.innerHTML = `<div class="hint">見つかりませんでした。</div>`; return; }
   const yen = v => (v == null || v === "") ? "" : Number(v).toLocaleString() + "円";
-  let h = `<div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;">
-    <tr><th>出した日</th><th>種類</th><th>№</th><th>取引先</th><th>現場</th><th>期間</th><th>金額</th><th>操作</th></tr>`;
+  // 画面の幅に必ず収める：列の幅を決め、取引先・現場は折り返す。操作のボタンは小さく
+  let h = `<style>
+      #dp-body .dp-list { width: 100%; min-width: 0; table-layout: fixed; }
+      #dp-body .dp-list th, #dp-body .dp-list td { white-space: normal; overflow-wrap: anywhere; word-break: break-all; padding: 4px 5px; font-size: 12px; line-height: 1.35; vertical-align: middle; }
+      #dp-body .dp-list td.dp-nw, #dp-body .dp-list th.dp-nw { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+      #dp-body .dp-list .btn { width: auto; margin: 1px 0; padding: 3px 8px; font-size: 12px; display: inline-block; }
+      #dp-body .pd-wrap { overflow-x: visible; }
+    </style>
+    <div class="pd-wrap"><table class="monthly-tbl pd-tbl dp-list">
+    <colgroup><col style="width:82px"><col style="width:58px"><col style="width:70px"><col style="width:20%"><col><col style="width:86px"><col style="width:92px"><col style="width:104px"></colgroup>
+    <tr><th>出した日</th><th>種類</th><th>№</th><th>取引先</th><th>現場</th><th>期間</th><th>金額</th><th class="dp-nw">操作</th></tr>`;
   list.forEach(x => {
     const per = (x.start && x.end) ? `${x.start.slice(5).replace("-", "/")}〜${x.end.slice(5).replace("-", "/")}` : "";
     h += `<tr><td class="row-hd pd-name">${esc(String(x.at || "").slice(0, 10).replace(/-/g, "/"))}${x.edited ? `<div style="font-size:10px;color:var(--orange);">手直しあり</div>` : ""}${(x.saved && !x.printed) ? `<div style="font-size:10px;color:var(--orange);font-weight:800;">未印刷（保存のみ）</div>` : ""}</td>
       <td>${esc(DP_KIND[x.kind] || x.kind)}<div style="font-size:10px;color:var(--text2);">${esc(DP_TYPE[x.type] || "")}</div></td>
-      <td>${esc(x.no || "")}</td><td style="text-align:left;">${esc(x.client || "")}</td>
-      <td style="text-align:left;">${esc(x.site || x.title || "（全現場）")}${x.supersededBy ? `<div style="font-size:10px;color:#991b1b;">差し替え済み → ${esc(x.supersededBy)}</div>` : ""}</td><td style="white-space:nowrap;">${esc(per)}</td>
-      <td class="total-col">${yen(x.total)}</td>
-      <td style="white-space:nowrap;">
-        ${(x.printed || x.saved) ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">開く</button>` : `<span style="font-size:11px;color:var(--text2);">Excelで出した記録</span>`}
+      <td class="dp-nw">${esc(x.no || "")}</td><td style="text-align:left;">${esc(nbBareName(x.client) || x.client || "")}</td>
+      <td style="text-align:left;">${esc(x.site || x.title || "（全現場）")}${x.supersededBy ? `<div style="font-size:10px;color:#991b1b;">差し替え済み → ${esc(x.supersededBy)}</div>` : ""}</td><td class="dp-nw" style="font-size:11px;">${esc(per)}</td>
+      <td class="total-col dp-nw">${yen(x.total)}</td>
+      <td class="dp-nw">
+        ${(x.printed || x.saved) ? `<button class="btn btn-outline" onclick="dcShow('${esc(x.id)}')">開く</button>` : `<span style="font-size:10px;color:var(--text2);white-space:normal;">Excelの記録</span>`}
         <button class="btn btn-outline" onclick="dpDelete('${esc(x.id)}')">消す</button>
       </td></tr>`;
   });
