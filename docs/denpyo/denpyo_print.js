@@ -97,14 +97,16 @@
       if (s.key === "fukuri") s.amt = !sub ? null : (d.type === "joyou" ? fukuriJoyou() : Math.floor(base * RATE_FUKURI + 1e-9) + d.mc.fukuri);
       if (s.key === "han" && s.amt === undefined) s.amt = null;
     });
-    const g = k => { const s = d.sums.find(x => x.key === k); return s && s.amt ? s.amt : 0; };
+    // 合計欄は、行の種類（諸経費・搬入費・交通費・法定福利費・そのほか）にかかわらず、載っている行をすべて足す
+    const others = () => d.sums.filter(x => x.key !== "adj" && String(x.name || "").trim() && x.amt).reduce((t, x) => t + x.amt, 0);
+    const g = k => d.sums.filter(x => x.key === k && String(x.name || "").trim() && x.amt).reduce((t, x) => t + x.amt, 0);
     const adj = d.sums.find(x => x.key === "adj");
     if (adj && !adj.fixed && String(adj.name || "").trim()) {
-      const rest = sub + g("keihi") + g("han") + g("fukuri") - (d.mc.core + d.mc.keihi + d.mc.fukuri);
+      const rest = sub + others() - (d.mc.core + d.mc.keihi + d.mc.fukuri);
       const m = (((rest % ADJ_UNIT) + ADJ_UNIT) % ADJ_UNIT) + d.mc.adj;
       adj.amt = (sub && m) ? -m : null;
     }
-    d.total = sub ? sub + g("keihi") + g("han") + g("fukuri") + g("adj") : null;
+    d.total = sub ? sub + others() + g("adj") : null;
     if (d.ukeoi) {                                           // 請負（出来高）請求：今回ご請求額＝出来高累計－既払金額
       const u = d.ukeoi, tk = num(u.torikime), kb = num(u.kibarai) || 0;
       let rk = num(u.ruikei), rt = num(u.rate);
