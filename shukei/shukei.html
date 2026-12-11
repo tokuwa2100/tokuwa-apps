@@ -1049,7 +1049,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.49.3";
+const APP_VERSION   = "1.49.4";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10851,7 +10851,7 @@ async function nbNewDocNo(kind, date){
 function dcMiPrintHtml(d){
   const base = dcToDenpyo(d);
   const m = d.mitsumori || {};
-  const on = m.uchiwake || (m.uchiwake !== false && d.rows.some(r => r.kind === "head" && String(r.name || "").trim()));
+  const on = m.uchiwake === true;
   if(!on) return Denpyo.render(base).html;
   const map = r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed });
   const used = d.rows.filter(r => r.kind === "head" ? String(r.name || "").trim() : (String(r.name || "").trim() || r.qty != null || r.price != null || r.amtFixed != null));
@@ -10873,30 +10873,27 @@ function dcMiSums(d){
 }
 /* 見積書で工種の見出しを使ったら、自動で「内訳書を付ける」にする（見積書には工種ごとの一式と小計、明細は内訳書へ）。
    force=「＋工種の見出し」を押したとき。それ以外は、見出しに名前を入れたときで、自分で外した場合はそのまま */
-function dcMiAutoUchiwake(force){
+/* 見積書で初めて工種の見出しを足すとき、内訳書を付けるかをたずねる（あとから「内訳書を付ける」のチェックでいつでも変えられる）。
+   一度決めたら（チェックを自分で入れ外ししたときも）、もうたずねない */
+function dcMiAskUchiwake(){
   const d = dcDoc;
-  if(!d || d.kind !== "mitsumori" || !d.mitsumori || d.mitsumori.uchiwake) return false;
-  if(!force && d.mitsumori.uchiwake === false) return false;
-  if(!force && !d.rows.some(r => r.kind === "head" && String(r.name || "").trim())) return false;
-  d.mitsumori.uchiwake = true;
-  if(!d.sums.length) d.sums = dcMiSums(d);
-  return true;
+  if(!d || d.kind !== "mitsumori" || !d.mitsumori || d.mitsumori.uchiwake != null) return "";
+  const yes = confirm("内訳書を付けますか？\n\n［OK］付ける：見積書には工種ごとの「1 式」と諸経費などだけを載せ、明細は内訳書に分けます\n［キャンセル］付けない：見出しと明細をそのまま見積書に並べます（入りきらなければ2枚目に続きます）\n\nあとから「内訳書を付ける」のチェックで、いつでも変えられます。");
+  d.mitsumori.uchiwake = yes;
+  if(yes && !d.sums.length) d.sums = dcMiSums(d);
+  return yes ? "on" : "off";
 }
-document.addEventListener("change", e => {
-  const el = e.target;
-  if(!el || !el.closest || !el.closest("#dc-body tr.dc-h") || el.dataset.k !== "name") return;
-  if(dcMiAutoUchiwake(false)){ dcRefresh(); showToast("📋 工種の見出しがあるので「内訳書を付ける」にしました（明細は内訳書に、見積書には工種ごとの一式が載ります）"); }
-});
 function dcAddHead(){
   if(!dcDoc) return;
-  const autoOn = dcMiAutoUchiwake(true);
+  const asked = dcMiAskUchiwake();
   let i = dcDoc.rows.length;
   while(i > 0 && dcDoc.rows[i - 1].kind !== "head" && !String(dcDoc.rows[i - 1].name || "").trim() && dcDoc.rows[i - 1].qty == null && dcDoc.rows[i - 1].price == null && dcDoc.rows[i - 1].amtFixed == null) i--;
   const head = { kind: "head", name: "", spec: "", unit: "", qty: null, price: null };
   if(i < dcDoc.rows.length) dcDoc.rows[i] = head; else dcDoc.rows.push(head);
   if(i >= dcDoc.rows.length - 2) for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
   dcDirty = true; dcSavedNote(""); dcRefresh();
-  if(autoOn) showToast("📋 「内訳書を付ける」にしました。見出しの下の明細は内訳書に、見積書には工種ごとの一式が載ります");
+  if(asked === "on") showToast("📋 「内訳書を付ける」にしました。見出しの下の明細は内訳書に、見積書には工種ごとの一式が載ります");
+  if(asked === "off") showToast("見出しと明細を見積書にそのまま並べます（途中で内訳書にしたいときは「内訳書を付ける」にチェック）");
   const el = document.querySelector(`#dc-body input[data-i="${i}"][data-k="name"]`); if(el){ el.focus(); }
 }
 /* 明細の行を5行足す */
@@ -10990,6 +10987,8 @@ async function dcUnpack(json){
   o.c = c; o.jisha = jisha; o.date = new Date(o.date);
   if(!o.range) o.range = { start: "", end: "" };
   o._sumsNorm = false;
+  // 前の版で作った見積書：見出しがあって内訳書の選択がまだ無いものは、今までどおり内訳書付きで開く
+  if(o.kind === "mitsumori" && o.mitsumori && o.mitsumori.uchiwake == null && (o.rows || []).some(r => r.kind === "head" && String(r.name || "").trim())) o.mitsumori.uchiwake = true;
   if(o.kind === "seikyu" && o.taxIncluded == null) o.taxIncluded = true;   // 税抜きが基本になる前に出した請求書は、税込のまま開く
   if(o.toName == null) o.toName = o.client;
   if(o.toPerson == null) o.toPerson = "";
