@@ -1027,6 +1027,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-outline" id="dc-pick-btn" onclick="dcPickTo()">送付先を選ぶ</button>
       <button class="btn btn-outline" id="dc-addhead-btn" onclick="dcAddHead()" style="display:none;">＋工種の見出し</button>
       <button class="btn btn-outline" id="dc-addrow-btn" onclick="dcAddRows()">＋行を追加</button>
+      <button class="btn btn-outline" id="dc-undo-btn" onclick="dcUndo()" title="1つ前に戻す（Ctrl＋Z）" disabled>↶ 元に戻す</button>
+      <button class="btn btn-outline" id="dc-redo-btn" onclick="dcRedo()" title="戻したものをやり直す（Ctrl＋Y）" disabled>↷ やり直す</button>
       <button class="btn btn-outline" id="dc-fmt-btn" onclick="dcFmtPanel()">⚙ 表示の設定</button>
       <button class="btn btn-outline" id="dc-prev-btn" onclick="dcPreviewToggle()">👁 印刷イメージ</button>
       <button class="btn btn-green" id="dc-no-btn" onclick="dcAssignNo()">№を発番</button>
@@ -1049,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.49.5";
+const APP_VERSION   = "1.50.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10954,7 +10956,58 @@ function dcShowDoc(d, suffix){
   document.getElementById("dc-ttl").textContent = DC_TITLE[d.kind] + "　" + d.client + (d.site ? " ／ " + d.site : "") + (suffix || "");
   document.getElementById("dc-overlay").classList.remove("hidden");
   dcRefresh(); dcButtons();
+  dcHistReset();
 }
+/* =========================================================
+   元に戻す／やり直す（Excel の Ctrl＋Z・Ctrl＋Y と同じ）
+   帳票の画面で直すたびに中身の控えを取り、1つずつ前の状態に戻せる（100回分まで。帳票を閉じると消える）。
+   発番した№と保存の記録は戻さない
+   ========================================================= */
+let dcHist = [], dcHistPos = -1, dcHistTimer = null;
+const DC_HIST_KEEP = ["no", "_loadedId", "_loadedNo", "printedHash"];
+function dcHistSnap(){
+  const o = Object.assign({}, dcDoc); delete o.c; delete o.jisha; DC_HIST_KEEP.forEach(k => delete o[k]);
+  return JSON.stringify(o);
+}
+function dcHistReset(){ clearTimeout(dcHistTimer); dcHist = dcDoc ? [dcHistSnap()] : []; dcHistPos = dcHist.length - 1; dcHistBtns(); }
+function dcHistMark(){
+  if(!dcDoc || document.getElementById("dc-overlay").classList.contains("hidden")) return;
+  const snap = dcHistSnap();
+  if(snap === dcHist[dcHistPos]) return;
+  dcHist = dcHist.slice(0, dcHistPos + 1); dcHist.push(snap);
+  if(dcHist.length > 101) dcHist.shift();
+  dcHistPos = dcHist.length - 1; dcHistBtns();
+}
+function dcHistBtns(){
+  const u = document.getElementById("dc-undo-btn"), r = document.getElementById("dc-redo-btn");
+  if(u) u.disabled = dcHistPos <= 0; if(r) r.disabled = dcHistPos >= dcHist.length - 1;
+}
+function dcHistGo(pos){
+  if(!dcDoc || pos < 0 || pos >= dcHist.length) return;
+  const cur = dcDoc, o = JSON.parse(dcHist[pos]);
+  o.c = cur.c; o.jisha = cur.jisha; DC_HIST_KEEP.forEach(k => { if(cur[k] !== undefined) o[k] = cur[k]; });
+  if(o.date) o.date = new Date(o.date);
+  dcDoc = dcCalc(o); dcHistPos = pos;
+  dcDirty = true; dcSavedNote("");
+  const ub = document.getElementById("dc-ukeoi-btn"); if(ub) ub.textContent = dcDoc.ukeoi ? "通常の請求に戻す" : "請負（出来高）請求";
+  dcRefresh(); dcHistBtns();
+}
+function dcUndo(){ clearTimeout(dcHistTimer); dcHistMark(); if(dcHistPos > 0) dcHistGo(dcHistPos - 1); else showToast("これより前には戻せません"); }
+function dcRedo(){ clearTimeout(dcHistTimer); if(dcHistPos < dcHist.length - 1) dcHistGo(dcHistPos + 1); }
+["input", "change", "click"].forEach(ev => document.addEventListener(ev, e => {
+  if(!e.target || !e.target.closest || !e.target.closest("#dc-overlay")) return;
+  if(e.target.closest("#dc-undo-btn, #dc-redo-btn")) return;
+  clearTimeout(dcHistTimer); dcHistTimer = setTimeout(dcHistMark, ev === "input" ? 600 : 150);
+}, true));
+document.addEventListener("keydown", e => {
+  if(!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  const ov = document.getElementById("dc-overlay");
+  if(!dcDoc || !ov || ov.classList.contains("hidden")) return;
+  if(!document.getElementById("dc-new-wrap").classList.contains("hidden")) return;     // 上に小さい画面が出ているときは触らない
+  const k = e.key.toLowerCase();
+  if(k === "z" && !e.shiftKey){ e.preventDefault(); if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); dcUndo(); }
+  else if(k === "y" || (k === "z" && e.shiftKey)){ e.preventDefault(); dcRedo(); }
+}, true);
 async function dcOpen(kind){
   const d = await dcBuild(kind);
   if(!d) return;
