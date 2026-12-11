@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.51.2";
+const APP_VERSION   = "1.51.3";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10529,7 +10529,7 @@ function dcSheetHtml(d, edit){
         ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div><div class="dc-toedit">Tel : ${toIn("tel", "dc-tel", "TEL")}　Fax : ${toIn("fax", "dc-tel", "FAX")}</div>`
           : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}`}
         ${edit
-          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)" title="印刷では1行に収めます（長いときは文字を小さく）。2行に分けたい位置に「｜」を入れると、そこで改行します">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
+          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)" title="印刷では用紙の左半分に収めます（長いときは文字を11ポイントまで小さく、それでも入らなければ2行）。2行に分けたい位置に「｜」を入れると、そこで改行します">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
              <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
           : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
         ${edit ? `<div class="dc-toedit dc-code">お客様コードNo. ${toIn("code", "dc-code-in", "")}</div>` : (to.code ? `<div class="dc-code">お客様コードNo. ${esc(to.code)}</div>` : "")}

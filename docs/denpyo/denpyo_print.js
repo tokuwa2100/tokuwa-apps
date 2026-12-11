@@ -214,24 +214,32 @@
     const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu", isMi = kind === "mitsumori";
     const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
-    /* 宛名（会社名）は途中で折り返さない。
-       幅に入らないときは文字を小さくして1行に。それでも入らない長さのときは、名前の中の空白（会社名と支店名の間など）で2行に分ける。
-       名前に「｜」を入れると、その位置で必ず2行に分ける */
-    const nameHtml = (name, availMm, basePt, minPt, avail2) => {
+    /* 宛名（会社名＋御中）は、用紙の左半分（右の自社欄に掛からない幅）に必ず収める。
+       1) 入るなら基本の大きさで1行　2) 入らなければ文字を小さくして1行（11ポイントまで）
+       3) それでも入らなければ2行に分け、1行目と2行目は同じ大きさ（入る範囲でいちばん大きく）
+       分ける位置：名前に「｜」があればそこ。無ければ空白、次に「センター・事務所・支店・会社・法人…」などの区切り、どれも無ければ真ん中 */
+    const NAME_W = 90, NAME_MIN = 11;
+    const nameHtml = (name, basePt) => {
       name = String(name || "").trim();
-      const units = t => [...t].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 0.55 : 1), 0);
-      const PT = 0.3528, kw = (units(keisho) + 1) * 10.5 * PT;                       // 「　御中」の幅
-      const size = (t, w) => Math.min(basePt, Math.floor(((w || availMm) - kw) / Math.max(units(t), 1) / PT * 10) / 10);
+      const units = t => [...t].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 0.56 : 1), 0);
+      const PT = 0.3528, kw = (units(keisho) + 1) * 10.5 * PT + 1;                   // 「　御中」の幅（少し余裕を見る）
+      const size = t => Math.min(basePt, Math.floor((NAME_W - kw) / Math.max(units(t), 1) / PT * 10) / 10);
       const one = (t, pt) => `<span class="dp-cname" style="white-space:nowrap;font-size:${pt}pt;">${esc(t)}</span>`;
-      let lines = null;
-      if (name.indexOf("｜") >= 0) lines = name.split("｜").map(x => x.trim()).filter(Boolean).slice(0, 2);
-      else if (size(name) < minPt) {
-        const m = [...name.matchAll(/[ 　]+/g)].map(x => x.index);                    // 空白の位置。真ん中にいちばん近い所で分ける
-        if (m.length) { const mid = name.length / 2, at = m.reduce((a, b) => Math.abs(b - mid) < Math.abs(a - mid) ? b : a); lines = [name.slice(0, at).trim(), name.slice(at).trim()]; }
-      }
-      if (!lines || lines.length < 2) return one(name.replace(/｜/g, ""), Math.max(size(name), 7));
-      const pt = Math.max(Math.min(size(lines[0], avail2), size(lines[1], avail2)), 7);   // 2行のときは右の会社欄に掛からない幅で
-      return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${esc(lines[0])}<br>${esc(lines[1])}</span>`;
+      const two = (a, b) => { const pt = Math.max(Math.min(size(a), size(b)), 7);
+        return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${esc(a)}<br>${esc(b)}</span>`; };
+      if (name.indexOf("｜") >= 0) { const p = name.split("｜").map(x => x.trim()).filter(Boolean); if (p.length >= 2) return two(p[0], p.slice(1).join("")); name = p[0] || ""; }
+      if (size(name) >= NAME_MIN) return one(name, size(name));
+      // 2行に分ける位置の候補（その位置の前で切る）
+      const cand = [];
+      for (const m of name.matchAll(/[ 　]+/g)) cand.push({ at: m.index, skip: m[0].length, rank: 0 });
+      for (const m of name.matchAll(/(センター|事務所|出張所|営業所|支店|支社|本社|本店|工場|株式会社|有限会社|合同会社|法人|機構|協会|組合|公社|公団|大学|病院|局|部|課)/g)) { const at = m.index + m[0].length; if (at < name.length) cand.push({ at, skip: 0, rank: 1 }); }
+      const chars = [...name]; cand.push({ at: chars.slice(0, Math.ceil(chars.length / 2)).join("").length, skip: 0, rank: 2 });
+      // 位置の選び方：空白か区切りの語で、2行とも11ポイント以上で入る所（空白を優先）。無ければ同じく9ポイント以上の所。
+      // それも無ければ（区切りの無い長い名前）、文字がいちばん大きくなる所
+      const opts = cand.map(c => { const a = name.slice(0, c.at).trim(), b = name.slice(c.at + c.skip).trim(); return (a && b) ? { a, b, rank: c.rank, pt: Math.min(size(a), size(b)) } : null; }).filter(Boolean);
+      const pick = list => list.sort((x, y) => (x.rank - y.rank) || (y.pt - x.pt))[0];
+      const best = pick(opts.filter(o => o.rank <= 1 && o.pt >= NAME_MIN)) || pick(opts.filter(o => o.rank <= 1 && o.pt >= 9)) || opts.sort((x, y) => y.pt - x.pt)[0];
+      return best ? two(best.a, best.b) : one(name, Math.max(size(name), 7));
     };
     let head;
     const attached = isUchi && d.attached;              // 見積書などの後ろに付ける内訳書（宛名・自社欄なしの簡単な見出し）
@@ -251,7 +259,7 @@
   </div>
   <div class="dp-mi-party">
     <div class="dp-mi-to">
-      ${nameHtml(to.name, 168, 15, 11, 92)}　${esc(keisho)}
+      ${nameHtml(to.name, 15)}　${esc(keisho)}
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
     </div>
     <div class="dp-mi-from">
@@ -277,7 +285,7 @@
   <div class="dp-party">
     <div class="dp-to">
       ${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}
-      ${nameHtml(to.name, 92, 14, 9.5)}　${esc(keisho)}
+      ${nameHtml(to.name, 14)}　${esc(keisho)}
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
       ${to.code ? `<div class="dp-code">お客様コードNo. ${esc(to.code)}</div>` : ""}
     </div>
