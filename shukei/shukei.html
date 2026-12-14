@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.52.0";
+const APP_VERSION   = "1.52.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10611,7 +10611,7 @@ function dcSheetHtml(d, edit){
     </table>`;
   const foot = isMi ? "" : ukeoiHtml + `<div class="dc-foot">
       <div class="dc-note">${esc(dcNoteOf(d))}</div>
-      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">10％対象 税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税（10％） <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
+      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">10％対象 税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税（10％） <span class="dc-tx">${dcYen(d.tax)}</span></span>` : `<span class="dc-sub">税抜（消費税10％は別途）</span>`}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
     </div>` + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
   // 画面で直しているときは1枚に続けて出す。印刷は1枚に入る行数で区切り、2枚目からはページ数を付ける

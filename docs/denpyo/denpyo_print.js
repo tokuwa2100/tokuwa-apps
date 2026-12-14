@@ -334,7 +334,7 @@
       for (let i = 0; i < Math.max(trs.length, 1); i += per) pgs.push(trs.slice(i, i + per));
       const last = pgs[pgs.length - 1]; while (last.length < per) last.push(blankTr);
       const html = pgs.map((rows, pi) => `<div class="dp-sheet dp-page">
-  <div class="dp-uc-head"><span></span><b>内　訳　書</b><span class="r">${d.no ? "見積No. " + esc(d.no) + "　" : ""}${pi + 1}／${pgs.length} ページ</span></div>` + tblOpen + rows.join("") + `</table><div class="dp-uc-co">${esc(fr.name || "")}</div></div>`).join("");
+  <div class="dp-uc-head"><span></span><b>内　訳　書</b><span class="r">${d.no ? "見積No. " + esc(d.no) + "　" : ""}${pi + 1}／${pgs.length} ページ<br><span style="font-size:8pt;font-weight:400;">金額は税抜（消費税${pct}は別途）</span></span></div>` + tblOpen + rows.join("") + `</table><div class="dp-uc-co">${esc(fr.name || "")}</div></div>`).join("");
       return { html, css: CSS, total: d.total, tax: null, grand: d.total, pages: pgs.length };
     }
     const uk = d.ukeoi;
@@ -351,7 +351,7 @@
   <div class="dp-mi-qr"><img src="${esc(qrSrc)}" alt=""${FB("qr")}></div>
 </div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
-  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">${pct}対象 税抜 ${yen(d.total)}　消費税（${pct}） ${yen(d.tax)}</span>` : ""}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
+  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">${pct}対象 税抜 ${yen(d.total)}　消費税（${pct}） ${yen(d.tax)}</span>` : `<span class="dp-sub">税抜（消費税${pct}は別途）</span>`}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
 </div>` + (attached ? `<div style="text-align:right;font-size:9pt;margin-top:2mm;">${esc(fr.name || "")}</div>` : "") + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
     // 枠行で1枚分を埋める（足りない分は空の行）
     const cap1 = attached ? ROWSN : (ROWS1[kind] || 20) - (uk ? 5 : 0);
