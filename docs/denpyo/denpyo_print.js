@@ -33,7 +33,7 @@
 (function (global) {
   const TITLE = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内　訳　書", mitsumori: "御見積書" };
   const LEAD  = { nouhin: "毎度ありがとうございます。下記の通り御請求申し上げます。", seikyu: "毎度ありがとうございます。下記の通り御請求申し上げます。", mitsumori: "下記の通りお見積り申し上げます。" };
-  const ROWS1 = { nouhin: 20, seikyu: 22, uchiwake: 19, mitsumori: 13 };   // 1枚目に入る行数（明細＋合計欄）
+  const ROWS1 = { nouhin: 20, seikyu: 21, uchiwake: 19, mitsumori: 13 };   // 1枚目に入る行数（明細＋合計欄）
   const IMG = "https://tokuwa2100.github.io/tokuwa-apps/docs/denpyo/img/";
   /* 画像（ロゴ・社印・担当印・QR）は公開URLから読むが、通信の都合で読めなかったときのために、同じ画像を部品の中にも持っておく。
      読めなかった画像は fb() がこの控えに差し替える（印やロゴが抜けたまま印刷されないように） */
@@ -168,6 +168,8 @@
 .dp-tot .dp-sub { font-size: 9pt; }
 .dp-tot .dp-tl { font-weight: 900; font-size: 11pt; }
 .dp-tot .dp-tv { font-weight: 900; font-size: 15pt; min-width: 34mm; text-align: right; font-variant-numeric: tabular-nums; }
+.dp-allpct { text-align: right; font-size: 9pt; line-height: 1.2; margin-top: 1mm; padding-right: 1mm; }
+.dp-allpct + .dp-bank { margin-top: 1.5mm; }
 .dp-bank { margin-top: 3mm; font-size: 9pt; border-top: 1px solid #000; padding-top: 1.5mm; }
 .dp-page { break-before: page; page-break-before: always; }
 .dp-top2 { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 3mm; text-align: right; font-size: 10pt; font-weight: 800; }
@@ -352,7 +354,7 @@
 </div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
   <div class="dp-tot">${d.showTax ? `<span class="dp-sub">${pct}対象 税抜 ${yen(d.total)}　消費税（${pct}） ${yen(d.tax)}</span>` : `<span class="dp-sub">税抜（消費税${pct}は別途）</span>`}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
-</div>` + (attached ? `<div style="text-align:right;font-size:9pt;margin-top:2mm;">${esc(fr.name || "")}</div>` : "") + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
+</div>` + ((isSk && !attached) ? `<div class="dp-allpct">すべて消費税率${pct}</div>` : "") + (attached ? `<div style="text-align:right;font-size:9pt;margin-top:2mm;">${esc(fr.name || "")}</div>` : "") + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
     // 枠行で1枚分を埋める（足りない分は空の行）
     const cap1 = attached ? ROWSN : (ROWS1[kind] || 20) - (uk ? 5 : 0);
     const emptyTr = `<tr>${"<td></td>".repeat(ncol)}</tr>`;

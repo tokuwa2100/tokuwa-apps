@@ -474,6 +474,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-note { flex: 1; font-size: 9pt; white-space: pre-wrap; }
 .dc-tot { border: 2px solid #000; border-radius: 2mm; padding: 2mm 4mm; display: flex; align-items: baseline; gap: 6mm; white-space: nowrap; }
 .dc-tot .dc-sub { font-size: 9pt; }
+.dc-allpct { text-align: right; font-size: 9pt; margin-top: 1mm; padding-right: 1mm; }
 .dc-tot .dc-tl { font-weight: 900; font-size: 11pt; }
 .dc-tot .dc-tv { font-weight: 900; font-size: 15pt; min-width: 34mm; text-align: right; font-variant-numeric: tabular-nums; }
 .dc-bank { margin-top: 3mm; font-size: 9pt; border-top: 1px solid #000; padding-top: 1.5mm; }
@@ -1051,7 +1052,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.52.1";
+const APP_VERSION   = "1.52.2";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -9842,7 +9843,7 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?v=' + APP_VERSION + 
    納品書・請求書・内訳書を画面に出し、単価などをその場で直してから印刷する。
    印刷したものはそのまま共有に保管され、あとで「印刷したもの」から同じ内容を開ける。 */
 const DC_TITLE = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書", mitsumori: "見積書" };
-const DC_ROWS  = { nouhin: 20, seikyu: 22, uchiwake: 19, mitsumori: 13 };   // 1枚分の枠（明細＋合計欄の行数）。足りない分は空の行で埋める
+const DC_ROWS  = { nouhin: 20, seikyu: 21, uchiwake: 19, mitsumori: 13 };   // 1枚分の枠（明細＋合計欄の行数）。足りない分は空の行で埋める
 // 見積書は共通部品（docs/denpyo/denpyo_print.js）の書式で印刷する。その書式のCSSを入れておく
 try{ if(typeof Denpyo !== "undefined") document.getElementById("dp-css").textContent = Denpyo.CSS.replace(/@page[^}]*}/, "") + "\n@media print { #cf-print .dp-sheet { margin: 0 1.5mm 0 0; } }"; }catch(e){}
 const DC_MI_DEFAULT = { kouji: "", basho: "", kouki: "", shiharai: "ご相談", yuko: "3ヶ月",
@@ -10613,7 +10614,7 @@ function dcSheetHtml(d, edit){
       <div class="dc-note">${esc(dcNoteOf(d))}</div>
       <div class="dc-tot">${d.showTax ? `<span class="dc-sub">10％対象 税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税（10％） <span class="dc-tx">${dcYen(d.tax)}</span></span>` : `<span class="dc-sub">税抜（消費税10％は別途）</span>`}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
-    </div>` + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
+    </div>` + (d.kind === "seikyu" ? `<div class="dc-allpct">すべて消費税率10％</div>` : "") + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
   // 画面で直しているときは1枚に続けて出す。印刷は1枚に入る行数で区切り、2枚目からはページ数を付ける
   const cap1 = (DC_ROWS[d.kind] || 20) - (uk ? 5 : 0), capN = DC_ROWS_NEXT[d.kind] || 30;
   if(!edit && uk) while(trs.length > cap1 && blank[trs.length - 1]) trs.pop();   // 請負の欄が入る分、余っている空の枠行を減らす
