@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.51.4";
+const APP_VERSION   = "1.52.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10497,7 +10497,8 @@ function dcCalc(d){
   }
   const j = d.jisha;
   // 消費税：納品書は税抜きで固定。請求書・見積書は税抜きが基本で、「消費税を含める」を選んだときだけ税込（内訳書は雛形の設定のまま）
-  d.showTax = d.kind === "nouhin" ? false : d.kind === "seikyu" ? !!d.taxIncluded : d.kind === "mitsumori" ? !!(d.mitsumori && d.mitsumori.taxIncluded) : j.showTax;
+  // 消費税：請求書は必ず消費税（10％）を記載して税込の合計にする（インボイス）。納品書は税抜き固定。見積書は税抜きが基本で選べる
+  d.showTax = d.kind === "nouhin" ? false : d.kind === "seikyu" ? true : d.kind === "mitsumori" ? !!(d.mitsumori && d.mitsumori.taxIncluded) : j.showTax;
   d.tax = (d.showTax && d.total) ? (j.round === "四捨五入" ? Math.round(d.total * j.taxRate)
     : (j.round === "切り上げ" ? Math.ceil(d.total * j.taxRate - 1e-9) : Math.floor(d.total * j.taxRate + 1e-9))) : null;
   return d;
@@ -10609,8 +10610,8 @@ function dcSheetHtml(d, edit){
       <tr class="dc-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${esc(dcYen(uk.konkai))}</td></tr>
     </table>`;
   const foot = isMi ? "" : ukeoiHtml + `<div class="dc-foot">
-      <div class="dc-note">${(edit && isSk) ? `<label class="dc-taxsel" style="display:block;margin-bottom:1mm;font-weight:700;"><input type="checkbox" ${d.taxIncluded ? "checked" : ""} onchange="dcTaxToggle(this)"> 消費税を含める（外すと税抜きの合計になります）</label>` : ""}${esc(dcNoteOf(d))}</div>
-      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
+      <div class="dc-note">${esc(dcNoteOf(d))}</div>
+      <div class="dc-tot">${d.showTax ? `<span class="dc-sub">10％対象 税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税（10％） <span class="dc-tx">${dcYen(d.tax)}</span></span>` : ""}
         <span class="dc-tl">合計</span><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></div>
     </div>` + ((d.kind === "seikyu" && j.bank.length) ? `<div class="dc-bank">${d.jisha.bank.map(esc).join("　／　")}${j.holder ? "　口座名義 " + esc(j.holder) : ""}</div>` : "");
   // 画面で直しているときは1枚に続けて出す。印刷は1枚に入る行数で区切り、2枚目からはページ数を付ける

@@ -126,7 +126,8 @@
       d.total = u.konkai;
     }
     if (d.kind === "mitsumori") d.mitsumori = Object.assign({}, MI_DEFAULT, d.mitsumori || {});
-    const showTax = d.showTax != null ? d.showTax : (d.kind === "seikyu" || (d.kind === "mitsumori" && d.mitsumori.taxIncluded));
+    // 請求書は必ず消費税を記載する（インボイス）。ほかは渡された指定か、見積書の「税込」の選択
+    const showTax = d.kind === "seikyu" ? true : (d.showTax != null ? d.showTax : (d.kind === "mitsumori" && d.mitsumori.taxIncluded));
     const rate = d.taxRate != null ? d.taxRate : 0.10;
     d.showTax = showTax;
     d.tax = (showTax && d.total != null) ? (d.round === "四捨五入" ? Math.round(d.total * rate) : d.round === "切り上げ" ? Math.ceil(d.total * rate - 1e-9) : Math.floor(d.total * rate + 1e-9)) : null;
@@ -211,6 +212,7 @@
   /* 印刷用のHTMLを作る（1枚に入らなければ続きのページに分け、2枚目からは線とページ数だけ） */
   function render(doc) {
     const d = calc(doc);
+    const pct = Math.round((d.taxRate != null ? d.taxRate : 0.10) * 1000) / 10 + "％";   // 消費税率の表示（例 10％）
     const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu", isMi = kind === "mitsumori";
     const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
@@ -275,7 +277,7 @@
     <tr><th>工事場所</th><td colspan="3">${esc(mi.basho || "")}</td></tr>
     <tr><th rowspan="2">御見積金額</th><td rowspan="2" class="amt">${amount == null ? "" : "¥" + yen(amount)}</td><th class="sub">工期</th><td>${esc(mi.kouki || "")}</td></tr>
     <tr><th class="sub">支払い条件</th><td>${esc(mi.shiharai || "")}</td></tr>
-    <tr><td colspan="2" class="tax">${mi.taxIncluded ? `御見積金額には消費税（¥${yen(d.tax)}）を含みます。（税抜 ¥${yen(d.total)}）` : "御見積金額には消費税は含まれておりません。"}</td><th class="sub">有効期限</th><td>${esc(mi.yuko || "")}</td></tr>
+    <tr><td colspan="2" class="tax">${mi.taxIncluded ? `御見積金額には消費税（${pct}）¥${yen(d.tax)} を含みます。（${pct}対象 税抜 ¥${yen(d.total)}）` : `御見積金額には消費税（${pct}）は含まれておりません。`}</td><th class="sub">有効期限</th><td>${esc(mi.yuko || "")}</td></tr>
   </table>`;
     } else head = `<div class="dp-sheet">
   <div class="dp-top">
@@ -349,7 +351,7 @@
   <div class="dp-mi-qr"><img src="${esc(qrSrc)}" alt=""${FB("qr")}></div>
 </div>` : ukeoiHtml + `<div class="dp-foot">
   <div class="dp-note">${esc(note)}</div>
-  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">税抜 ${yen(d.total)}　消費税 ${yen(d.tax)}</span>` : ""}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
+  <div class="dp-tot">${d.showTax ? `<span class="dp-sub">${pct}対象 税抜 ${yen(d.total)}　消費税（${pct}） ${yen(d.tax)}</span>` : ""}<span class="dp-tl">${esc(d.totalLabel || "合計")}</span><span class="dp-tv">${yen(d.grand)}</span></div>
 </div>` + (attached ? `<div style="text-align:right;font-size:9pt;margin-top:2mm;">${esc(fr.name || "")}</div>` : "") + ((isSk && fr.bank && fr.bank.length) ? `<div class="dp-bank">${fr.bank.map(esc).join("　／　")}${fr.holder ? "　口座名義 " + esc(fr.holder) : ""}</div>` : "");
     // 枠行で1枚分を埋める（足りない分は空の行）
     const cap1 = attached ? ROWSN : (ROWS1[kind] || 20) - (uk ? 5 : 0);
