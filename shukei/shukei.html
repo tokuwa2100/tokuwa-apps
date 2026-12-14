@@ -1051,7 +1051,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.51.3";
+const APP_VERSION   = "1.51.4";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -4802,6 +4802,10 @@ function dvDetailHtml(r){
         return;
       }
       let txt;
+      if(k === "vacuum" && v && typeof v === "object"){      // コア日報の「真空パッド」（使ったか・台数）
+        h += `<span class="dv-chip">真空パッド：${v.on === true ? "使用あり（" + (v.count ? esc(v.count) + " 台" : "台数未入力") + "）" : "使用なし"}</span>`;
+        return;
+      }
       if(typeof v === "boolean")      txt = v ? "有り" : "無し";
       else if(typeof v === "object")  txt = JSON.stringify(v);
       else                            txt = String(v);
