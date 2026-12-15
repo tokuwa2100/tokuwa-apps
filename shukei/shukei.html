@@ -365,7 +365,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dv-nav button { flex:1; padding:8px; border:1px solid #c7d7f5; background:#fff; color:var(--primary); border-radius:8px; font-family:inherit; font-size:13px; font-weight:800; cursor:pointer; }
 .dv-nav button:disabled { opacity:.35; cursor:default; }
 .dv-body { padding:14px 16px 18px; max-height:calc(100vh - 210px); overflow-y:auto; }
-.dv-rec { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+.dv-rec { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-bottom:12px; scroll-margin-top:64px; }
+/* 同じ日に日報が2件以上あるとき：上に件ごとのボタン、件の頭に大きな見出し */
+.dv-jump { position:sticky; top:-1px; z-index:3; background:#fff8e1; border:1.5px solid #ffb74d; border-radius:10px; padding:8px 10px; margin-bottom:12px; font-size:13px; }
+.dv-jump b { color:#e65100; }
+.dv-jump .dv-jump-btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.dv-jump button { border:1.5px solid #ef6c00; background:#fff; color:#e65100; border-radius:8px; padding:5px 10px; font-size:12.5px; font-weight:700; cursor:pointer; }
+.dv-jump button:hover { background:#ef6c00; color:#fff; }
+.dv-recno { display:inline-block; background:#ef6c00; color:#fff; font-weight:800; border-radius:6px; padding:2px 10px; margin-bottom:6px; font-size:13px; }
+@media print { .dv-jump { display:none !important; } .dv-rec + .dv-rec { break-before: page; page-break-before: always; } }
 .dv-rec:last-child { margin-bottom:0; }
 .dv-rec-hd { font-size:14px; font-weight:800; border-left:4px solid var(--orange); padding-left:8px; margin-bottom:4px; }
 .dv-rec-hd span { display:block; font-size:11px; font-weight:700; color:var(--text2); margin-top:3px; }
@@ -1052,7 +1060,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.55.0";
+const APP_VERSION   = "1.55.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -4489,7 +4497,7 @@ function dvOpen(dateKey){
   const d  = new Date(dateKey + "T00:00:00");
   document.getElementById("dv-title").innerHTML =
     `<div><div class="dv-date">${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${DV_WD[d.getDay()]}）</div>` +
-    `<div class="dv-sub">日報 ${dvMap[dateKey].length}件</div></div>`;
+    `<div class="dv-sub">${dvMap[dateKey].length > 1 ? `<b style="color:#ffe082;">日報 ${dvMap[dateKey].length}件（下にもあります）</b>` : `日報 ${dvMap[dateKey].length}件`}</div></div>`;
   document.getElementById("dv-body").innerHTML = dvBuildBody(dateKey);
   document.getElementById("dv-body").scrollTop = 0;
   rvLoadImgs(document.getElementById("dv-body"));
@@ -4503,8 +4511,23 @@ function dvOpen(dateKey){
 function dvBuildRecs(ids){
   const recs = ids.map(id => TK.reports.get(id)).filter(w => w).map(tkView);
   if(!recs.length) return `<div class="dv-empty">日報がありません</div>`;
-  return recs.map((r,i) => dvBuildRec(r, i, recs.length)).join("");
+  return dvJumpBar(recs) + recs.map((r,i) => dvBuildRec(r, i, recs.length)).join("");
 }
+/* 2件以上のとき、一番上に件ごとのボタン（押すとその日報の原本へ飛ぶ）。時間の早い順に並べる */
+function dvSortRecs(recs){
+  const st = r => { const v = (r.workers || []).map(w => Number(w.start)).filter(x => x > 0); return v.length ? Math.min(...v) : 99; };
+  return recs.slice().sort((a, b) => st(a) - st(b));
+}
+function dvJumpBar(recs){
+  if(recs.length < 2) return "";
+  const lab = r => { const ws = r.workers || [], st = ws.map(w => Number(w.start)).filter(x => x > 0), en = ws.map(w => Number(w.end)).filter(x => x > 0);
+    const tm = st.length && en.length ? `${cfHalf(Math.min(...st))}〜${cfHalf(Math.max(...en))}` : "";
+    const d = String(r.workDesc || r.site || "").split("\n")[0].trim();
+    return [tm, d.length > 14 ? d.slice(0, 14) + "…" : d].filter(Boolean).join("　"); };
+  return `<div class="dv-jump"><b>📄 この日の日報は ${recs.length}件あります。</b>下へ送るか、ボタンで見たい日報へ移れます。`
+    + `<div class="dv-jump-btns">${recs.map((r, i) => `<button onclick="dvJump(${i})">${i+1}件目${lab(r) ? "　" + esc(lab(r)) : ""}</button>`).join("")}</div></div>`;
+}
+function dvJump(i){ const e = document.getElementById("dv-rec-" + i); if(e) e.scrollIntoView({ behavior: "smooth", block: "start" }); }
 function dvOpenRecs(ids, title, sub){
   const ov = document.getElementById("dv-overlay");
   document.getElementById("dv-title").innerHTML = `<div><div class="dv-date">${esc(title)}</div><div class="dv-sub">${esc(sub || "")}</div></div>`;
@@ -4553,9 +4576,9 @@ const DV_KNOWN = new Set(["id","date","app","type","client","customer","site","p
   "revision","revisedAt","revisedBy","driveSent","driveSentAt","driveSkip","sent","sentAt"]);
 
 function dvBuildBody(dateKey){
-  const recs = dvMap[dateKey] || [];
+  const recs = dvSortRecs(dvMap[dateKey] || []);
   if(!recs.length) return `<div class="dv-empty">この日の日報はありません</div>`;
-  return recs.map((r,i) => dvBuildRec(r, i, recs.length)).join("");
+  return dvJumpBar(recs) + recs.map((r,i) => dvBuildRec(r, i, recs.length)).join("");
 }
 
 function dvSortCores(cores){
@@ -4623,7 +4646,8 @@ function dvImage(id){ edOpen(id); if(typeof edId !== "undefined" && edId) edImag
 function dvBuildRec(r, idx, total){
   const type = detectType(r);
   const w = r.id != null ? TK.reports.get(String(r.id)) : null;
-  let h = `<div class="dv-rec">`;
+  let h = `<div class="dv-rec" id="dv-rec-${idx}">`;
+  if(total > 1) h += `<div class="dv-recno">${idx+1}件目 ／ ${total}件</div>`;
   h += `<div class="dv-rec-hd">${esc(r.site || "（現場名なし）")}` +
        `<span>${esc(getClientName(r) || "（お客様名なし）")} 様　／　` +
        `${esc(REPORT_TYPES[type] ? REPORT_TYPES[type].label : "日報")}` +
