@@ -1052,7 +1052,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.52.2";
+const APP_VERSION   = "1.53.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10510,7 +10510,7 @@ function dcSheetHtml(d, edit){
   const f = (k) => String(cm[k] == null ? "" : cm[k]).trim();
   if(!d.to) d.to = { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
   const to = d.to;
-  const toIn = (k, cls, ph) => edit ? `<input class="dc-in ${cls}" value="${esc(to[k] || "")}" placeholder="${ph}" data-t="${k}" oninput="dcHeadTo(this)" onchange="dcHeadTo(this)">` : esc(to[k] || "");
+  const toIn = (k, cls, ph) => edit ? `<input class="dc-in ${cls}" value="${esc(to[k] || "")}" placeholder="${ph}" data-t="${k}" oninput="dcHeadTo(this)" onchange="dcHeadTo(this);dcHeadToDone(this)">` : esc(to[k] || "");
   const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const FMTV = dcFmt();
@@ -10532,10 +10532,10 @@ function dcSheetHtml(d, edit){
     </div>
     <div class="dc-party">
       <div class="dc-to">
-        ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div><div class="dc-toedit">Tel : ${toIn("tel", "dc-tel", "TEL")}　Fax : ${toIn("fax", "dc-tel", "FAX")}</div>`
-          : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}`}
+        ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div>`
+          : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}`}
         ${edit
-          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this)" title="印刷では用紙の左半分に収めます（長いときは文字を11ポイントまで小さく、それでも入らなければ2行）。2行に分けたい位置に「｜」を入れると、そこで改行します">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
+          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this);dcHeadToDone(this)" title="印刷では用紙の左半分に収めます（長いときは文字を11ポイントまで小さく、それでも入らなければ2行）。2行に分けたい位置に「｜」を入れると、そこで改行します">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
              <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
           : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
         ${edit ? `<div class="dc-toedit dc-code">お客様コードNo. ${toIn("code", "dc-code-in", "")}</div>` : (to.code ? `<div class="dc-code">お客様コードNo. ${esc(to.code)}</div>` : "")}
@@ -10677,6 +10677,68 @@ function dcHeadTo(el){
   dcDoc.to[el.dataset.t] = el.value;
   dcDirty = true; dcSavedNote("");
 }
+/* ---------- 宛名（郵便番号・住所・会社名・お客様コード）は取引先マスタから入れる ----------
+   ・新しく作るとき（日報から／日報なし）も、保存した帳票を開くときも、取引先マスタの今の内容に合わせる
+   ・帳票の画面で手で直した項目は、その帳票ではそのまま（toManual に印を付ける）
+   ・マスタが空の項目を帳票の画面で入れたら、マスタにも入れる（次から自動で出る）
+   ・TEL・FAX は宛名欄に出さない */
+const DC_TO_KEY = { zip: "郵便番号", addr: "住所1", code: "お客様コード" };
+const dcMasterAddr = c => [c["住所1"], c["住所2"]].map(x => String(x == null ? "" : x).trim()).filter(Boolean).join("　");
+const dcMasterVal = (c, k) => !c ? "" : k === "addr" ? dcMasterAddr(c) : k === "name" ? String(c["得意先名"] || "").trim() : String(c[DC_TO_KEY[k]] == null ? "" : c[DC_TO_KEY[k]]).trim();
+/* 宛名の元にする取引先マスタの登録（送付先を選び直したときはその登録） */
+function dcToSrc(d){
+  if(!d) return null;
+  const L = nbClients || [];
+  if(d.toId){ const x = L.find(c => c && c._id === d.toId); if(x) return x; }
+  if(!d.c || d.c._temp) return null;
+  return (d.c._id && L.find(c => c && c._id === d.c._id)) || d.c;
+}
+/* 宛名をマスタに合わせる。変わったら true */
+function dcToSync(d){
+  if(!d || d.kind === "mitsumori") return false;
+  const cm = d.c || {}, g = k => String(cm[k] == null ? "" : cm[k]).trim();
+  if(!d.to) d.to = { zip: g("郵便番号"), addr: [g("住所1"), g("住所2")].filter(Boolean).join("　"), tel: g("TEL"), fax: g("FAX"), code: g("お客様コード") };
+  if(!d.toManual) d.toManual = {};
+  if(!d.toSync){
+    // この仕組みの前に保存した帳票：送付先を選び直したものは、宛名の住所が一致するマスタの登録を元にする。会社名を変えてあれば手直しとして残す
+    if(!d.toId && d.c && !d.c._temp){
+      const nm = nbNorm(d.toName || d.client), ad = String(d.to.addr || "").replace(/\s/g, "");
+      const hit = ad && (nbClients || []).find(c => c && nbNorm(c["得意先名"]) === nm && dcMasterAddr(c).replace(/\s/g, "") === ad);
+      if(hit && hit._id && hit !== d.c && hit._id !== d.c._id) d.toId = hit._id;
+    }
+    const src0 = dcToSrc(d);
+    if(String(d.toName || "").replace(/｜/g, "").trim() !== (dcMasterVal(src0, "name") || String(d.client || "").trim())) d.toManual.name = true;
+    d.toSync = 1;
+  }
+  const src = dcToSrc(d);
+  if(!src) return false;
+  let ch = false;
+  ["zip", "addr", "code"].forEach(k => {
+    if(d.toManual[k]) return;
+    const v = dcMasterVal(src, k);
+    if(v && v !== String(d.to[k] || "")){ d.to[k] = v; ch = true; }
+  });
+  if(!d.toManual.name){ const v = dcMasterVal(src, "name"); if(v && v !== String(d.toName || "")){ d.toName = v; ch = true; } }
+  return ch;
+}
+/* 帳票の画面で宛名を入れ終えたとき（欄から離れたとき）：マスタが空ならマスタにも入れる。マスタと違えば、この帳票だけの手直し */
+function dcHeadToDone(el){
+  if(!dcDoc) return;
+  const k = el.dataset.t || (el.dataset.h === "toName" ? "name" : "");
+  if(!k || (k !== "name" && !DC_TO_KEY[k])) return;
+  const v = String(el.value || "").trim(), src = dcToSrc(dcDoc);
+  if(!dcDoc.toManual) dcDoc.toManual = {};
+  dcDoc.toSync = 1;
+  const mv = dcMasterVal(src, k);
+  if(src && !src._temp && k !== "name" && !mv && v){
+    if(k === "addr"){ src["住所1"] = v; src["住所2"] = ""; } else src[DC_TO_KEY[k]] = v;
+    try{ nbSave(); nbRenderCard(!nbListBusy()); }catch(e){ console.error(e); }
+    dcDoc.toManual[k] = false;
+    showToast(`✅ 取引先マスタ（${src["得意先名"] || ""}）にも${{ zip: "郵便番号", addr: "住所", code: "お客様コード" }[k]}を入れました`);
+    return;
+  }
+  dcDoc.toManual[k] = !(mv && v.replace(/｜/g, "") === mv);
+}
 /* 送付先を取引先マスタの別の登録（支店・営業所など）から選んで、宛名の住所・TELを入れ替える */
 function dcPickTo(){
   if(!dcDoc) return;
@@ -10697,7 +10759,7 @@ function dcPickToDo(){
   const c = sel && nbClients[Number(sel.value)];
   if(!c || !dcDoc) return;
   const f = k => String(c[k] == null ? "" : c[k]).trim();
-  dcDoc.toName = f("得意先名");
+  dcDoc.toName = f("得意先名"); dcDoc.toId = c._id || ""; dcDoc.toManual = {}; dcDoc.toSync = 1;
   dcDoc.to = { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
   if(f("敬称")) dcDoc.toKeisho = f("敬称");
   dcDirty = true; dcSavedNote("");
@@ -10926,7 +10988,7 @@ function dcToDenpyo(d){
   m.notes = String(m.notes || "").split(/\n/).map(x => x.trim()).filter(Boolean);
   const isMi = d.kind === "mitsumori";
   return Object.assign({ kind: d.kind, type: d.type, no: d.no || "", dateText: ymd, fmt: dcFmt(),
-    to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: to.tel, fax: to.fax, code: to.code },
+    to: { name: d.toName || d.client, keisho: d.toKeisho || f("敬称") || "御中", person: d.toPerson || "", zip: to.zip, addr: to.addr, tel: "", fax: "", code: to.code },   // TEL・FAX は宛名欄に出さない
     from: { name: j.name, rep: j.rep, zip: j.zip, addr: j.addr, tel: j.tel, fax: j.fax, reg: j.reg, bank: j.bank || [], holder: j.holder, seikyuNote: j.seikyuNote, nouhinNote: j.nouhinNote },
     rows: d.rows.map(r => ({ kind: r.kind, name: r.name, spec: r.spec, qty: r.qty, unit: r.unit, price: r.price, memo: r.memo, amtFixed: r.amtFixed, ddate: r.ddate, dno: r.dno })),
     // 合計欄（諸経費など）は画面で計算した金額をそのまま渡す。見積書は金額の無い行（搬入費など）を出さない。納品書・請求書・内訳書は枠としてそのまま出す
@@ -10948,7 +11010,9 @@ function dcAddNote(){
 }
 function dcShowDoc(d, suffix){
   try{ dcFmtStyle(); }catch(e){}
+  let toCh = false; try{ toCh = dcToSync(d) && !!(d._loadedId || d.no); }catch(e){ console.error(e); }
   dcDoc = dcCalc(d); dcDirty = false; dcSavedNote("");
+  if(toCh){ dcDirty = true; setTimeout(() => showToast("ℹ️ 宛名（郵便番号・住所・会社名・コード）を取引先マスタの今の内容に合わせました"), 300); }
   { const pv = document.getElementById("dc-prev"); pv.style.display = "none"; pv.innerHTML = ""; document.getElementById("dc-body").style.display = ""; document.getElementById("dc-prev-btn").textContent = "👁 印刷イメージ"; document.getElementById("dc-prev-btn").style.display = ""; }
   document.getElementById("dc-note-btn").style.display = (d.type === "joyou" && d.kind !== "seikyu") ? "" : "none";
   document.getElementById("dc-ukeoi-btn").style.display = (d.kind === "seikyu") ? "" : "none";
@@ -11040,7 +11104,7 @@ function dcHide(){ document.getElementById("dc-overlay").classList.add("hidden")
 function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
-    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "",
+    toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "", toId: d.toId || "", toManual: d.toManual || {}, toSync: d.toSync || 0,
     mitsumori: d.mitsumori || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient, free: !!d.free, taxIncluded: d.kind === "seikyu" ? !!d.taxIncluded : undefined });
 }
 async function dcUnpack(json){
