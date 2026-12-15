@@ -1052,7 +1052,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.53.1";
+const APP_VERSION   = "1.54.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -6854,12 +6854,33 @@ function nbSortKey(c){
 function nbAliases(c){
   return String((c && c["日報での表記"]) || "").split(/[／\/,、|]/).map(s => s.trim()).filter(Boolean);
 }
+/* 同じ相手に合う登録が2つ以上あるときは、正式な登録（株式会社などが付いている・住所やコードが入っている）を使う。
+   日報には株式会社などを書かないので、日報の名前だけで作った登録より正式な登録を優先する */
+function nbClientScore(c){
+  const full = String((c && c["得意先名"]) || "");
+  return (NB_CORP.some(w => full.includes(w)) ? 4 : 0) + (String(c["住所1"] || "").trim() ? 2 : 0) + (String(c["お客様コード"] || "").trim() ? 2 : 0) + (String(c["郵便番号"] || "").trim() ? 1 : 0);
+}
+function nbBest(list){ return list.length ? list.slice().sort((a, b) => nbClientScore(b) - nbClientScore(a))[0] : null; }
 function nbFindClient(name){
   const n = nbNorm(name);
   if(!n) return null;
-  for(const c of nbClients){ if(nbNorm(c["得意先名"]) === n) return c; }
-  for(const c of nbClients){ if(nbAliases(c).some(a => nbNorm(a) === n)) return c; }
-  return null;
+  const hit = nbClients.filter(c => nbNorm(c["得意先名"]) === n || nbAliases(c).some(a => nbNorm(a) === n));
+  const best = nbBest(hit);
+  // 日報の名前だけで作った空の登録（住所もコードも無い）しか合わないとき：正式な登録の候補がちょうど1つなら、そちらを使う
+  if(best && !String(best["住所1"] || "").trim() && !String(best["お客様コード"] || "").trim()){
+    const other = nbCandidates(name).map(x => x.c).filter(c => c !== best && String(c["住所1"] || "").trim());
+    if(other.length === 1) return other[0];
+  }
+  return best;
+}
+/* マスタに無い日報の名前に合いそうな正式な登録（「福田道路」→「福田道路株式会社 上越支店」など）。よさそうな順 */
+function nbCandidates(name){
+  const n = nbNorm(name);
+  if(!n || n.length < 2) return [];
+  return (nbClients || []).map((c, i) => ({ c, i })).filter(x => {
+    const keys = [x.c["得意先名"], ...nbAliases(x.c)].map(nbNorm).filter(Boolean);
+    return keys.some(k => k.startsWith(n) || (k.length >= 3 && n.startsWith(k)) || (n.length >= 3 && k.includes(n)));
+  }).sort((a, b) => nbClientScore(b.c) - nbClientScore(a.c));
 }
 function nbCellText(c){
   if(!c) return "";
@@ -7274,14 +7295,22 @@ function nbRenderAlert(){
   if(miss.length){
     html += `<div style="font-weight:800;color:#e65100;font-size:15px;margin-bottom:6px;">⚠️ 取引先マスタに無い会社が ${miss.length}件あります</div>
       <p class="tk-p">日報の会社名がマスタと結びついていません。登録するまで、この会社の納品書・請求書は出せません。</p>`;
-    html += miss.map((n, k) => `
+    html += miss.map((n, k) => {
+      // 正式な登録の候補。1つなら最初から選んでおく。2つ以上なら「選んでください」にして、候補を上に並べる
+      const cand = nbCandidates(n), one = cand.length === 1;
+      const lab = x => esc(String(x.c["得意先名"] || "") + (String(x.c["部署"] || "").trim() ? "　" + x.c["部署"] : "") + (String(x.c["住所1"] || "").trim() ? "（" + String(x.c["住所1"]).slice(0, 14) + "）" : ""));
+      const candHtml = cand.length ? `<optgroup label="候補（正式な登録）">${cand.map(x => `<option value="${x.i}"${one ? " selected" : ""}>${lab(x)}</option>`).join("")}</optgroup>` : "";
+      return `
       <div style="border:1.5px solid #ffcc80;background:#fff8e1;border-radius:10px;padding:10px;margin-bottom:8px;">
         <div style="font-weight:800;font-size:14px;margin-bottom:6px;">日報の会社名：${esc(n)}</div>
+        ${cand.length ? `<div style="font-size:12px;margin-bottom:6px;color:#1b5e20;">${one ? "正式な登録の候補を選んであります。合っていれば「マスタ側で受ける」を押してください。" : `合いそうな登録が ${cand.length}件あります。結びつけ先から選んでください。`}</div>` : ""}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;">
           <label>結びつけ先
             <select id="nb-fix-sel-${k}">
-              <option value="new">（この名前で新しく登録）</option>
-              ${opts}
+              ${cand.length > 1 ? `<option value="" selected>（選んでください）</option>` : ""}
+              ${candHtml}
+              <option value="new"${cand.length ? "" : " selected"}>（この名前で新しく登録）</option>
+              <optgroup label="すべての登録">${opts}</optgroup>
             </select>
           </label>
           <label>締日
@@ -7299,7 +7328,7 @@ function nbRenderAlert(){
           <b>日報の会社名を直す</b>…日報が書き間違いのとき。結びつけ先に選んだ会社名で、この期間の日報をまとめて書き換えます（修正履歴に残ります）。<br>
           <b>日報を1件ずつ見る</b>…中身を見てから決めたいとき。
         </div>
-      </div>`).join("");
+      </div>`; }).join("");
   }
   if(noClose.length){
     html += `<div style="font-weight:800;color:#e65100;font-size:14px;margin:10px 0 4px;">締日を確かめたい取引先が ${noClose.length}件あります</div>
@@ -7336,6 +7365,7 @@ function nbFix(k, reportName){
   const cl  = document.getElementById(`nb-fix-cl-${k}`);
   if(!sel) return;
   const closing = cl ? cl.value : "";
+  if(sel.value === ""){ alert("結びつけ先を選んでください。"); sel.focus(); return; }
   if(sel.value === "new"){
     nbAddClient(reportName, reportName, closing, "");
     showToast(`✅ ${reportName} を登録しました`);
@@ -10403,7 +10433,7 @@ function dcNewMitsumori(){ return dcNewDoc("mitsumori"); }
 function dcNewClientOf(name){
   if(dcNewMap[name]) return dcNewMap[name];                      // 候補から選んだとき（㈱などを外した名前）
   const hit = (nbClients || []).filter(x => String(x["得意先名"] || "").trim() === name || nbBareName(x["得意先名"]) === nbBareName(name));
-  return hit.length ? hit[0] : null;
+  return nbBest(hit);
 }
 function dcNewMitsumoriHint(){
   const name = (document.getElementById("dc-new-client").value || "").trim(), h = document.getElementById("dc-new-hint");
