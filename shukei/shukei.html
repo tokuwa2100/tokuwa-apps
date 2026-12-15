@@ -1052,7 +1052,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.53.0";
+const APP_VERSION   = "1.53.1";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -10707,7 +10707,8 @@ function dcToSync(d){
       if(hit && hit._id && hit !== d.c && hit._id !== d.c._id) d.toId = hit._id;
     }
     const src0 = dcToSrc(d);
-    if(String(d.toName || "").replace(/｜/g, "").trim() !== (dcMasterVal(src0, "name") || String(d.client || "").trim())) d.toManual.name = true;
+    // 会社名が、マスタの名前とも日報のお客様名とも違うときだけ「手で直した」とみなす
+    { const tn = nbNorm(String(d.toName || "").replace(/｜/g, "")); if(tn && tn !== nbNorm(dcMasterVal(src0, "name")) && tn !== nbNorm(d.client)) d.toManual.name = true; }
     d.toSync = 1;
   }
   const src = dcToSrc(d);
