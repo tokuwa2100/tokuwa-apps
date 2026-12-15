@@ -1052,7 +1052,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.54.0";
+const APP_VERSION   = "1.55.0";
 const APP_BUILD     = "2026-11-23";
 
 (function(){
@@ -3742,8 +3742,24 @@ function cfHalf(v){
 function cfKindLabel(t){ return t === "core" ? "コア・探査" : t === "anchor" ? "アンカー" : "常用"; }
 
 /* ---- 原本レコードのグループ化（日付＋お客様＋現場＋種別） ---- */
+/* 確認書（お客様へ渡す原本）のまとまり。
+   同じ日・同じお客様・同じ現場・同じ種類でも、日報が別なら別のまとまりにする（午前と午後で別の作業など）。
+   ただし、前にまとめて番号付きで発行したもの・渡し済み／不要にしたものは、そのまま1つのまとまりで扱う */
+function cfBaseKey(r){ return [detectType(r), r.date || "", getClientName(r) || "", r.site || ""].join("|"); }
+let cfBaseMemo = { src: null, len: -1, cnt: null };
+function cfBaseCount(base){
+  if(cfBaseMemo.src !== allRecords || cfBaseMemo.len !== allRecords.length){
+    const cnt = new Map();
+    allRecords.forEach(x => { const t = detectType(x); if(t !== "core" && t !== "joyou") return; const b = cfBaseKey(x); cnt.set(b, (cnt.get(b) || 0) + 1); });
+    cfBaseMemo = { src: allRecords, len: allRecords.length, cnt };
+  }
+  return cfBaseMemo.cnt.get(base) || 0;
+}
 function cfKeyOf(r){
-  return [detectType(r), r.date || "", getClientName(r) || "", r.site || ""].join("|");
+  const base = cfBaseKey(r);
+  if(cfBaseCount(base) < 2) return base;
+  if((typeof cfDocs !== "undefined" && cfDocs[base] && cfDocs[base].no) || (typeof cfSkip !== "undefined" && cfSkip[base])) return base;
+  return base + "|" + String(r.id);
 }
 function cfGroups(){
   const map = new Map();
@@ -3751,10 +3767,20 @@ function cfGroups(){
     const t = detectType(r);
     if(t !== "core" && t !== "joyou") return;
     const k = cfKeyOf(r);
-    if(!map.has(k)) map.set(k, { key:k, type:t, date:r.date||"", client:getClientName(r)||"", site:r.site||"", recs:[] });
+    if(!map.has(k)) map.set(k, { key:k, type:t, date:r.date||"", client:getClientName(r)||"", site:r.site||"", recs:[], split: k !== cfBaseKey(r) });
     map.get(k).recs.push(r);
   });
-  return [...map.values()].sort((a,b)=> (b.date||"").localeCompare(a.date||"") || a.client.localeCompare(b.client,"ja"));
+  const st = g => { const w = (g.recs[0].workers || [])[0] || {}; return Number(w.start) || 0; };
+  return [...map.values()].sort((a,b)=> (b.date||"").localeCompare(a.date||"") || a.client.localeCompare(b.client,"ja") || (a.site||"").localeCompare(b.site||"","ja") || (st(a) - st(b)));
+}
+/* 分けたまとまりの見分け（作業の時間と作業内容の頭） */
+function cfSplitLabel(g){
+  if(!g.split) return "";
+  const r = g.recs[0], ws = r.workers || [];
+  const tm = ws.length ? (() => { const st = ws.map(w => Number(w.start)).filter(x => x > 0), en = ws.map(w => Number(w.end)).filter(x => x > 0);
+    return st.length && en.length ? `${cfHalf(Math.min(...st))}〜${cfHalf(Math.max(...en))}` : ""; })() : "";
+  const desc = String(r.workDesc || "").split("\n")[0].trim();
+  return [tm, desc.length > 18 ? desc.slice(0, 18) + "…" : desc].filter(Boolean).join("　");
 }
 function cfNeedsConfirm(g){ return g.recs.some(r => r.needConfirm === true); }
 
@@ -3898,7 +3924,7 @@ function renderConfirmCard(){
     <div class="cf-item">
       <div class="cf-info">
         <div class="cf-t1">${esc(g.client)} 様<span class="cf-badge">${esc(cfKindLabel(g.type))}</span>${extraBadge || ""}</div>
-        <div class="cf-t2">${esc(cfDateSlash(g.date))}${esc(cfYoubi(g.date))}　${esc(g.site)}${g.recs.length > 1 ? `　（日報 ${g.recs.length}件）` : ""}</div>
+        <div class="cf-t2">${esc(cfDateSlash(g.date))}${esc(cfYoubi(g.date))}　${esc(g.site)}${g.recs.length > 1 ? `　（日報 ${g.recs.length}件）` : ""}${g.split ? `<span class="cf-badge">${esc(cfSplitLabel(g) || "同じ日の別の日報")}</span>` : ""}</div>
       </div>${btns}
     </div>`;
   const hasImg = g => g.recs.some(r => { const w = TK.reports.get(String(r.id)); return w && w.imageId; });
