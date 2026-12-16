@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.59.2";
+const APP_VERSION   = "1.60.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -2952,7 +2952,7 @@ function cutPricePanel(records, rowKeys, gridByDate){
   if(rows.some(r => r.l.kind === "目地カッター") && !(cutMejiSet && cutMejiSet.table)){
     h += `<div class="hint" style="color:#b45309;">目地カッターの単価表（目地カッター積算ツールの単価設定）を共有から読めていません。共有にログインしているか、積算ツールで単価設定を一度保存してあるか確かめてください。</div>`;
   }
-  h += `<div class="hint">※ この金額は確認用です。納品書・請求書はコア・常用と同じようにあとから作れるようにします。</div>`;
+  h += `<div class="hint">※ 納品書・請求書（「📗 納品書・請求書」）は、この金額で出ます。目地カッターは端部手切り・最低金額・休日割増の分を行に分けて載せます。</div>`;
   return h;
 }
 
@@ -2971,11 +2971,62 @@ function nbCutterLines(records){
     if(!merged[nm]) merged[nm] = { name: nm, unit: l.unit, qty: 0, dec: true };
     merged[nm].qty += totals[k];
   });
-  return Object.values(merged).map(l => {
+  const out = Object.values(merged).map(l => {
     l.qty = Math.round(l.qty * 100) / 100;
     l.price = cutPriceByName(l.name);
     return l;
   });
+  return cutMejiDocLines(records, out);
+}
+/* 目地カッターの金額（積算ツールと同じ計算。画面の「💰 金額」と同じ数字）を期間でまとめる */
+function cutMejiTotals(records){
+  const MS = mejiSettings();
+  const byDate = {}, handByDate = {};
+  (records || []).forEach(r => {
+    aggregateCutRows(r).forEach(c => {
+      if(cutRowLabel(c.__key).kind !== "目地カッター") return;
+      const p = cutPriceOf(c.__key);
+      if(p == null) return;
+      const nm = cutPriceName(c.__key);
+      const day = byDate[r.date] || (byDate[r.date] = {});
+      if(!day[nm]) day[nm] = { qty: 0, price: p };
+      day[nm].qty += c.qty;
+    });
+    (r.cuts || []).forEach(c => {
+      if(c && c.kind === "目地カッター" && cutNum(c.handM)) handByDate[r.date] = (handByDate[r.date] || 0) + cutNum(c.handM);
+    });
+  });
+  const dates = Object.keys(byDate).sort();
+  if(!dates.length) return null;
+  const mj = { C: 0, F: 0, G: 0, H: 0, tot: 0, minSum: 0, hand: 0, handM: 0, T: 0, MS };
+  dates.forEach(d => {
+    const r = mejiDayCalc(Object.values(byDate[d]), handByDate[d] || 0, ucDefaultKind(d) === "hol", MS);
+    mj.C += r.C; mj.F += r.F; mj.G += r.G; mj.H += r.H; mj.tot += r.tot; mj.minSum += r.MINh; mj.hand += r.hand;
+    mj.handM += handByDate[d] || 0;
+  });
+  mj.T = mejiRound(mj.tot, mj.minSum);
+  return mj;
+}
+/* 納品書・請求書の明細：目地カッターは単価表の単価×延長の行に、端部手切り・最低金額などとの差・休日割増の行を足し、
+   諸経費・法定福利費・調整金額が積算ツールと同じ金額になるよう、コアの最低料金と同じしくみ（kind "min"）で渡す */
+function cutMejiDocLines(records, lines){
+  const mj = cutMejiTotals(records);
+  const isM = l => cutIsMeji(l.name) && l.price != null && l.qty > 0;
+  const last = lines.map(isM).lastIndexOf(true);
+  if(!mj || last < 0) return lines;
+  const amt = l => Math.round(l.qty * l.price);
+  let rowsSum = lines.filter(isM).reduce((s, l) => s + amt(l), 0);
+  const extra = [];
+  if(mj.hand > 0 && mj.MS.hu > 0){
+    const h = { name: "目地カッター 端部手切り", unit: "m", qty: Math.round(mj.handM * 100) / 100, price: mj.MS.hu, dec: true };
+    extra.push(h); rowsSum += amt(h);
+  }
+  const diff = mj.C - rowsSum;
+  if(diff) extra.push({ name: diff > 0 ? "目地カッター 最低金額・端数の調整" : "目地カッター 端数の調整", unit: "式", qty: 1, price: diff });
+  if(mj.H) extra.push({ name: `目地カッター 休日割増（${Math.round(mj.MS.hr * 1000) / 10}％）`, unit: "式", qty: 1, price: mj.H });
+  const tag = extra.length ? extra[extra.length - 1] : lines[last];
+  Object.assign(tag, { kind: "min", minCore: mj.C + mj.H, minKeihi: mj.G, minFukuri: mj.F, minAdj: mj.C + mj.H + mj.G + mj.F - mj.T });
+  return lines.slice(0, last + 1).concat(extra, lines.slice(last + 1));
 }
 
 // range.start〜range.endの日付配列を生成
@@ -8388,7 +8439,7 @@ async function nbMakeNouhin(){
   detail.unshift({ kind: "date", name: site });   // 品名のいちばん上は現場名
   if(activeType === "joyou" && jyAnyBump(records)) detail.push({ kind: "date", name: JY_NOTE[1], upper: JY_NOTE[0] });   // 上乗せの断り書き（2段）
   const NHEAD = detail.filter(l => l.kind === "date").length;   // 現場名・施工日など、数量のない行
-  const isCore = activeType === "core", isJoyou = activeType === "joyou";
+  const isCore = activeType === "core", isJoyou = activeType === "joyou", isCutter = activeType === "cutter";
   const nDetail = detail.length;
   // コア：諸経費・搬入費・法定福利費・調整金額／常用：諸経費・法定福利費・調整金額・交通費（交通費は端数調整のあとに足す）
   const lines = detail.concat(isCore ? [
@@ -8396,7 +8447,9 @@ async function nbMakeNouhin(){
     { name: "法定福利費", sum: "fukuri" }, { name: "調整金額", sum: "adj" }]
    : isJoyou ? [
     { name: "諸経費", sum: "keihi" }, { name: "法定福利費", sum: "fukuri" },
-    { name: "調整金額", sum: "adj" }, { name: "交通費", sum: "kotsu" }] : []);
+    { name: "調整金額", sum: "adj" }, { name: "交通費", sum: "kotsu" }]
+   : isCutter ? [
+    { name: "諸経費", sum: "keihi" }, { name: "法定福利費", sum: "fukuri" }, { name: "調整金額", sum: "adj" }] : []);
   let dpTotal = null;
   const wb = await nbOpenWb();
   if(!wb) return;
@@ -8635,7 +8688,7 @@ async function nbMakeSeikyu(){
     if(!lines.length) return;
     // 一式請求：コアで、納品書を出してある現場（または「すべて一式」）は、納品書と同じ計算の合計を1行で載せる
     const isJoyouSk = activeType === "joyou";
-    const isshiki = (activeType === "core" || isJoyouSk) && (skStyle === "isshiki" ||
+    const isshiki = (activeType === "core" || isJoyouSk || activeType === "cutter") && (skStyle === "isshiki" ||
       (skStyle === "auto" && nbHasDoc(c["得意先名"], s, range, "nouhin", activeType)));
     // 納品書を出してある現場は、その№と日付を伝票No.・伝票日付に入れる（要らなければExcelで消す）
     const nh = nbNouhinRef(c["得意先名"], s, range, activeType);
@@ -8645,7 +8698,7 @@ async function nbMakeSeikyu(){
       const t = nh.total != null ? { missing: 0, total: nh.total } : tkaTotal(lines);
       if(t.missing && !isJoyouSk) skMissing.push(s);
       if(isJoyouSk && t.missing) skHand++;
-      rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true, dno: nh.no, ddate: nh.date });
+      rows.push({ name: `${s}　${isJoyouSk ? "常用工事" : activeType === "cutter" ? "カッター工事" : "コア・探査工事"}`, qty: 1, unit: "式", price: t.missing ? null : t.total, isshiki: true, dno: nh.no, ddate: nh.date });
       nIsshiki++;
       return;
     }
@@ -10976,7 +11029,8 @@ async function dcBuild(kind){
   if(!jisha) return null;
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
   const range = getPeriodRange(month, cutoff);
-  const isJoyou = activeType === "joyou", isCore = activeType === "core";
+  const isJoyou = activeType === "joyou", isCore = activeType === "core", isCutter = activeType === "cutter";
+  const kojiName = isJoyou ? "常用工事" : isCutter ? "カッター工事" : "コア・探査工事";
   const rows = [];
   let unit = "", sites = [site], mc = { core: 0, keihi: 0, fukuri: 0, adj: 0 };
 
@@ -10998,13 +11052,13 @@ async function dcBuild(kind){
       const recs = getRecordsInPeriod(sname, month);
       const lines = nbLinesFor(recs).filter(l => l.qty > 0);
       if(!lines.length) return;
-      const isshiki = (isCore || isJoyou) && (skStyle === "isshiki" ||
+      const isshiki = (isCore || isJoyou || isCutter) && (skStyle === "isshiki" ||
         (skStyle === "auto" && nbHasDoc(c["得意先名"], sname, range, "nouhin", activeType)));
       const nh = nbNouhinRef(c["得意先名"], sname, range, activeType);
       const dd = nh.date ? `${nh.date.getFullYear()}/${nh.date.getMonth() + 1}/${nh.date.getDate()}` : "";
       if(isshiki){
         const t = nh.total != null ? { missing: 0, total: nh.total } : tkaTotal(lines);
-        rows.push({ name: `${sname}　${isJoyou ? "常用工事" : "コア・探査工事"}`, spec: "", unit: "式", qty: 1, price: t.missing ? null : t.total, dno: nh.no, ddate: dd });
+        rows.push({ name: `${sname}　${kojiName}`, spec: "", unit: "式", qty: 1, price: t.missing ? null : t.total, dno: nh.no, ddate: dd });
         return;
       }
       const first = rows.length;
@@ -11018,6 +11072,7 @@ async function dcBuild(kind){
     if(!records.length){ showToast("❌ この期間のデータがありません"); return null; }
     const base = isJoyou
       ? nbJoyouLines(records).filter(l => l.qty > 0).map(l => Object.assign({ spec: "", price: null }, l))
+      : isCutter ? nbCutterLines(records).filter(l => l.qty > 0).map(l => Object.assign({ spec: "", price: null }, l))
       : ucLines(records).lines;
     if(!base.length){ showToast("❌ 出せる明細がありません"); return null; }
     if(!isJoyou) mc = ucMinConst(base);
@@ -11034,7 +11089,7 @@ async function dcBuild(kind){
     toName: c["得意先名"], toPerson: "",   // 宛名の会社名と担当者（担当者は必要なときだけ画面で入れる）
     unit, range, month, rows, sums, mc, jisha, no: kind === "uchiwake" ? "" : no,
     date: nbCloseDate(c, month, range), dateText: "",
-    title: `${site}　${isJoyou ? "常用工事" : "コア・探査工事"}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
+    title: `${site}　${kojiName}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
   dcPad(d);
   return d;
 }
