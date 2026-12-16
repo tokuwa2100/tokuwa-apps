@@ -491,7 +491,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "cutternippo";
-const APP_VERSION   = "1.0.0";
+const APP_VERSION   = "1.0.1";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -587,7 +587,7 @@ const WORKER_NAMES = ["渡部","渡部（絵）","松沢","茂原","石井","外
 /* カッターの種別
    wire=true は「切断面積（㎡）」、false は「切断深さ（㎜）＋切断延長（m）」で入力する */
 const CUT_KINDS = [
-  { name:"ロードカッター",  wire:false, width:false, fixedPart:"床" },
+  { name:"ロードカッター",  wire:false, width:false, fixedPart:"床", mats:["アスファルト","コンクリート"] },
   { name:"目地カッター",    wire:false, width:true,  fixedPart:"床" },
   { name:"エンジンカッター", wire:false, width:false, fixedPart:null },
   { name:"ウォールソー",    wire:false, width:false, fixedPart:null },
@@ -598,6 +598,10 @@ function isWire(name){ const d = kindDef(name); return !!(d && d.wire); }
 function hasWidth(name){ const d = kindDef(name); return !!(d && d.width); }
 /* 床しかない種別（ロードカッター・目地カッター）は部位の選択を出さない */
 function fixedPart(name){ const d = kindDef(name); return (d && d.fixedPart) ? d.fixedPart : null; }
+/* 材質を選ぶ種別（ロードカッター＝アスファルト／コンクリート） */
+function kindMats(name){ const d = kindDef(name); return (d && d.mats) ? d.mats : null; }
+/* 表示用の種別名（材質があれば「ロードカッター（アスファルト）」） */
+function kindLabel(c){ return c.material ? `${c.kind}（${c.material}）` : c.kind; }
 
 /* 数字の表示（12.0→12、12.5→12.5） */
 function fmtNum(n){
@@ -743,6 +747,14 @@ function addCutRow(){
       ${CUT_KINDS.map(k=>`<div class="pill k-kind" data-value="${k.name}" onclick="selectKind(this)">${k.name}</div>`).join("")}
     </div>
 
+    <div class="cell-mat hidden" style="margin-top:8px;">
+      <div class="smallLabel">材質</div>
+      <div class="pillrow" style="margin-top:0">
+        <div class="pill k-mat" data-value="アスファルト" onclick="toggleOneOfTwo(this)">アスファルト</div>
+        <div class="pill k-mat" data-value="コンクリート" onclick="toggleOneOfTwo(this)">コンクリート</div>
+      </div>
+    </div>
+
     <div class="cutGrid">
       <div class="cell-part">
         <div class="smallLabel">部位</div>
@@ -796,6 +808,11 @@ function addCutRow(){
       if(el) selectKind(el);
     }
     const curKind = row.querySelector(".k-kind.active");
+    const pMat = prev.querySelector(".k-mat.active");
+    if(pMat && kindMats(curKind ? curKind.dataset.value : "")){
+      const el = row.querySelector(`.k-mat[data-value="${pMat.dataset.value}"]`);
+      if(el) toggleOneOfTwo(el);
+    }
     const pPart = prev.querySelector(".k-part.active");
     if(pPart && !fixedPart(curKind ? curKind.dataset.value : "")){
       const el = row.querySelector(`.k-part[data-value="${pPart.dataset.value}"]`);
@@ -820,6 +837,15 @@ function applyKindFields(row){
   const wire = isWire(kind);
   const width = hasWidth(kind);
   const fixed = fixedPart(kind);
+  const mats  = kindMats(kind);
+
+  // 材質を選ぶ種別（ロードカッター）だけ材質欄を出す
+  row.querySelector(".cell-mat").classList.toggle("hidden", !mats);
+  if(!mats){
+    row.querySelectorAll(".k-mat").forEach(p=>p.classList.remove("active"));
+    const mw = row.querySelector(".k-mat").parentElement;
+    if(mw) mw.classList.remove("err");
+  }
 
   // 床しかない種別は部位の選択を隠す（自動で「床」）
   row.querySelector(".cell-part").classList.toggle("hidden", !!fixed);
@@ -908,6 +934,8 @@ function collectData(){
     const kind = sel ? sel.dataset.value : "";
     const partEl = r.querySelector(".k-part.active");
     const part = fixedPart(kind) || (partEl ? partEl.dataset.value : "");
+    const matEl = r.querySelector(".k-mat.active");
+    const material = kindMats(kind) ? (matEl ? matEl.dataset.value : "") : null;
 
     const depthMm = numOrNull(r.querySelector(".k-depth").value);
     const lenM    = numOrNull(r.querySelector(".k-len").value);
@@ -921,6 +949,7 @@ function collectData(){
 
     cuts.push({
       kind,
+      material,
       part,
       depthMm: isWire(kind) ? null : depthMm,
       lenM:    isWire(kind) ? null : lenM,
@@ -966,13 +995,14 @@ function aggregateCuts(data){
   (data.cuts || []).forEach(c=>{
     const key = [
       c.kind,
+      c.material || "-",
       c.part || "-",
       isWire(c.kind) ? "W" : (c.depthMm ?? "-"),
       hasWidth(c.kind) ? (c.widthMm ?? "-") : "-"
     ].join("|");
 
     const cur = map.get(key) || {
-      kind:c.kind, part:c.part, depthMm:c.depthMm, widthMm:c.widthMm,
+      kind:c.kind, material:c.material, part:c.part, depthMm:c.depthMm, widthMm:c.widthMm,
       totalLen:0, totalArea:0
     };
     if(isWire(c.kind)) cur.totalArea += (c.areaM2 || 0);
@@ -985,6 +1015,7 @@ function aggregateCuts(data){
     const ak = kindOrder.has(a.kind) ? kindOrder.get(a.kind) : 999;
     const bk = kindOrder.has(b.kind) ? kindOrder.get(b.kind) : 999;
     if(ak !== bk) return ak - bk;
+    if((a.material||"") !== (b.material||"")) return String(a.material||"").localeCompare(String(b.material||""), "ja");
     if(a.part !== b.part) return String(a.part).localeCompare(String(b.part), "ja");
     if((a.depthMm||0) !== (b.depthMm||0)) return (a.depthMm||0) - (b.depthMm||0);
     return (a.widthMm||0) - (b.widthMm||0);
@@ -995,10 +1026,11 @@ function aggregateCuts(data){
 function totalsByKind(data){
   const m = new Map();
   (data.cuts || []).forEach(c=>{
-    const cur = m.get(c.kind) || { len:0, area:0 };
+    const k = kindLabel(c);
+    const cur = m.get(k) || { len:0, area:0 };
     if(isWire(c.kind)) cur.area += (c.areaM2 || 0);
     else               cur.len  += (c.lenM   || 0);
-    m.set(c.kind, cur);
+    m.set(k, cur);
   });
   return m;
 }
@@ -1054,6 +1086,7 @@ function goConfirm(){
     const kind = kindEl.dataset.value;
 
     if(!fixedPart(kind) && !r.querySelector(".k-part.active")) mark(r.querySelector(".k-part").parentElement);
+    if(kindMats(kind) && !r.querySelector(".k-mat.active")) mark(r.querySelector(".k-mat").parentElement);
 
     if(isWire(kind)){
       const a = r.querySelector(".k-area");
@@ -1119,7 +1152,7 @@ function goConfirm(){
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td class="nowrap">${i+1}</td>
-        <td class="nowrap">${escapeHtml(c.kind)}${c.memo ? `<br><span style="font-size:12px;color:#555;white-space:normal;">（${escapeHtml(c.memo)}）</span>` : ""}</td>
+        <td class="nowrap">${escapeHtml(kindLabel(c))}${c.memo ? `<br><span style="font-size:12px;color:#555;white-space:normal;">（${escapeHtml(c.memo)}）</span>` : ""}</td>
         <td class="nowrap">${escapeHtml(c.part || "—")}</td>
         <td class="nowrap">${escapeHtml(depthText(c))}</td>
         <td class="nowrap"><b>${escapeHtml(qtyText(c))}</b></td>
@@ -1145,8 +1178,8 @@ function goConfirm(){
 
     let currentKind = null;
     agg.forEach(a=>{
-      if(a.kind !== currentKind){
-        currentKind = a.kind;
+      if(kindLabel(a) !== currentKind){
+        currentKind = kindLabel(a);
         const trK = document.createElement("tr");
         trK.className = "matRow";
         trK.innerHTML = `<td colspan="3">【${escapeHtml(currentKind)}】</td>`;
@@ -1166,12 +1199,13 @@ function goConfirm(){
       tbody.appendChild(tr);
 
       // 種別の小計（その種別の最後の行の後ろに出す）
-      const nextSameKind = agg[agg.indexOf(a)+1] && agg[agg.indexOf(a)+1].kind === a.kind;
+      const nx = agg[agg.indexOf(a)+1];
+      const nextSameKind = nx && kindLabel(nx) === kindLabel(a);
       if(!nextSameKind){
-        const t = totals.get(a.kind) || { len:0, area:0 };
+        const t = totals.get(kindLabel(a)) || { len:0, area:0 };
         const sum = isW ? (fmtNum(t.area) + " ㎡") : (fmtNum(t.len) + " m");
         const trS = document.createElement("tr");
-        trS.innerHTML = `<td colspan="2" style="text-align:right;color:#555">${escapeHtml(a.kind)} 小計</td>`
+        trS.innerHTML = `<td colspan="2" style="text-align:right;color:#555">${escapeHtml(kindLabel(a))} 小計</td>`
           + `<td class="nowrap"><b>${escapeHtml(sum)}</b></td>`;
         tbody.appendChild(trS);
       }
@@ -2359,7 +2393,7 @@ function renderReportBody(p){
     h += `<table class="rp-t"><thead><tr><th class="rp-nw">部位</th><th class="rp-nw">切断深さ</th><th class="rp-nw">数量</th></tr></thead><tbody>`;
     let cur = null;
     agg.forEach((a, i) => {
-      if(a.kind !== cur){ cur = a.kind; h += `<tr class="mat"><td colspan="3">【${e(cur)}】</td></tr>`; }
+      if(kindLabel(a) !== cur){ cur = kindLabel(a); h += `<tr class="mat"><td colspan="3">【${e(cur)}】</td></tr>`; }
       const isW = isWire(a.kind);
       const qty = isW ? (fmtNum(a.totalArea) + " ㎡") : (fmtNum(a.totalLen) + " m");
       const dep = isW ? "—"
@@ -2369,10 +2403,10 @@ function renderReportBody(p){
         +  `<td class="rp-r"><b>${e(qty)}</b></td></tr>`;
 
       const next = agg[i+1];
-      if(!next || next.kind !== a.kind){
-        const t = totals.get(a.kind) || { len:0, area:0 };
+      if(!next || kindLabel(next) !== kindLabel(a)){
+        const t = totals.get(kindLabel(a)) || { len:0, area:0 };
         const sum = isW ? (fmtNum(t.area) + " ㎡") : (fmtNum(t.len) + " m");
-        h += `<tr><td colspan="2" style="text-align:right;font-weight:700;">${e(a.kind)} 小計</td>`
+        h += `<tr><td colspan="2" style="text-align:right;font-weight:700;">${e(kindLabel(a))} 小計</td>`
           +  `<td class="rp-r" style="font-weight:700;"><b>${e(sum)}</b></td></tr>`;
       }
     });
@@ -2393,7 +2427,7 @@ function renderReportBody(p){
     h += `<div class="rp-sec">備考（明細ごと）</div>`;
     h += `<table class="rp-t"><thead><tr><th class="rp-nw">種別</th><th class="rp-nw">部位</th><th class="rp-nw">数量</th><th>備考</th></tr></thead><tbody>`;
     memoCuts.forEach(c => {
-      h += `<tr><td class="rp-nw">${e(c.kind)}</td>`
+      h += `<tr><td class="rp-nw">${e(kindLabel(c))}</td>`
          + `<td class="rp-nw">${e(c.part || "—")}</td>`
          + `<td class="rp-r">${e(qtyText(c))}</td>`
          + `<td>${e(c.memo)}</td></tr>`;
