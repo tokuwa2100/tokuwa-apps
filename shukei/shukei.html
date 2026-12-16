@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.59.2";
+const APP_VERSION   = "1.59.3";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -7578,7 +7578,7 @@ function nbRenderList(){
     return;
   }else{
     // 名前だけの一覧（㈱・㈲などは隠し、あいうえお順）。押すとその会社が開く
-    const ents = nbListEntries().filter(x => !nbRowPick || nbKanaRow(x.c) === nbRowPick);
+    const ents = (typeof nbListEntries === "function" ? nbListEntries() : []).filter(x => !nbRowPick || nbKanaRow(x.c) === nbRowPick);
     const noKana = nbClients.filter(c => !String(c["フリガナ"] || "").trim() && nbKanaRow(c) === "他").length;
     const groups = {}; ents.forEach(x => { const k = nbKanaRow(x.c); (groups[k] = groups[k] || []).push(x); });
     box.innerHTML = addBtn + tabs
@@ -10306,22 +10306,27 @@ function tkaRender(){
   body.innerHTML = h;
 }
 (function(){
-  // 共有が始まったら単価マスタも受け取る
+  // 共有から受け取るもの（単価・会社の情報・暗証番号・表示の設定）。1つで止まってもほかは動くように、1つずつ始める。
+  // ・読み込みの順番によっては受け取る処理（この後ろのブロック）がまだ無いことがあるので、名前で探して、あるものから始める
+  // ・ログインし直したとき（共有がいったん止まったとき）は、受け取りもやり直す
+  const NAMES = ["tkaCloudStart", "dcJishaCloudStart", "dcLockCloudStart", "dcFmtCloudStart"];
+  const fn = n => { const f = window[n]; return (typeof f === "function") ? f : null; };
+  const kick = b => {
+    if(!b) return;
+    NAMES.forEach(n => { const f = fn(n); if(f && !f._on){ try{ f(b); }catch(e){ console.error(e); } } });
+  };
+  window.shkCloudKick = () => { try{ kick((typeof nbBackend !== "undefined") ? nbBackend : null); }catch(e){ console.error(e); } };
   if(typeof nbCloudStart === "function"){
     const orig = nbCloudStart;
-    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } try{ dcLockCloudStart(backend); }catch(e){ console.error(e); } try{ dcFmtCloudStart(backend); }catch(e){ console.error(e); } return r; };
+    nbCloudStart = function(backend){ const r = orig.apply(this, arguments); kick(backend); return r; };
   }
-  // 共有から受け取るもの（単価・会社の情報・暗証番号・表示の設定）。1つで止まってもほかは動くように、1つずつ始める。
-  // 起動の順番によっては共有の準備がまだのことがあるので、準備ができるまで少し待って、まだ始まっていないものを始める
-  const startAll = b => [tkaCloudStart, dcJishaCloudStart, dcLockCloudStart, dcFmtCloudStart].forEach(f => { try{ f(b); }catch(e){ console.error(e); } });
-  if(typeof nbBackend !== "undefined" && nbBackend) startAll(nbBackend);
-  let tries = 0;
-  const watch = setInterval(() => {
-    tries++;
-    const b = (typeof nbBackend !== "undefined") ? nbBackend : null;
-    if(b) [tkaCloudStart, dcJishaCloudStart, dcLockCloudStart, dcFmtCloudStart].forEach(f => { if(!f._on){ try{ f(b); }catch(e){ console.error(e); } } });
-    if((b && tkaCloudStart._on && dcJishaCloudStart._on && dcLockCloudStart._on && dcFmtCloudStart._on) || tries > 120) clearInterval(watch);
-  }, 1000);
+  if(typeof nbCloudStop === "function"){
+    const origStop = nbCloudStop;
+    nbCloudStop = function(){ NAMES.forEach(n => { const f = fn(n); if(f) f._on = false; }); return origStop.apply(this, arguments); };
+  }
+  window.shkCloudKick();
+  // 念のため、共有がつながっているのに受け取りが始まっていないものがあれば、少しずつ始める（軽い確認だけ）
+  setInterval(window.shkCloudKick, 2000);
   try{ tkaRender(); }catch(e){ console.error(e); }
 })();
 </script>
@@ -12199,6 +12204,8 @@ if(/^#new-(mitsumori|nouhin|seikyu)$/.test(location.hash)){
   const tryOpen = (n) => { if(typeof nbClients !== "undefined" && nbClients && nbClients.length){ history.replaceState(null, "", location.pathname); dcNewDoc(newKind); } else if(n < 40) setTimeout(() => tryOpen(n + 1), 500); else showToast("取引先マスタがまだ読み込めていません。少し待ってからもう一度「新しく作る」を押してください"); };
   setTimeout(() => tryOpen(0), 1500);
 }
+/* 受け取る処理がそろったので、共有がつながっていればすぐに受け取りを始める */
+try{ if(typeof window.shkCloudKick === "function") window.shkCloudKick(); }catch(e){ console.error(e); }
 /* 暗証番号が設定してあるとき、番号が合うまで動かさない操作 */
 ["dcOpen", "dcNewDoc", "dcShow", "dpDelete", "dpOpen", "dpReplace", "nbMakeNouhin", "nbMakeSeikyu", "ucMake"].forEach(n => {
   const f = window[n];
