@@ -331,7 +331,8 @@
     <details class="group" open>
       <summary>使用アンカー詳細</summary>
       <div class="group-body">
-        <div class="field"><label>アンカーの分類</label><input type="text" id="f_acls" value="接着系カプセル型　旭化成　ARケミカルセッター　AP-20"></div>
+        <div class="field"><label>使用材料 <span class="hint">選ぶと施工条件の穿孔径・穿孔長が入ります</span></label><select id="f_spec_type"></select></div>
+      <div class="field"><label>アンカーの分類</label><input type="text" id="f_acls" value="接着系カプセル型　旭化成　ARケミカルセッター　AP-20"></div>
         <div class="field"><label>アンカーの種類</label><input type="text" id="f_atype" value="全ネジボルト　M20"></div>
       </div>
     </details>
@@ -453,7 +454,7 @@ let engineers = {
 function curEng(){ return document.getElementById("f_engineer") ? document.getElementById("f_engineer").value : "松沢　俊宏"; }
 
 let conditions = [
-  {label:"M20", dia:"24.0", depth:"200", dir:"下横向き　施工躯体面に対して直角"}
+  {label:"M20", size:"M20", dia:"24.0", depth:"200", dir:"下横向き　施工躯体面に対して直角"}
 ];
 
 const $ = id => document.getElementById(id);
@@ -903,6 +904,100 @@ $("f_testdate").addEventListener('input', ()=>{
   renderAnchorInputs(); renderReport(); renderKoseiAlert();
 });
 
+/* ---------- 規格表（アンカー日報の「規格マスタ」と同じ値） ----------
+   使用材料と呼びを選ぶと、施工条件の穿孔径・穿孔長（埋込長）が入る。入った値は手で直せる。
+   アンカー日報の「規格マスタ」で直した値があれば、同じ端末ならその値を使う（読むだけ）。 */
+const HK_SPEC_TYPES = [
+  {v:"AP",          label:"AP（カプセル・旭化成）",       cls:"接着系カプセル型　旭化成　ARケミカルセッター　AP"},
+  {v:"EA500",       label:"EA-500（注入・旭化成）",        cls:"接着系注入型　旭化成　ARケミカルセッター　EA-500"},
+  {v:"EL360",       label:"EL360（注入・デコラックス）",   cls:"接着系注入型　日本デコラックス　ケミチューブ　EL-360"},
+  {v:"METAL_C",     label:"オールアンカー（C）",           cls:"金属系　打込み式　オールアンカー（C）"},
+  {v:"METAL_BA",    label:"ボルトアンカー（BA）",          cls:"金属系　打込み式　ボルトアンカー（BA）"},
+  {v:"METAL_GA",    label:"グリップアンカー（GA）",        cls:"金属系　打込み式　グリップアンカー（GA）"},
+  {v:"METAL_SASHI", label:"差筋アンカー",                  cls:"金属系　打込み式　差筋アンカー"},
+  {v:"",            label:"その他（手入力）",              cls:""}
+];
+const HK_SIZES = ["M6","M8","M10","M12","M16","M20","M22","M24",
+  "W1/4","W5/16","W3/8","W1/2","W5/8","W3/4","W7/8","W1",
+  "D10","D13","D16","D19","D22","D25"];
+const HK_INJ_SPEC = {
+  "M8":[10,70], "M10":[12,90], "M12":[14,100], "M16":[18,130], "M20":[22,170], "M22":[25,190], "M24":[28,210],
+  "W3/8":[12,90], "W1/2":[14,100], "W5/8":[18,130], "W3/4":[22,170], "W7/8":[25,190], "W1":[28,210],
+  "D10":[13,90], "D13":[16,100], "D16":[20,130], "D19":[24,170], "D22":[28,190], "D25":[32,210]
+};
+const HK_AP_SPEC = Object.assign({}, HK_INJ_SPEC, {
+  "M8":[9,70], "M10":[12,90], "M12":[14.5,100], "M16":[19,130], "M20":[24,200], "M22":[28,190], "M24":[32,210],
+  "D19":[24,200]
+});
+const HK_SPEC_DEFAULT = {
+  AP: HK_AP_SPEC,
+  EA500: HK_INJ_SPEC,
+  EL360: HK_INJ_SPEC,
+  METAL_C: { "M6":[6.4,30], "M8":[8.5,35], "M10":[10.5,40], "M12":[12.7,50], "M16":[17.0,60], "M20":[21.5,80],
+    "W5/16":[8.5,35], "W3/8":[10.0,40], "W1/2":[13.5,50] },
+  METAL_BA: { "M6":[10.0,30], "M8":[12.5,35], "M10":[14.5,40], "M12":[18.0,50], "M16":[22.5,60], "M20":[26.0,80],
+    "W3/8":[14.5,40], "W1/2":[18.0,50] },
+  METAL_GA: { "M6":[11.0,30], "M8":[12.5,35], "M10":[14.5,40], "M12":[18.0,50], "M16":[22.0,60],
+    "M20":[26.0,80], "M22":[29.0,90], "M24":[33.0,110],
+    "W1/4":[11.0,30], "W5/16":[12.5,35], "W3/8":[14.5,40], "W1/2":[18.0,50],
+    "W5/8":[22.0,60], "W3/4":[26.0,80] },
+  METAL_SASHI: { "D10":[14.5,45], "D13":[18.0,55], "D16":[22.0,68] }
+};
+const HK_SPEC_LS = "TOKUWA_ANCHOR_SPEC_V1"; // アンカー日報の規格マスタの保存先
+function hkSpecTable(type){
+  if(!type || !HK_SPEC_DEFAULT[type]) return {};
+  const tbl = JSON.parse(JSON.stringify(HK_SPEC_DEFAULT[type]));
+  try{
+    const o = JSON.parse(localStorage.getItem(HK_SPEC_LS) || "null");
+    if(o && o[type] && typeof o[type] === "object"){
+      Object.keys(o[type]).forEach(k=>{ if(Array.isArray(o[type][k])) tbl[k] = o[type][k]; });
+    }
+  }catch(e){}
+  return tbl;
+}
+function hkHas(x){ return x !== null && x !== undefined && x !== ""; }
+function hkLookup(type, size){
+  const v = hkSpecTable(type)[size];
+  if(!Array.isArray(v) || (!hkHas(v[0]) && !hkHas(v[1]))) return null;
+  return { dia: hkHas(v[0]) ? String(v[0]) : "", depth: hkHas(v[1]) ? String(v[1]) : "" };
+}
+function hkSizeOptions(sel){
+  const type = $("f_spec_type") ? $("f_spec_type").value : "";
+  const tbl = hkSpecTable(type);
+  let list = type ? HK_SIZES.filter(s => tbl[s]) : HK_SIZES.slice();
+  if(sel && list.indexOf(sel) < 0) list = [sel].concat(list);
+  return `<option value="">（選ぶ）</option>` +
+    list.map(s=>`<option value="${esc(s)}" ${s===sel?'selected':''}>${esc(s)}</option>`).join("");
+}
+function hkTypeFromClass(text){
+  const s = String(text || "");
+  if(s.indexOf("EA-500") >= 0) return "EA500";
+  if(s.indexOf("EL-360") >= 0 || s.indexOf("EL360") >= 0) return "EL360";
+  if(s.indexOf("カプセル") >= 0 && s.indexOf("ARケミカルセッター") >= 0) return "AP";
+  if(s.indexOf("オールアンカー") >= 0) return "METAL_C";
+  if(s.indexOf("ボルトアンカー") >= 0) return "METAL_BA";
+  if(s.indexOf("グリップアンカー") >= 0) return "METAL_GA";
+  if(s.indexOf("差筋") >= 0) return "METAL_SASHI";
+  return "";
+}
+(function(){
+  const sel = $("f_spec_type");
+  if(!sel) return;
+  sel.innerHTML = HK_SPEC_TYPES.map(o=>`<option value="${esc(o.v)}">${esc(o.label)}</option>`).join("");
+  sel.value = hkTypeFromClass($("f_acls").value);
+  sel.addEventListener("change", ()=>{
+    const ty = sel.value;
+    const o = HK_SPEC_TYPES.filter(x => x.v === ty)[0];
+    if(o && o.cls) $("f_acls").value = o.cls;
+    conditions.forEach(c=>{
+      if(!c.size) return;
+      const r = hkLookup(ty, c.size);
+      if(r){ c.dia = r.dia; c.depth = r.depth; }
+    });
+    renderConditions(); renderReport();
+  });
+})();
+
 /* ---------- 施工条件セット（穿孔径・穿孔長・施工方向） ---------- */
 function dirOptions(sel){
   const opts = [
@@ -922,7 +1017,8 @@ function renderConditions(){
         <span class="ac-no">条件${i+1}</span>
         ${conditions.length>1?`<button class="btn btn-del" data-delcond="${i}">削除</button>`:''}
       </div>
-      <div class="field"><label>種類・呼称（任意）</label><input type="text" data-cf="label" data-ci="${i}" value="${esc(c.label||'')}" placeholder="例：M16, D13"></div>
+      <div class="field"><label>呼び <span class="hint">選ぶと穿孔径・穿孔長が入ります</span></label><select data-csize="${i}">${hkSizeOptions(c.size)}</select></div>
+ <div class="field"><label>種類・呼称（任意）</label><input type="text" data-cf="label" data-ci="${i}" value="${esc(c.label||'')}" placeholder="例：M16, D13"></div>
       <div class="row2">
         <div class="field"><label>穿孔径</label>
           <div class="ig"><span class="ig-pre">φ</span><input type="number" step="0.1" data-cf="dia" data-ci="${i}" value="${esc(c.dia)}"><span class="ig-suf">㎜</span></div>
@@ -943,6 +1039,19 @@ function renderConditions(){
       renderReport();
     });
   });
+  list.querySelectorAll('[data-csize]').forEach(sel=>{
+    sel.addEventListener('change', e=>{
+      const i = +e.target.dataset.csize, c = conditions[i], sz = e.target.value;
+      c.size = sz;
+      if(sz){
+        c.label = sz;
+        const r = hkLookup($("f_spec_type").value, sz);
+        if(r){ c.dia = r.dia; c.depth = r.depth; }
+        if(i === 0) $("f_atype").value = npSizeKind(sz) + "　" + sz;
+      }
+      renderConditions(); renderReport();
+    });
+  });
   list.querySelectorAll('[data-delcond]').forEach(b=>{
     b.addEventListener('click', e=>{
       conditions.splice(+e.target.dataset.delcond,1);
@@ -952,7 +1061,7 @@ function renderConditions(){
 }
 $("addCondBtn").addEventListener("click", ()=>{
   const last = conditions[conditions.length-1] || {};
-  conditions.push({label:"", dia:"", depth:"", dir: last.dir || "下横向き　施工躯体面に対して直角"});
+  conditions.push({label:"", size:"", dia:"", depth:"", dir: last.dir || "下横向き　施工躯体面に対して直角"});
   renderConditions(); renderReport();
 });
 
@@ -962,8 +1071,8 @@ $("addCondBtn").addEventListener("click", ()=>{
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "hikihari";
-const APP_VERSION   = "1.2.0";
-const APP_BUILD     = "2026-12-05";
+const APP_VERSION   = "1.3.0";
+const APP_BUILD     = "2026-12-16";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -1086,7 +1195,7 @@ function applyNippoJson(j){
   else if(j.place) $("f_proj").value = j.place;
   if(j.place)       $("f_place").value   = j.place;
   if(j.testdate)    $("f_testdate").value = j.testdate;
-  if(j.anchorClass) $("f_acls").value    = j.anchorClass;
+  if(j.anchorClass){ $("f_acls").value = j.anchorClass; $("f_spec_type").value = hkTypeFromClass(j.anchorClass); }
   if(j.anchorType)  $("f_atype").value   = j.anchorType;
   if(j.machine && MACHINES[j.machine]){
     $("f_eq_machine").value = j.machine;
@@ -1102,6 +1211,7 @@ function applyNippoJson(j){
   if(Array.isArray(j.conditions) && j.conditions.length){
     conditions = j.conditions.map(c=>({
       label: c.label || "",
+      size:  (HK_SIZES.indexOf(c.label) >= 0) ? c.label : "",
       dia:   c.dia   || "",
       depth: c.depth || "",
       dir:   c.dir   || "下横向き　施工躯体面に対して直角"
