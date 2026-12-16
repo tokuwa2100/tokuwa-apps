@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.59.1";
+const APP_VERSION   = "1.59.2";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -7331,7 +7331,7 @@ function nbNameHtml(name){
 /* 取引先マスタの各社の見出し：㈱・㈲などを外した名前を大きく、正式名とフリガナは小さく下に */
 /* 得意先名に株式会社・有限会社などが付いていないか（帳票の宛名はこの名前のまま出るので、気づけるように印を出す）。
    役所・団体・学校・病院などや、個人事業の方として「個人」と備考にある登録には出さない */
-const NB_ORG = /法人|組合|協会|機構|公社|公団|役所|役場|県|市|町|村|国|局|署|事務所|センター|大学|学校|病院|医院|クリニック|会議所|議会|庁/;
+const NB_ORG = /法人|組合|協会|機構|公社|公団|役所|役場|県庁|事務所|センター|大学|学校|病院|医院|クリニック|会議所|議会|振興局|法務局|労働局|整備局|監督署|税務署|警察|消防|年金|(県|市|町|村)[ 　]|(局|署|庁|課|部)$/;
 function nbNoCorp(c){
   const full = String((c && c["得意先名"]) || "").trim();
   if(!full || NB_CORP.some(w => full.includes(w)) || NB_ORG.test(full)) return false;
@@ -10080,6 +10080,8 @@ function tkaSave(){
   }, 700);
 }
 function tkaCloudStart(backend){
+  if(!backend || tkaCloudStart._on) return;
+  tkaCloudStart._on = true;
   if(backend && backend.listenCutterSet){
     backend.listenCutterSet(data => {
       cutMejiSet = data;
@@ -10309,7 +10311,17 @@ function tkaRender(){
     const orig = nbCloudStart;
     nbCloudStart = function(backend){ const r = orig.apply(this, arguments); try{ tkaCloudStart(backend); }catch(e){ console.error(e); } try{ dcJishaCloudStart(backend); }catch(e){ console.error(e); } try{ dcLockCloudStart(backend); }catch(e){ console.error(e); } try{ dcFmtCloudStart(backend); }catch(e){ console.error(e); } return r; };
   }
-  try{ if(typeof nbBackend !== "undefined" && nbBackend){ tkaCloudStart(nbBackend); dcJishaCloudStart(nbBackend); dcLockCloudStart(nbBackend); dcFmtCloudStart(nbBackend); } }catch(e){}
+  // 共有から受け取るもの（単価・会社の情報・暗証番号・表示の設定）。1つで止まってもほかは動くように、1つずつ始める。
+  // 起動の順番によっては共有の準備がまだのことがあるので、準備ができるまで少し待って、まだ始まっていないものを始める
+  const startAll = b => [tkaCloudStart, dcJishaCloudStart, dcLockCloudStart, dcFmtCloudStart].forEach(f => { try{ f(b); }catch(e){ console.error(e); } });
+  if(typeof nbBackend !== "undefined" && nbBackend) startAll(nbBackend);
+  let tries = 0;
+  const watch = setInterval(() => {
+    tries++;
+    const b = (typeof nbBackend !== "undefined") ? nbBackend : null;
+    if(b) [tkaCloudStart, dcJishaCloudStart, dcLockCloudStart, dcFmtCloudStart].forEach(f => { if(!f._on){ try{ f(b); }catch(e){ console.error(e); } } });
+    if((b && tkaCloudStart._on && dcJishaCloudStart._on && dcLockCloudStart._on && dcFmtCloudStart._on) || tries > 120) clearInterval(watch);
+  }, 1000);
   try{ tkaRender(); }catch(e){ console.error(e); }
 })();
 </script>
@@ -10607,7 +10619,8 @@ function dcFmtStyle(){
   st.textContent = css;
 }
 function dcFmtCloudStart(backend){
-  if(!backend || !backend.listenFmt) return;
+  if(!backend || !backend.listenFmt || dcFmtCloudStart._on) return;
+  dcFmtCloudStart._on = true;
   backend.listenFmt(data => {
     if(dcFmtPushing) return;
     dcFmtData = (data && data.val) ? data.val : null;
@@ -10935,11 +10948,13 @@ function dcLockClose(){
   document.getElementById("dc-new-wrap").classList.add("hidden"); dcLockUi(); showToast("🔒 鍵をかけました");
 }
 function dcLockCloudStart(backend){
-  if(!backend || !backend.listenLock) return;
+  if(!backend || !backend.listenLock || dcLockCloudStart._on) return;
+  dcLockCloudStart._on = true;
   backend.listenLock(data => { dcLock = (data && data.hash && data.salt) ? { salt: data.salt, hash: data.hash } : null; dcLockUi(); });
 }
 function dcJishaCloudStart(backend){
-  if(!backend || !backend.listenJisha) return;
+  if(!backend || !backend.listenJisha || dcJishaCloudStart._on) return;
+  dcJishaCloudStart._on = true;
   let first = true;
   backend.listenJisha(data => {
     dcJishaShared = (data && data.val && data.val.name) ? data.val : null;
