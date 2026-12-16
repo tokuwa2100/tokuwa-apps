@@ -476,17 +476,16 @@ document.write('<script src="../docs/denpyo/denpyo_print.js?t=' + Math.floor(Dat
 
 
 <div class="card docform" id="cv-card">
-  <h2>帳票（見積書・納品書）<a class="daicho" href="https://tokuwa2100.github.io/tokuwa-apps/daicho/" target="_blank" rel="noopener">📚 帳票台帳</a></h2>
+  <h2>帳票（見積書）<a class="daicho" href="https://tokuwa2100.github.io/tokuwa-apps/daicho/" target="_blank" rel="noopener">📚 帳票台帳</a></h2>
   <div class="kinds">
     <button type="button" data-k="mitsumori" onclick="setKind('mitsumori')">見積書</button>
-    <button type="button" data-k="nouhin" onclick="setKind('nouhin')">納品書</button>
   </div>
-  <p class="hint" style="margin-bottom:6px">集計表の見積書・納品書と同じ画面です。№・保存先も集計表と同じです。請求書は集計表で作ります（ここで発番した納品書は、集計表の請求もれチェックに出て、そこから請求書にできます）。</p>
+  <p class="hint" style="margin-bottom:6px">集計表の見積書と同じ画面です。№・保存先も集計表と同じです。<b>納品書・請求書は集計表で作ります</b>（目地カッターの作業はカッター日報から集計表へ）。前にここで出した納品書は帳票台帳で見られ、集計表の請求書の「納品書を取り込む」で請求書に入れられます。</p>
   <div class="fgrid">
     <div class="row full"><label>取引先 <span class="hint">集計表の取引先マスタ</span></label>
       <span class="cpick"><input type="text" id="d-q" placeholder="探す（例：北陸）" oninput="renderClients()"><select id="d-client" onchange="cvSync()"></select></span></div>
     <div class="row full" data-for="mitsumori"><label>マスタにないお客様 <span class="hint">見積書だけ。入れるとこちらを宛名にします（マスタには登録しません）</span></label><input type="text" id="d-free" placeholder="会社名・お名前"></div>
-    <div class="row full"><label>現場名 <span class="hint">見積書では工事名になります。納品書は必ず入れます</span></label><input type="text" id="d-site"></div>
+    <div class="row full"><label>現場名 <span class="hint">見積書では工事名になります</span></label><input type="text" id="d-site"></div>
     <div class="row" data-for="nouhin"><label>施工日（開始）</label><input type="date" id="d-from"></div>
     <div class="row" data-for="nouhin"><label>施工日（終了） <span class="hint">1日だけなら空欄</span></label><input type="date" id="d-to-date"></div>
     <div class="row full" data-for="nouhin"><label>締め期間 <span class="hint">取引先の締日で区切る。帳票の日付は締め日</span></label><div id="d-range" class="toview">—</div></div>
@@ -807,7 +806,7 @@ function calc(){
 //   番号         … Firestore counters（集計表と共通。docs/採番の共有_他アプリ連携.md）
 //   発行の記録   … Firestore seikyu（集計表の請求もれチェックと同じキー）
 //   帳票の保管   … Firestore denpyo / denpyoFile（№を発番したものだけ。帳票台帳に並ぶ。docs/他アプリ連携_指示書.md）
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const FIREBASE_CONFIG = {   // 集計表（shukei.html）と同じ接続先
   apiKey: "AIzaSyB5r7pjt6kHVzQ7NKiQ1wBQxp74j_I4wt0",
   authDomain: "tokuwa-apps.firebaseapp.com",
@@ -2953,6 +2952,7 @@ window.addEventListener('afterprint', () => document.body.classList.remove('dc-p
 
 /* ---------- 画面の上の欄（種類・取引先・現場・施工日） ---------- */
 function setKind(k){
+  k = 'mitsumori';   // v1.9.0〜 この画面は見積書だけ（納品書・請求書は集計表）
   if (k !== KIND && cvViewOnly) { cvViewOnly = false; cvMsg(''); }
   KIND = k;
   document.querySelectorAll('.kinds button').forEach(b => b.classList.toggle('active', b.dataset.k === k));
@@ -3182,7 +3182,8 @@ async function cvOpenNo(){
     const q = await db.collection('denpyo').where('no', '==', no).get();
     q.forEach(s => { const v = s.data(); if (v.supersededBy || (v.app && v.app !== DC_APP) || (v.kind !== 'mitsumori' && v.kind !== 'nouhin')) return; if (!hit || String(v.at || '') > String(hit.at || '')) hit = Object.assign({ id: s.id }, v); });
   } catch(e) { console.error(e); alert('共有から探せませんでした：' + (e.message || e)); return; }
-  if (!hit) { alert(`№${no} の見積書・納品書は、この画面で出したものの中にありません。`); return; }
+  if (!hit) { alert(`№${no} の見積書は、この画面で出したものの中にありません。`); return; }
+  if (hit.kind === 'nouhin') { alert(`№${no} は前にこの画面で出した納品書です。納品書はこの画面では直しません。\n中身は帳票台帳で見られます。請求は集計表の請求書で「納品書を取り込む」から入れてください。`); return; }
   dpItems[hit.id] = hit;
   KIND = hit.kind;
   document.querySelectorAll('.kinds button').forEach(b => b.classList.toggle('active', b.dataset.k === KIND));

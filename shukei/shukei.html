@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.57.0";
+const APP_VERSION   = "1.58.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -2662,15 +2662,41 @@ function cutRowSort(ka, kb){
   return String(A.part).localeCompare(String(B.part), "ja");
 }
 /* 単価マスタの品名（この名前で単価を引く。部位では単価を分けない） */
+/* 目地カッターの単価は、目地カッター積算ツールの単価表（共有 cutter/settings の table：幅 3・5・6・10㎜ × 深さ 25〜45㎜）を使う。
+   区分の決め方も積算ツールと同じ：表に無い幅・深さは1つ上の区分へ切り上げ、表より広い・深いときは一番上の区分。
+   単価表は積算ツールの「単価設定」だけで直す（集計表の単価マスタには目地カッターの行を出さない）。 */
+const MEJI_WIDTHS = [3, 5, 6, 10], MEJI_DEPTHS = [25, 30, 35, 40, 45];
+let cutMejiSet = null;
+function cutMejiPrice(w, d){ const t = cutMejiSet && cutMejiSet.table; const v = (t && t[w]) ? Number(t[w][d]) : 0; return v > 0 ? v : 0; }
+function cutMejiCell(W, D){
+  W = cutNum(W) || 3; D = cutNum(D);
+  const has = !!(cutMejiSet && cutMejiSet.table);
+  const wCol = MEJI_WIDTHS.find(w => W <= w) ?? MEJI_WIDTHS[MEJI_WIDTHS.length - 1];
+  const dMax = has ? ([...MEJI_DEPTHS].reverse().find(d => cutMejiPrice(wCol, d) > 0) ?? MEJI_DEPTHS[0]) : MEJI_DEPTHS[MEJI_DEPTHS.length - 1];
+  const dRow = MEJI_DEPTHS.find(d => D <= d && d <= dMax && (!has || cutMejiPrice(wCol, d) > 0)) ?? dMax;
+  return { w: wCol, d: dRow, over: W > MEJI_WIDTHS[MEJI_WIDTHS.length - 1] || D > dMax };
+}
+function cutIsMeji(name){ return String(name).indexOf("目地カッター") === 0; }
+/* 品名から単価を引く（目地カッターは積算ツールの単価表、そのほかは単価マスタ） */
+function cutPriceByName(name){
+  if(cutIsMeji(name)){
+    const w = String(name).match(/幅(\d+)㎜/), d = String(name).match(/深さ(\d+)㎜/);
+    const v = (w && d) ? cutMejiPrice(Number(w[1]), Number(d[1])) : 0;
+    return v ? v : null;
+  }
+  try{ const p = tkaNum((tkaGet().items || {})[name]); return p ? p : null; }catch(e){ return null; }
+}
 function cutPriceName(key){
   const l = cutRowLabel(key);
   if(l.wire) return "ワイヤーソー";
+  if(l.kind === "目地カッター"){
+    const c = cutMejiCell(l.widthNum, l.depthNum);
+    return `目地カッター 幅${c.w}㎜ 深さ${c.d}㎜${c.d === MEJI_DEPTHS[0] ? "以下" : ""}`;
+  }
   return [l.kind, l.material, l.widthNum ? "幅" + l.widthNum + "㎜" : "", cutBandOf(l.depthNum)]
          .filter(Boolean).join(" ");
 }
-function cutPriceOf(key){
-  try{ const p = tkaNum((tkaGet().items || {})[cutPriceName(key)]); return p ? p : null; }catch(e){ return null; }
-}
+function cutPriceOf(key){ return cutPriceByName(cutPriceName(key)); }
 /* カッターの最低金額（曜日区分ごと・税抜き計） */
 function cutMinOf(date){
   try{
@@ -2788,7 +2814,7 @@ function cutPricePanel(records, rowKeys, gridByDate){
   });
 
   const yen = n => "¥" + Number(n).toLocaleString("ja-JP");
-  let h = `<div class="tbl-section-title" style="margin-top:20px;">💰 金額（単価マスタの単価で計算）</div>`;
+  let h = `<div class="tbl-section-title" style="margin-top:20px;">💰 金額（単価マスタの単価で計算。目地カッターは目地カッター積算ツールの単価表）</div>`;
   h += `<div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;">
     <tr><th>品名（単価マスタの名前）</th><th>数量</th><th>単位</th><th>単価</th><th>金額</th></tr>`;
   rows.forEach(r => {
@@ -2812,6 +2838,9 @@ function cutPricePanel(records, rowKeys, gridByDate){
       h += `<div class="hint" style="color:#b45309;">単価が入っていない品名が ${missing.length}件あります（${esc(missing.map(m => m.name).join("／"))}）。この分は金額に入っていません。</div>`;
     }
   }
+  if(rows.some(r => r.l.kind === "目地カッター") && !(cutMejiSet && cutMejiSet.table)){
+    h += `<div class="hint" style="color:#b45309;">目地カッターの単価表（目地カッター積算ツールの単価設定）を共有から読めていません。共有にログインしているか、積算ツールで単価設定を一度保存してあるか確かめてください。</div>`;
+  }
   h += `<div class="hint">※ この金額は確認用です。納品書・請求書はコア・常用と同じようにあとから作れるようにします。</div>`;
   return h;
 }
@@ -2833,7 +2862,7 @@ function nbCutterLines(records){
   });
   return Object.values(merged).map(l => {
     l.qty = Math.round(l.qty * 100) / 100;
-    try{ const p = tkaNum(tkaGet().items[l.name]); l.price = p ? p : null; }catch(e){ l.price = null; }
+    l.price = cutPriceByName(l.name);
     return l;
   });
 }
@@ -5733,6 +5762,12 @@ function tkFirebaseBackend(cfg){
     },
     async resetCache(){ await db.terminate(); await db.clearPersistence(); },
     // 単価マスタ（古い版のアプリが取引先マスタを書き直しても消えないよう、別のドキュメントに持つ）
+    // 目地カッター積算ツールの単価表（読むだけ）
+    listenCutterSet(onChange){
+      unsubs.push(db.collection("cutter").doc("settings")
+        .onSnapshot(d => onChange(d.exists ? (d.data() || {}) : null),
+                    err => console.error("listenCutterSet", err)));
+    },
     listenTanka(onChange){
       unsubs.push(db.collection("torihiki").doc("tanka")
         .onSnapshot(d => { if(d.exists) onChange(d.data() || {}); },
@@ -8104,8 +8139,14 @@ function nbFiscalPrefix(date){
   return "00" + String(y % 100).padStart(2, "0");
 }
 /* 納品書の連番はコア・常用・アンカーを通して1本。ただし同じ取引先・現場・期間でも、種類が違えば別の帳票なので別の番号にする */
+/* 帳票（№・帳票台帳・請求もれの記録）に使う種類名。
+   カッター日報は集計表の中では "cutter" だが、目地カッター積算ツール（cutter/）が 12/5 から "cutter" で
+   納品書の№・記録を付けているので、帳票では "cutnippo" にして混ざらないようにする。 */
+function nbDocType(t){ t = t || "core"; return t === "cutter" ? "cutnippo" : t; }
+function nbDocMeta(m){ return (m && m.type) ? Object.assign({}, m, { type: nbDocType(m.type) }) : m; }
 function nbNoOf(cur, type){
   if(!cur) return "";
+  type = nbDocType(type);
   if(cur.nos) return cur.nos[type] ? String(cur.nos[type]) : "";
   return (cur.no && type === "core") ? String(cur.no) : "";     // 種類を記録する前に出した分はコアの番号として扱う
 }
@@ -8113,12 +8154,12 @@ function nbNoExtra(client, site, range, kind, type, no){
   if(!no) return {};
   const cur = nbGet(client, site, range)[kind] || {};
   const nos = Object.assign({}, cur.nos || (cur.no ? { core: cur.no } : {}));
-  nos[type] = no;
+  nos[nbDocType(type)] = no;
   return { no, nos };
 }
 function nbHasDoc(client, site, range, kind, type){
   const cur = nbGet(client, site, range)[kind];
-  return !!cur && (!cur.nos ? true : !!cur.nos[type]);
+  return !!cur && (!cur.nos ? true : !!cur.nos[nbDocType(type)]);
 }
 /* 請求書の伝票No.・伝票日付に入れる、その現場の納品書の№と出した日。
    total は保管してある納品書の合計（画面で直して印刷した分もこの値）。なければ null */
@@ -9885,6 +9926,7 @@ function tkaPrice(l){
   if(l.kind === "core") return l.price == null ? tkaCorePrice(l) : l.price;
   if(l.kind === "min") return l.price;
   const key = String(l.name || "").replace(/　/g, " ") + (l.spec ? ` ${l.spec}` : "");
+  if(cutIsMeji(key)) return cutPriceByName(key);          // 目地カッターは積算ツールの単価表
   const p = tkaNum(tkaGet().items[key]);
   return p ? p : null;
 }
@@ -9911,6 +9953,12 @@ function tkaSave(){
   }, 700);
 }
 function tkaCloudStart(backend){
+  if(backend && backend.listenCutterSet){
+    backend.listenCutterSet(data => {
+      cutMejiSet = data;
+      try{ if(activeType === "cutter") renderTable(); }catch(e){}
+    });
+  }
   if(!backend || !backend.listenTanka) return;
   backend.listenTanka(data => {
     if(tkaPushing) return;
@@ -9988,10 +10036,6 @@ function tkaImport(ev){
 const TKA_CUT_DEFAULT = [
   ["ロードカッター", "アスファルト", 0, [50, 100, 150, 200]],
   ["ロードカッター", "コンクリート", 0, [50, 100, 150, 200]],
-  ["目地カッター",   "",             3, [50]],
-  ["目地カッター",   "",             6, [50]],
-  ["目地カッター",   "",             8, [50]],
-  ["目地カッター",   "",            10, [50]],
   ["エンジンカッター", "",           0, [50, 100, 150, 200]],
   ["ウォールソー",   "",             0, [100, 200, 300, 400]]
 ];
@@ -10010,7 +10054,7 @@ function tkaCutParse(name){
 function tkaCutItems(){
   const out = new Map();
   const add = (kind, material, width, band) => {
-    if(!(band > 0)) return;
+    if(!(band > 0) || kind === "目地カッター") return;      // 目地カッターは積算ツールの単価表を使う
     const name = tkaCutName(kind, material, width, band);
     if(out.has(name)) return;
     out.set(name, {
@@ -10097,7 +10141,7 @@ function tkaRender(){
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:14px 0 4px;">カッター工事（切断延長1mあたり・円／ワイヤーソーは1㎡あたり）</div>
-    <div class="hint" style="margin:0 0 6px;">切断深さは50㎜刻みの区分で引きます（切断深さ150㎜の明細 →「〜150㎜」の単価）。日報に出てきた区分は自動で行が増えます。</div>
+    <div class="hint" style="margin:0 0 6px;">切断深さは50㎜刻みの区分で引きます（切断深さ150㎜の明細 →「〜150㎜」の単価）。日報に出てきた区分は自動で行が増えます。<br><b>目地カッターの単価はここには入れません。</b>目地カッター積算ツールの「単価設定」（幅×深さの単価表）をそのまま使います。</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>種別</th><th>深さ区分</th><th>単位</th><th>単価（円）</th></tr>`;
   tkaCutItems().forEach(it => {
     h += `<tr><td class="row-hd" style="text-align:left;">${esc(it.group)}</td><td>${esc(it.band)}</td><td>${esc(it.unit)}</td><td>${inp("items", it.name)}</td></tr>`;
@@ -10106,7 +10150,7 @@ function tkaRender(){
     <div style="margin:6px 0 4px;font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       行を追加：
       <select id="tka-cut-kind" style="padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;">` +
-      CUT_KIND_ORDER.filter(k => k !== "ワイヤーソー").map(k => `<option>${k}</option>`).join("") + `</select>
+      CUT_KIND_ORDER.filter(k => k !== "ワイヤーソー" && k !== "目地カッター").map(k => `<option>${k}</option>`).join("") + `</select>
       <select id="tka-cut-mat" style="padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;">
         <option value="">材質なし</option><option>アスファルト</option><option>コンクリート</option></select>
       <input id="tka-cut-width" type="number" min="0" placeholder="目地幅" style="width:72px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;"> ㎜
@@ -10148,12 +10192,12 @@ function tkaRender(){
    納品書・請求書・内訳書を出すと、共有（取引先マスタと同じ場所）にファイルごと保管する。
    一覧から開けるほか、Excelで直したものを「差し替え」で上書きできる。 */
 const DP_KIND = { nouhin: "納品書", seikyu: "請求書", uchiwake: "内訳書", mitsumori: "見積書" };
-const DP_TYPE = { core: "コア", joyou: "常用", anchor: "アンカー" };
+const DP_TYPE = { core: "コア", joyou: "常用", anchor: "アンカー", cutnippo: "カッター", cutter: "目地カッター積算" };
 const DP_MAX_B64 = 900000;          // 共有に入る大きさの上限（1件あたり）
 let dpItems = {};                   // id → 記録
 
 function dpId(kind, type, client, site, range){
-  return nbSeikyuId(nbKey(client, site, range)) + "_" + kind + "_" + (type || "core");
+  return nbSeikyuId(nbKey(client, site, range)) + "_" + kind + "_" + nbDocType(type);
 }
 function dpB64(buf){
   const u = new Uint8Array(buf);
@@ -10186,6 +10230,7 @@ async function dpBefore(id, label){
 /* 出したあとに保管する */
 /* Excelで出したときは「出した」記録だけ残す（Excelの中身は保管しない。中身を残したいときは画面で仕上げて印刷） */
 async function dpStore(id, meta, buf, filename){
+  meta = nbDocMeta(meta);
   const prev = dpItems[id] || {};
   const rec = Object.assign({}, prev, meta, { id, app: "shukei", name: filename, at: tkNowIso(), by: tkEditor() || "", size: buf ? buf.byteLength : 0, hasFile: false, excel: true, printed: !!prev.printed, saved: !!prev.saved });
   if(!nbBackend || !nbBackend.setDenpyo){
@@ -11902,6 +11947,7 @@ function dcButtons(){
 }
 /* 印刷した内容（HTML）を共有に保管する。Excelの保管と同じ記録に「印刷したもの」として付ける */
 async function dpStorePrint(id, meta, html, doc, printed){
+  meta = nbDocMeta(meta);
   const prev = dpItems[id] || {};
   const rec = Object.assign({}, prev, meta, { id, app: "shukei", at: tkNowIso(), by: tkEditor() || "", saved: true, printed: !!(prev.printed || printed), hasFile: !!prev.hasFile, name: prev.name || "" });
   if(!nbBackend || !nbBackend.setDenpyoPrint){
