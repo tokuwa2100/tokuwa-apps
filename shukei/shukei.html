@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.59.0";
+const APP_VERSION   = "1.59.1";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -7329,10 +7329,19 @@ function nbNameHtml(name){
   return h;
 }
 /* 取引先マスタの各社の見出し：㈱・㈲などを外した名前を大きく、正式名とフリガナは小さく下に */
+/* 得意先名に株式会社・有限会社などが付いていないか（帳票の宛名はこの名前のまま出るので、気づけるように印を出す）。
+   役所・団体・学校・病院などや、個人事業の方として「個人」と備考にある登録には出さない */
+const NB_ORG = /法人|組合|協会|機構|公社|公団|役所|役場|県|市|町|村|国|局|署|事務所|センター|大学|学校|病院|医院|クリニック|会議所|議会|庁/;
+function nbNoCorp(c){
+  const full = String((c && c["得意先名"]) || "").trim();
+  if(!full || NB_CORP.some(w => full.includes(w)) || NB_ORG.test(full)) return false;
+  if(/個人/.test(String(c["備考"] || ""))) return false;
+  return true;
+}
 function nbHeadHtml(c){
   const full = String(c["得意先名"] || ""), bare = nbBareName(full), bu = String(c["部署"] || "").trim();
   return `<div style="font-weight:800;font-size:14px;">${esc(bare || full)}${bu ? `<span style="font-weight:600;font-size:12px;">　${esc(bu)}</span>` : ""} <span style="font-weight:400;color:var(--text2);font-size:12px;">${esc(c["敬称"] || "")}</span></div>
-    <div style="font-size:11px;color:#999;">${bare !== full ? "正式名：" + esc(full) + "　" : ""}${esc(c["フリガナ"] || "")}</div>`;
+    <div style="font-size:11px;color:#999;">${bare !== full ? "正式名：" + esc(full) + "　" : ""}${esc(c["フリガナ"] || "")}</div>${nbNoCorp(c) ? `<div style="font-size:11px;color:#e65100;font-weight:700;">⚠ 得意先名に株式会社・有限会社などが付いていません。帳票の宛名もこの名前で出ます（個人事業ならこのままで大丈夫です。備考に「個人」と入れると、この印は消えます）。</div>` : ""}`;
 }
 /* 法人格を外した部分（並べ替え・検索用） */
 function nbBareName(name){
@@ -7575,7 +7584,7 @@ function nbRenderList(){
     box.innerHTML = addBtn + tabs
       + `<p class="tk-p">${ents.length}件。名前を押すと、会社名・住所・締め日などの修正と削除ができます。${noKana ? `<br><span style="color:var(--text2);">フリガナが空で漢字の名前 ${noKana}件は「その他」に入っています。フリガナを入れると、あいうえお順の場所に並びます。</span>` : ""}</p>`
       + NB_ROW_ORDER.filter(k => groups[k]).map(k => `<div style="font-size:12px;font-weight:800;color:var(--text2);margin:8px 0 4px;border-bottom:1px solid var(--border);">${k === "ABC" ? "ABC" : k === "他" ? "その他" : k + "行"}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:4px 6px;">${groups[k].map(x => `<button class="btn btn-outline" style="font-size:12px;padding:4px 9px;font-weight:600;${String(x.c["有効"] || "") === "○" ? "" : "color:#999;"}" onclick="nbOpenOne(${x.i})">${esc(x.label)}</button>`).join("")}</div>`).join("");
+          <div style="display:flex;flex-wrap:wrap;gap:4px 6px;">${groups[k].map(x => `<button class="btn btn-outline" style="font-size:12px;padding:4px 9px;font-weight:600;${String(x.c["有効"] || "") === "○" ? "" : "color:#999;"}" onclick="nbOpenOne(${x.i})"${nbNoCorp(x.c) ? ' title="得意先名に株式会社・有限会社などが付いていません（個人事業ならこのままで大丈夫です）"' : ""}>${esc(x.label)}${nbNoCorp(x.c) ? '<span style="color:#e65100;font-size:10px;font-weight:700;margin-left:3px;">法人の種類なし？</span>' : ""}</button>`).join("")}</div>`).join("");
     return;
   }
   all.sort((a, b) => nbSortKey(a.c).localeCompare(nbSortKey(b.c), "ja"));
