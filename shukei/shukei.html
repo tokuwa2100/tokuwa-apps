@@ -1062,8 +1062,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.56.0";
-const APP_BUILD     = "2026-11-23";
+const APP_VERSION   = "1.57.0";
+const APP_BUILD     = "2026-12-16";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -1130,6 +1130,14 @@ const REPORT_TYPES = {
     detect: r => r.app === "core-nippo" || r.workers?.some(w => w.cores && w.cores.length > 0) || (r.type === "core"),
     clientField: "client",
   },
+  cutter: {
+    label: "カッター日報",
+    icon: "✂️",
+    // 新アプリは app:"cutter-nippo"。切断明細（cuts）を持つ日報も拾う
+    detect: r => r.app === "cutter-nippo" || r.type === "cutter"
+              || (Array.isArray(r.cuts) && r.cuts.length > 0),
+    clientField: "client",
+  },
   joyou: {
     label: "常用日報",
     icon: "👷",
@@ -1145,8 +1153,6 @@ const REPORT_TYPES = {
               || (r.test && r.test.on === true),
     clientField: "client",
   },
-  // 将来追加例:
-  // cutter: { label: "カッター日報", icon: "✂️", detect: r => r.type === "cutter", clientField: "customer" },
 };
 
 function detectType(r) {
@@ -1884,6 +1890,7 @@ function renderTable() {
   if (activeType === "core") renderCoreTable(records, site, month, range, statsGrid, tableArea);
   else if (activeType === "anchor") renderAnchorTable(records, site, month, range, statsGrid, tableArea);
   else if (activeType === "joyou") renderJoyouTable(records, site, month, range, statsGrid, tableArea);
+  else if (activeType === "cutter") renderCutterTable(records, site, month, range, statsGrid, tableArea);
   else {
     tableArea.innerHTML = `<div class="empty"><div class="ei">🔧</div><p>この日報種別の集計表は準備中です</p></div>`;
     statsGrid.classList.add("hidden");
@@ -2603,6 +2610,234 @@ function renderAnchorTable(records, site, month, range, statsGrid, tableArea) {
   tableArea.innerHTML = html;
 }
 
+/* ===== カッター日報 =====
+   切断明細は日報全体で持つ（r.cuts）。数量は切断延長 m（ワイヤーソーは切断面積 ㎡）。
+   単価は「種別 × 材質 × 目地幅 × 切断深さ50㎜刻みの区分」で単価マスタ（items）から引く。 */
+const CUT_KIND_ORDER = ["ロードカッター", "目地カッター", "エンジンカッター", "ウォールソー", "ワイヤーソー"];
+const CUT_DEPTH_STEP = 50;
+function cutIsWire(k){ return String(k) === "ワイヤーソー"; }
+function cutNum(v){ const n = Number(v); return (isFinite(n) && n > 0) ? n : 0; }
+function cutFmt(n){ return String(Math.round(Number(n) * 100) / 100); }
+/* 切断深さを50㎜刻みの区分にする（150㎜→「〜150㎜」／210㎜→「〜250㎜」） */
+function cutBandOf(depth){
+  const d = cutNum(depth);
+  return d ? ("〜" + (Math.ceil(d / CUT_DEPTH_STEP) * CUT_DEPTH_STEP) + "㎜") : "";
+}
+function cutRowKey(c){
+  return [c.kind || "", c.material || "", c.part || "",
+          cutIsWire(c.kind) ? "" : cutNum(c.depthMm),
+          cutNum(c.widthMm) || ""].join("|");
+}
+function cutRowLabel(key){
+  const p = String(key).split("|");
+  const wire = cutIsWire(p[0]);
+  const dep = p[3] ? Number(p[3]) : 0, wid = p[4] ? Number(p[4]) : 0;
+  return {
+    kind: p[0], material: p[1] || "", part: p[2] || "—",
+    depthNum: dep, widthNum: wid, wire,
+    unit: wire ? "㎡" : "m",
+    full: p[1] ? `${p[0]}（${p[1]}）` : p[0],
+    depth: wire ? "—" : ((dep ? "D=" + dep + "㎜" : "—") + (wid ? "（幅" + wid + "㎜）" : ""))
+  };
+}
+/* 1件の日報の切断明細を、同じ条件で合算する */
+function aggregateCutRows(record){
+  const map = new Map();
+  (record.cuts || []).forEach(c => {
+    const k = cutRowKey(c);
+    const q = cutIsWire(c.kind) ? cutNum(c.areaM2) : cutNum(c.lenM);
+    if(map.has(k)) map.get(k).qty += q;
+    else map.set(k, Object.assign({}, c, { qty: q, __key: k }));
+  });
+  return [...map.values()];
+}
+function cutRowSort(ka, kb){
+  const A = cutRowLabel(ka), B = cutRowLabel(kb);
+  const ix = v => { const i = CUT_KIND_ORDER.indexOf(v); return i < 0 ? 999 : i; };
+  if(ix(A.kind) !== ix(B.kind)) return ix(A.kind) - ix(B.kind);
+  if(A.kind !== B.kind) return A.kind.localeCompare(B.kind, "ja");
+  if(A.material !== B.material) return A.material.localeCompare(B.material, "ja");
+  if(A.widthNum !== B.widthNum) return A.widthNum - B.widthNum;
+  if(A.depthNum !== B.depthNum) return A.depthNum - B.depthNum;
+  return String(A.part).localeCompare(String(B.part), "ja");
+}
+/* 単価マスタの品名（この名前で単価を引く。部位では単価を分けない） */
+function cutPriceName(key){
+  const l = cutRowLabel(key);
+  if(l.wire) return "ワイヤーソー";
+  return [l.kind, l.material, l.widthNum ? "幅" + l.widthNum + "㎜" : "", cutBandOf(l.depthNum)]
+         .filter(Boolean).join(" ");
+}
+function cutPriceOf(key){
+  try{ const p = tkaNum((tkaGet().items || {})[cutPriceName(key)]); return p ? p : null; }catch(e){ return null; }
+}
+/* カッターの最低金額（曜日区分ごと・税抜き計） */
+function cutMinOf(date){
+  try{
+    const m = (tkaGet().cmin || {})[ucDefaultKind(date)] || {};
+    const v = (tkaNum(m.cut) || 0) + (tkaNum(m.keihi) || 0) + (tkaNum(m.fukuri) || 0);
+    return v > 0 ? v : 0;
+  }catch(e){ return 0; }
+}
+
+function renderCutterTable(records, site, month, range, statsGrid, tableArea) {
+  const [year, mon] = month.split("-").map(Number);
+  const cutoff = parseInt(document.getElementById("sel-cutoff").value);
+  const cols = buildDateList(range);
+  const holidaysH = new Set([...getJapaneseHolidays(year-1), ...getJapaneseHolidays(year), ...getJapaneseHolidays(year+1)]);
+  const dCls = dt => (holidaysH.has(dt.key) || dt.wd === 0) ? 'sun' : dt.wd === 6 ? 'sat' : '';
+
+  // 行（種別・材質・部位・深さ・目地幅）
+  const rowSet = new Set(), rowKeys = [];
+  records.forEach(r => aggregateCutRows(r).forEach(c => {
+    if(!rowSet.has(c.__key)){ rowSet.add(c.__key); rowKeys.push(c.__key); }
+  }));
+  rowKeys.sort(cutRowSort);
+
+  const gridByDate = {};
+  rowKeys.forEach(k => gridByDate[k] = {});
+  records.forEach(r => aggregateCutRows(r).forEach(c => {
+    gridByDate[c.__key][r.date] = (gridByDate[c.__key][r.date] || 0) + c.qty;
+  }));
+  const sumOf = k => Object.values(gridByDate[k]).reduce((s, v) => s + v, 0);
+
+  let totalLen = 0, totalArea = 0;
+  rowKeys.forEach(k => { if(cutRowLabel(k).wire) totalArea += sumOf(k); else totalLen += sumOf(k); });
+  const totalWorkers = records.reduce((s, r) => s + (r.workers || []).length, 0);
+  const zan = records.filter(r => r.zanzai === true).length;
+
+  statsGrid.classList.remove("hidden");
+  statsGrid.innerHTML = `
+    <div class="stat-card"><div class="stat-num">${records.length}</div><div class="stat-label">作業日数</div></div>
+    <div class="stat-card"><div class="stat-num">${totalWorkers}</div><div class="stat-label">延べ作業員</div></div>
+    ${totalLen ? `<div class="stat-card"><div class="stat-num">${cutFmt(totalLen)}</div><div class="stat-label">切断延長（m）</div></div>` : ""}
+    ${totalArea ? `<div class="stat-card"><div class="stat-num" style="color:var(--primary);">${cutFmt(totalArea)}</div><div class="stat-label">切断面積（㎡）</div></div>` : ""}
+    ${zan ? `<div class="stat-card"><div class="stat-num" style="color:var(--primary);">${zan}</div><div class="stat-label">発生材処理（日）</div></div>` : ""}`;
+
+  let html = `<div class="monthly-wrap"><table class="monthly-tbl">`;
+  html += `<tr><th colspan="4">${year}年${mon}月${cutoff !== 0 ? "〜" + range.end.slice(5) : ""}</th>`;
+  {
+    let prevM = null, spanStart = 0, spans = [];
+    cols.forEach((dt, i) => {
+      if(dt.m !== prevM){ if(prevM !== null) spans.push({ m: prevM, count: i - spanStart }); spanStart = i; prevM = dt.m; }
+      if(i === cols.length - 1) spans.push({ m: dt.m, count: cols.length - spanStart });
+    });
+    spans.forEach(sp => html += `<th colspan="${sp.count}" style="background:#e8f0fe;color:#1a56db;">${sp.m}月</th>`);
+  }
+  html += `<th class="total-col">小計</th></tr>`;
+  html += `<tr><th>種別</th><th>部位</th><th>切断深さ</th><th>単位</th>`;
+  cols.forEach(dt => {
+    const hasR = dvHas(dt.key);
+    html += `<th class="${dCls(dt)}${hasR ? ' dv-clickable' : ''}"${hasR ? ` onclick="dvOpen('${dt.key}')" title="この日の日報を表示"` : ''}>${dt.d}<br><span style="font-weight:400;font-size:9px;">${["日","月","火","水","木","金","土"][dt.wd]}</span></th>`;
+  });
+  html += `<th class="total-col"></th></tr>`;
+
+  rowKeys.forEach(k => {
+    const l = cutRowLabel(k);
+    const rt = sumOf(k);
+    html += `<tr><td class="row-hd">${esc(l.full)}</td><td>${esc(l.part)}</td><td>${esc(l.depth)}</td>`
+         +  `<td style="font-size:10px;color:var(--text2);">${esc(l.unit)}</td>`;
+    cols.forEach(dt => { const v = gridByDate[k][dt.key] || null; html += `<td class="${dCls(dt)}">${v ? `<span class="val">${cutFmt(v)}</span>` : ""}</td>`; });
+    html += `<td class="total-col">${cutFmt(rt)}</td></tr>`;
+  });
+
+  // 小計（延長と面積は単位が違うので分けて出す）
+  const wireKeys = rowKeys.filter(k => cutRowLabel(k).wire);
+  const lenKeys  = rowKeys.filter(k => !cutRowLabel(k).wire);
+  const subRow = (keys, label) => {
+    if(!keys.length) return "";
+    let s = `<tr class="total-row"><td colspan="4">${label}</td>`, g = 0;
+    cols.forEach(dt => { const t = keys.reduce((a, k) => a + (gridByDate[k][dt.key] || 0), 0); g += t; s += `<td>${t ? cutFmt(t) : ""}</td>`; });
+    return s + `<td class="total-col">${cutFmt(g)}</td></tr>`;
+  };
+  html += subRow(lenKeys, "小計（切断延長 m）");
+  html += subRow(wireKeys, "小計（切断面積 ㎡）");
+  html += `</table></div>`;
+  html += `<div class="hint">※ 日付（📄マーク）をタップすると、その日の日報がそのまま表示されます</div>`;
+  html += cutPricePanel(records, rowKeys, gridByDate);
+  html += buildDiaryHTML(records, range);
+  tableArea.innerHTML = html;
+}
+
+/* 単価マスタの単価で金額を出す（単価が空の行は「—」。最低金額は1日・1現場ごとに当てる） */
+function cutPricePanel(records, rowKeys, gridByDate){
+  if(!rowKeys.length) return "";
+  const rows = rowKeys.map(k => {
+    const l = cutRowLabel(k);
+    const qty = Object.values(gridByDate[k]).reduce((s, v) => s + v, 0);
+    const price = cutPriceOf(k);
+    return { k, l, qty, price, name: cutPriceName(k), amt: price == null ? null : Math.round(qty * price) };
+  });
+  const missing = rows.filter(r => r.price == null);
+  const sub = rows.reduce((s, r) => s + (r.amt || 0), 0);
+
+  // 日ごとの小計（最低金額の判定用）
+  const byDate = {};
+  rowKeys.forEach(k => {
+    const p = cutPriceOf(k);
+    if(p == null) return;
+    Object.entries(gridByDate[k]).forEach(([d, v]) => { byDate[d] = (byDate[d] || 0) + Math.round(v * p); });
+  });
+  let total = 0, minDays = [];
+  Object.keys(byDate).sort().forEach(d => {
+    const s = byDate[d];
+    const t = s + Math.floor(s * UC_RATE_SHOKEIHI + 1e-9) + Math.floor(s * UC_RATE_FUKURI + 1e-9);
+    const m = cutMinOf(d);
+    if(m > 0 && t < m){ total += m; minDays.push({ d, t, m }); }
+    else total += t;
+  });
+
+  const yen = n => "¥" + Number(n).toLocaleString("ja-JP");
+  let h = `<div class="tbl-section-title" style="margin-top:20px;">💰 金額（単価マスタの単価で計算）</div>`;
+  h += `<div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;">
+    <tr><th>品名（単価マスタの名前）</th><th>数量</th><th>単位</th><th>単価</th><th>金額</th></tr>`;
+  rows.forEach(r => {
+    h += `<tr><td class="row-hd" style="text-align:left;">${esc(r.name)}</td>`
+      +  `<td>${cutFmt(r.qty)}</td><td style="font-size:11px;">${esc(r.l.unit)}</td>`
+      +  `<td>${r.price == null ? '<span style="color:#b45309;">—</span>' : yen(r.price)}</td>`
+      +  `<td>${r.amt == null ? '<span style="color:#b45309;">—</span>' : yen(r.amt)}</td></tr>`;
+  });
+  h += `</table></div>`;
+
+  if(missing.length === rows.length){
+    h += `<div class="hint" style="color:#b45309;">単価マスタにカッターの単価がまだ入っていません。上の「単価マスタを見る・直す」に、この品名のとおり単価を入れると金額が出ます。</div>`;
+  }else{
+    h += `<div style="margin:8px 0 0;font-size:13px;line-height:1.9;">`
+      +  `小計 <b>${yen(sub)}</b>　／　諸経費 10％・法定福利費 5％ を足した税抜き計 <b>${yen(total)}</b>`
+      +  `</div>`;
+    if(minDays.length){
+      h += `<div class="hint">最低金額に当てた日：` + minDays.map(x => `${x.d.slice(5).replace("-", "/")}（${UC_KIND_LABEL[ucDefaultKind(x.d)]}　${yen(x.t)} → ${yen(x.m)}）`).join("　") + `</div>`;
+    }
+    if(missing.length){
+      h += `<div class="hint" style="color:#b45309;">単価が入っていない品名が ${missing.length}件あります（${esc(missing.map(m => m.name).join("／"))}）。この分は金額に入っていません。</div>`;
+    }
+  }
+  h += `<div class="hint">※ この金額は確認用です。納品書・請求書はコア・常用と同じようにあとから作れるようにします。</div>`;
+  return h;
+}
+
+/* 納品書・請求書・見積書の明細（単価マスタの品名でそろえる） */
+function nbCutterLines(records){
+  const totals = {}, order = [];
+  records.forEach(r => aggregateCutRows(r).forEach(c => {
+    const k = c.__key;
+    if(!(k in totals)){ totals[k] = 0; order.push(k); }
+    totals[k] += c.qty;
+  }));
+  order.sort(cutRowSort);
+  const merged = {};
+  order.forEach(k => {
+    const nm = cutPriceName(k), l = cutRowLabel(k);
+    if(!merged[nm]) merged[nm] = { name: nm, unit: l.unit, qty: 0, dec: true };
+    merged[nm].qty += totals[k];
+  });
+  return Object.values(merged).map(l => {
+    l.qty = Math.round(l.qty * 100) / 100;
+    try{ const p = tkaNum(tkaGet().items[l.name]); l.price = p ? p : null; }catch(e){ l.price = null; }
+    return l;
+  });
+}
+
 // range.start〜range.endの日付配列を生成
 function buildDateList(range) {
   const dates = [];
@@ -2821,6 +3056,16 @@ function buildDiaryHTML(records, range) {
       (r.tools||[]).forEach(t => { dayToolMap[t.name] = (dayToolMap[t.name]||0) + t.qty; });
     });
 
+    // カッター：切断内容は日報全体の明細なので、日単位で1行にまとめて出す
+    const dayCutMap = new Map();
+    dayRecs.forEach(r => aggregateCutRows(r).forEach(c => {
+      dayCutMap.set(c.__key, (dayCutMap.get(c.__key) || 0) + c.qty);
+    }));
+    const dayCutStr = [...dayCutMap.keys()].sort(cutRowSort).map(k => {
+      const l = cutRowLabel(k);
+      return `${esc(l.full)} ${esc(l.part)}${l.wire ? "" : " " + esc(l.depth)}×${cutFmt(dayCutMap.get(k))}${l.unit}`;
+    }).join("／");
+
     html += `<div class="diary-day dv-clickable" onclick="dvOpen('${dateKey}')" title="この日の日報を表示">
       <div class="diary-badge ${bdgCls}">${m}/${d}<br><span class="diary-wd">${WD[wd]}</span></div>
       <div class="diary-content">`;
@@ -2860,11 +3105,16 @@ function buildDiaryHTML(records, range) {
         html += `<span class="diary-cores">${coreStr}　<b>計${coreTotal}本</b></span>`;
       } else if (ancTotal > 0) {
         html += `<span class="diary-cores">${ancStr}　<b>計${ancTotal}本</b></span>`;
-      } else if (!Object.keys(dayToolMap).length) {
+      } else if (!dayCutStr && !Object.keys(dayToolMap).length) {
         html += `<span class="diary-nocores">穿孔なし</span>`;
       }
       html += `</div>`;
     });
+
+    // カッターの切断内容（日単位でまとめて表示）
+    if (dayCutStr) {
+      html += `<div class="diary-worker"><span class="diary-cores">✂️ ${dayCutStr}</span></div>`;
+    }
 
     // 使用工具（日単位でまとめて表示）
     const dayToolStr = Object.entries(dayToolMap).map(([n,q])=>`${esc(n)}×${q}`).join('　');
@@ -3749,7 +3999,7 @@ function cfHalf(v){
   if(Number.isNaN(n)) return "";
   return String(Math.floor(n)).padStart(2,"0") + ((n%1===0.5) ? ":30" : ":00");
 }
-function cfKindLabel(t){ return t === "core" ? "コア・探査" : t === "anchor" ? "アンカー" : "常用"; }
+function cfKindLabel(t){ return t === "core" ? "コア・探査" : t === "anchor" ? "アンカー" : t === "cutter" ? "カッター" : "常用"; }
 
 /* ---- 原本レコードのグループ化（日付＋お客様＋現場＋種別） ---- */
 /* 確認書（お客様へ渡す原本）のまとまり。
@@ -3760,7 +4010,7 @@ let cfBaseMemo = { src: null, len: -1, cnt: null };
 function cfBaseCount(base){
   if(cfBaseMemo.src !== allRecords || cfBaseMemo.len !== allRecords.length){
     const cnt = new Map();
-    allRecords.forEach(x => { const t = detectType(x); if(t !== "core" && t !== "joyou") return; const b = cfBaseKey(x); cnt.set(b, (cnt.get(b) || 0) + 1); });
+    allRecords.forEach(x => { const t = detectType(x); if(t !== "core" && t !== "joyou" && t !== "cutter") return; const b = cfBaseKey(x); cnt.set(b, (cnt.get(b) || 0) + 1); });
     cfBaseMemo = { src: allRecords, len: allRecords.length, cnt };
   }
   return cfBaseMemo.cnt.get(base) || 0;
@@ -3775,7 +4025,7 @@ function cfGroups(){
   const map = new Map();
   allRecords.forEach(r=>{
     const t = detectType(r);
-    if(t !== "core" && t !== "joyou") return;
+    if(t !== "core" && t !== "joyou" && t !== "cutter") return;
     const k = cfKeyOf(r);
     if(!map.has(k)) map.set(k, { key:k, type:t, date:r.date||"", client:getClientName(r)||"", site:r.site||"", recs:[], split: k !== cfBaseKey(r) });
     map.get(k).recs.push(r);
@@ -3850,6 +4100,20 @@ function cfBuildSheet(g){
     ));
   }
 
+  // カッター：切断明細（種別・材質・部位・深さ・目地幅が同じものを合算）
+  const cuts = [];
+  if(g.type === "cutter"){
+    const map = new Map();
+    g.recs.forEach(r => aggregateCutRows(r).forEach(c => {
+      const l = cutRowLabel(c.__key);
+      const cur = map.get(c.__key) || { kind: l.full, part: l.part, depth: l.depth, unit: l.unit, amount: 0, memo: "" };
+      cur.amount = Math.round((cur.amount + c.qty) * 100) / 100;
+      if(c.memo && cur.memo.indexOf(c.memo) < 0) cur.memo = cur.memo ? cur.memo + "／" + c.memo : c.memo;
+      map.set(c.__key, cur);
+    }));
+    cuts.push(...[...map.keys()].sort(cutRowSort).map(k => map.get(k)));
+  }
+
   const survey = [...aggregateSurvey(g.recs), ...aggregateEquip(g.recs)].map(s => ({ name: s.label, qty: s.total, unit: s.unit }));
 
   const workers = [];
@@ -3872,6 +4136,12 @@ function cfBuildSheet(g){
   const others = [];
   const wasteRecs = g.recs.filter(r => typeof r.waste === "boolean");
   if(wasteRecs.length) others.push(`残材処分：${wasteRecs.some(r=>r.waste===true) ? "有" : "無"}`);
+  const zanRecs = g.recs.filter(r => typeof r.zanzai === "boolean");
+  if(zanRecs.length){
+    const on = zanRecs.some(r => r.zanzai === true);
+    const note = g.recs.map(r => r.zanzaiNote).filter(Boolean).join("／");
+    others.push(`発生材処理：${on ? "有" : "無"}${on && note ? "（" + note + "）" : ""}`);
+  }
   g.recs.forEach(r => { if(r.survey && r.survey.note) others.push(`メモ：${r.survey.note}`); });
   g.recs.forEach(r => { if(r.otherNote) others.push(`備考：${r.otherNote}`); });
 
@@ -3879,8 +4149,8 @@ function cfBuildSheet(g){
     customer: g.client,
     site: g.site,
     workDesc: g.recs.map(r=>r.workDesc).filter(Boolean).join("\n"),
-    cores, survey, workers, tools, others,
-    showWorkers: g.type === "joyou",
+    cores, cuts, survey, workers, tools, others,
+    showWorkers: g.type === "joyou" || g.type === "cutter",
     showSign: false
   };
 }
@@ -3896,11 +4166,11 @@ function cfIssueNo(doc){
   let max = 0;
   Object.values(cfDocs).forEach(d=>{
     if(d.date === doc.date && d.type === doc.type && d.no){
-      const m = String(d.no).match(/-[CJ](\d+)$/);
+      const m = String(d.no).match(/-[CJK](\d+)$/);
       if(m) max = Math.max(max, parseInt(m[1],10));
     }
   });
-  return `${(doc.date||"").replace(/-/g,"")}-${doc.type === "core" ? "C" : "J"}${String(max+1).padStart(2,"0")}`;
+  return `${(doc.date||"").replace(/-/g,"")}-${doc.type === "core" ? "C" : doc.type === "cutter" ? "K" : "J"}${String(max+1).padStart(2,"0")}`;
 }
 
 /* ---- 一覧 ---- */
@@ -4116,6 +4386,23 @@ function cfRenderSheet(){
     h += `</table><div class="total">合計　${(sh.cores||[]).reduce((a,c)=>a+cfInt(c.qty),0)} 本</div>` + cfAddBtn("cores","明細を追加");
   }
 
+  if((sh.cuts||[]).length || (cfEditing && doc.type === "cutter")){
+    h += `<h3>カッター切断</h3><table>
+      <tr><th style="width:150px">種別</th><th style="width:48px">部位</th><th style="width:120px">切断深さ</th><th>備考</th><th style="width:100px">数量</th></tr>`;
+    (sh.cuts||[]).forEach((c,i)=>{
+      h += `<tr>
+        <td>${cfEd(`cuts.${i}.kind`, c.kind)}</td>
+        <td>${cfEd(`cuts.${i}.part`, c.part)}</td>
+        <td>${cfEd(`cuts.${i}.depth`, c.depth)}</td>
+        <td>${cfEd(`cuts.${i}.memo`, c.memo)}</td>
+        <td class="num"><b>${cfEd(`cuts.${i}.amount`, c.amount)}</b> ${esc(c.unit || "m")}${cfDelBtn(`cuts.${i}`)}</td>
+      </tr>`;
+    });
+    const tl = (sh.cuts||[]).filter(c => (c.unit || "m") === "m").reduce((a,c)=>a+cfNum(c.amount),0);
+    const ta = (sh.cuts||[]).filter(c => c.unit === "㎡").reduce((a,c)=>a+cfNum(c.amount),0);
+    h += `</table><div class="total">合計　${[tl ? cutFmt(tl) + " m" : "", ta ? cutFmt(ta) + " ㎡" : ""].filter(Boolean).join("　／　") || "0 m"}</div>` + cfAddBtn("cuts","明細を追加");
+  }
+
   if((sh.survey||[]).length || (cfEditing && doc.type === "core")){
     h += `<h3>調査</h3><table><tr><th>項目</th><th style="width:120px">数量</th></tr>`;
     (sh.survey||[]).forEach((s,i)=>{
@@ -4176,12 +4463,12 @@ function cfWorkerUL(sh){
 
 /* ---- 訂正の記録（原本は書き換えない） ---- */
 const CF_INT_KEYS   = ["qty","diam"];
-const CF_FLOAT_KEYS = ["hours","ot"];
-const CF_LABELS = { qty:"数量", diam:"穿孔径", len:"穿孔長", hours:"実働", ot:"残業", name:"名称", floor:"階", part:"部位", apply:"適用", unit:"単位", time:"時間", customer:"お客様名", site:"現場名", workDesc:"作業内容" };
+const CF_FLOAT_KEYS = ["hours","ot","amount"];
+const CF_LABELS = { amount:"数量", depth:"切断深さ", memo:"備考", kind:"種別", qty:"数量", diam:"穿孔径", len:"穿孔長", hours:"実働", ot:"残業", name:"名称", floor:"階", part:"部位", apply:"適用", unit:"単位", time:"時間", customer:"お客様名", site:"現場名", workDesc:"作業内容" };
 function cfPathLabel(path){
   const p = path.split(".");
   const last = p[p.length-1];
-  const head = { cores:"コア明細", survey:"調査", workers:"作業員", tools:"工具", others:"その他" }[p[0]];
+  const head = { cores:"コア明細", cuts:"カッター明細", survey:"調査", workers:"作業員", tools:"工具", others:"その他" }[p[0]];
   const idx = p.length > 1 ? `${Number(p[1])+1}行目` : "";
   return head ? `${head} ${idx} ${CF_LABELS[last] || last}` : (CF_LABELS[last] || last);
 }
@@ -4261,6 +4548,7 @@ function cfAddRow(list){
   if(!cfCurrent) return;
   const blank = {
     cores:   { mat:"RC", floor:"", part:"", diam:0, len:"", apply:"—", qty:0 },
+    cuts:    { kind:"ウォールソー", part:"壁", depth:"D=㎜", unit:"m", amount:0, memo:"" },
     survey:  { name:"", qty:0, unit:"" },
     workers: { name:"", time:"", hours:0, ot:0 },
     tools:   { name:"", qty:0 },
@@ -4422,6 +4710,28 @@ function cfSynthRecord(g, doc){
       };
     });
     r.tools = (sh.tools||[]).map(t=>({ name: t.name, qty: cfInt(t.qty) })).filter(t => t.qty !== 0);
+    if(doc.type === "cutter"){
+      r.cuts = (sh.cuts||[]).map(c=>{
+        const t = String(c.kind || "");
+        const m = t.match(/^(.+?)（(.+?)）$/);
+        const kind = m ? m[1] : t;
+        const material = m ? m[2] : null;
+        const dm = String(c.depth || "").match(/D=\s*(\d+(?:\.\d+)?)/);
+        const wm = String(c.depth || "").match(/幅\s*(\d+(?:\.\d+)?)/);
+        const wire = cutIsWire(kind);
+        const amt = cfNum(c.amount);
+        return {
+          kind, material,
+          part: (c.part === "—" ? "" : (c.part || "")),
+          depthMm: wire ? null : (dm ? Number(dm[1]) : null),
+          lenM:    wire ? null : amt,
+          widthMm: wm ? Number(wm[1]) : null,
+          areaM2:  wire ? amt : null,
+          memo: c.memo || ""
+        };
+      }).filter(c => (c.lenM || c.areaM2));
+      r.tools = [];
+    }
   }
   return r;
 }
@@ -7572,6 +7882,7 @@ function nbAnchorLines(records){
 function nbLinesFor(records){
   if(activeType === "joyou")  return nbJoyouLines(records);
   if(activeType === "anchor") return nbAnchorLines(records);
+  if(activeType === "cutter") return nbCutterLines(records);
   return nbCoreLines(records);
 }
 
@@ -9519,13 +9830,15 @@ const TKA_JOYOU_BASE = { "常用": "人工", "残業": "時間" };
 const TKA_JOYOU = [["常用", "人工"], ["残業", "時間"]].concat(TOOL_ORDER.map(n => [n, (Object.keys(NB_TOOL_UNIT).find(x => n.indexOf(x) === 0) ? NB_TOOL_UNIT[Object.keys(NB_TOOL_UNIT).find(x => n.indexOf(x) === 0)] : "日")]));
 let tkaData = null, tkaTimer = null, tkaPushing = false;
 const TKA_COLS = [["cm", "RC ㎝単価"], ["deck", "デッキ開口"], ["asu", "アスロック"], ["alc100", "ALC 100"], ["alc120", "ALC 120"]];
-function tkaDefault(){ return { cm: {}, deck: {}, asu: {}, alc100: {}, alc120: {}, rate: { tenjo: 50, kosha: 50 }, items: {}, units: {}, holRate: "", min: { wd: {}, sat: {}, hol: {} } }; }
+function tkaDefault(){ return { cm: {}, deck: {}, asu: {}, alc100: {}, alc120: {}, rate: { tenjo: 50, kosha: 50 }, items: {}, units: {}, holRate: "", min: { wd: {}, sat: {}, hol: {} }, cmin: { wd: {}, sat: {}, hol: {} }, cutAdd: [] }; }
 function tkaFix(d){
   const o = tkaDefault();
   if(d && typeof d === "object"){
     ["cm", "deck", "asu", "alc100", "alc120", "rate", "items", "units"].forEach(g => Object.assign(o[g], d[g] || {}));
     if(d.holRate != null) o.holRate = d.holRate;
     ["wd", "sat", "hol"].forEach(k => Object.assign(o.min[k], (d.min || {})[k] || {}));
+    ["wd", "sat", "hol"].forEach(k => Object.assign(o.cmin[k], (d.cmin || {})[k] || {}));
+    if(Array.isArray(d.cutAdd)) o.cutAdd = d.cutAdd.slice();
   }
   return o;
 }
@@ -9616,6 +9929,7 @@ function tkaPhis(){
 function tkaSet(group, key, el){
   const T = tkaGet(), v = tkaNum(el.value);
   if(group === "holRate"){ T.holRate = v == null ? "" : v; }
+  else if(group.indexOf("cmin.") === 0){ const k = group.slice(5); if(v == null) delete T.cmin[k][key]; else T.cmin[k][key] = v; }
   else if(group.indexOf("min.") === 0){ const k = group.slice(4); if(v == null) delete T.min[k][key]; else T.min[k][key] = v; }
   else if(v == null) delete T[group][key]; else T[group][key] = v;
   tkaSave();
@@ -9670,12 +9984,93 @@ function tkaImport(ev){
   };
   rd.readAsText(f);
 }
+/* カッターの単価マスタに出す行（既定＋日報に出てきた区分＋手で足した区分） */
+const TKA_CUT_DEFAULT = [
+  ["ロードカッター", "アスファルト", 0, [50, 100, 150, 200]],
+  ["ロードカッター", "コンクリート", 0, [50, 100, 150, 200]],
+  ["目地カッター",   "",             3, [50]],
+  ["目地カッター",   "",             6, [50]],
+  ["目地カッター",   "",             8, [50]],
+  ["目地カッター",   "",            10, [50]],
+  ["エンジンカッター", "",           0, [50, 100, 150, 200]],
+  ["ウォールソー",   "",             0, [100, 200, 300, 400]]
+];
+function tkaCutName(kind, material, width, band){
+  return [kind, material || "", width ? "幅" + width + "㎜" : "", "〜" + band + "㎜"].filter(Boolean).join(" ");
+}
+function tkaCutParse(name){
+  const kind = CUT_KIND_ORDER.find(k => String(name).indexOf(k) === 0);
+  if(!kind || kind === "ワイヤーソー") return null;
+  const bm = String(name).match(/〜(\d+)㎜/);
+  if(!bm) return null;
+  const wm = String(name).match(/幅(\d+)㎜/);
+  const mat = ["アスファルト", "コンクリート"].find(x => String(name).indexOf(x) >= 0) || "";
+  return { kind, material: mat, width: wm ? Number(wm[1]) : 0, band: Number(bm[1]) };
+}
+function tkaCutItems(){
+  const out = new Map();
+  const add = (kind, material, width, band) => {
+    if(!(band > 0)) return;
+    const name = tkaCutName(kind, material, width, band);
+    if(out.has(name)) return;
+    out.set(name, {
+      name,
+      group: (material ? kind + "（" + material + "）" : kind) + (width ? "　幅" + width + "㎜" : ""),
+      band: "〜" + band + "㎜", unit: "m",
+      sort: [CUT_KIND_ORDER.indexOf(kind), material, width, band]
+    });
+  };
+  TKA_CUT_DEFAULT.forEach(([k, m, w, bands]) => bands.forEach(b => add(k, m, w, b)));
+  try{
+    getEffectiveRecords().forEach(r => {
+      if(detectType(r) !== "cutter") return;
+      (r.cuts || []).forEach(c => {
+        if(cutIsWire(c.kind)) return;
+        const b = Math.ceil(cutNum(c.depthMm) / CUT_DEPTH_STEP) * CUT_DEPTH_STEP;
+        add(c.kind, c.material || "", cutNum(c.widthMm) || 0, b);
+      });
+    });
+  }catch(e){}
+  try{
+    const T = tkaGet();
+    [...Object.keys(T.items || {}), ...(T.cutAdd || [])].forEach(n => {
+      const q = tkaCutParse(n);
+      if(q) add(q.kind, q.material, q.width, q.band);
+    });
+  }catch(e){}
+  const list = [...out.values()].sort((a, b) => {
+    for(let i = 0; i < 4; i++){
+      const x = a.sort[i], y = b.sort[i];
+      if(x !== y) return (typeof x === "number" && typeof y === "number") ? x - y : String(x).localeCompare(String(y), "ja");
+    }
+    return 0;
+  });
+  list.push({ name: "ワイヤーソー", group: "ワイヤーソー", band: "—（面積）", unit: "㎡", sort: [9, "", 0, 0] });
+  return list;
+}
+function tkaAddCutBand(){
+  const kind = (document.getElementById("tka-cut-kind") || {}).value || "";
+  const mat  = (document.getElementById("tka-cut-mat")  || {}).value || "";
+  const w    = Number((document.getElementById("tka-cut-width") || {}).value) || 0;
+  const d    = Number((document.getElementById("tka-cut-depth") || {}).value) || 0;
+  if(!kind || !(d > 0)){ showToast("⚠️ 種別と深さを入れてください"); return; }
+  const band = Math.ceil(d / CUT_DEPTH_STEP) * CUT_DEPTH_STEP;
+  const name = tkaCutName(kind, mat, w, band);
+  const T = tkaGet();
+  T.cutAdd = T.cutAdd || [];
+  if(!T.cutAdd.includes(name)) T.cutAdd.push(name);
+  tkaSave();
+  tkaRender();
+  showToast("✅ " + name + " の行を足しました");
+}
 function tkaRender(){
   const body = document.getElementById("tka-body");
   if(!body) return;
   const T = tkaGet();
   const val = v => (v == null || v === "") ? "" : esc(v);
-  const read = (group, key) => group === "holRate" ? T.holRate : (group.indexOf("min.") === 0 ? T.min[group.slice(4)][key] : T[group][key]);
+  const read = (group, key) => group === "holRate" ? T.holRate
+    : (group.indexOf("cmin.") === 0 ? (T.cmin[group.slice(5)] || {})[key]
+    : (group.indexOf("min.") === 0 ? T.min[group.slice(4)][key] : T[group][key]));
   const inp = (group, key, extra) => `<input type="number" inputmode="numeric" min="0" step="1" value="${val(read(group, key))}" ${extra || ""} oninput="tkaSet('${group}','${esc(key)}',this)" style="width:78px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;text-align:right;font-family:inherit;">`;
   let h = `<div class="hint" style="margin:6px 0;">ここに入れた単価が、納品書・請求書・内訳書のすべてに入ります。入力するとすぐ保存され、ほかのPCにも共有されます。空欄の項目は、帳票でも単価が空欄になります。</div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:10px 0 4px;">コア穿孔（1本あたり・円）</div>
@@ -9701,6 +10096,30 @@ function tkaRender(){
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>`;
+  h += `<div style="font-weight:800;font-size:13px;margin:14px 0 4px;">カッター工事（切断延長1mあたり・円／ワイヤーソーは1㎡あたり）</div>
+    <div class="hint" style="margin:0 0 6px;">切断深さは50㎜刻みの区分で引きます（切断深さ150㎜の明細 →「〜150㎜」の単価）。日報に出てきた区分は自動で行が増えます。</div>
+    <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>種別</th><th>深さ区分</th><th>単位</th><th>単価（円）</th></tr>`;
+  tkaCutItems().forEach(it => {
+    h += `<tr><td class="row-hd" style="text-align:left;">${esc(it.group)}</td><td>${esc(it.band)}</td><td>${esc(it.unit)}</td><td>${inp("items", it.name)}</td></tr>`;
+  });
+  h += `</table></div>
+    <div style="margin:6px 0 4px;font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      行を追加：
+      <select id="tka-cut-kind" style="padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;">` +
+      CUT_KIND_ORDER.filter(k => k !== "ワイヤーソー").map(k => `<option>${k}</option>`).join("") + `</select>
+      <select id="tka-cut-mat" style="padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;">
+        <option value="">材質なし</option><option>アスファルト</option><option>コンクリート</option></select>
+      <input id="tka-cut-width" type="number" min="0" placeholder="目地幅" style="width:72px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;"> ㎜
+      <input id="tka-cut-depth" type="number" min="0" placeholder="深さ" style="width:72px;padding:5px 6px;border:1.5px solid var(--border);border-radius:8px;"> ㎜まで
+      <button class="btn btn-outline" style="padding:5px 10px;" onclick="tkaAddCutBand()">追加</button>
+    </div>`;
+
+  h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">カッターの最低金額（1日・1現場ごと）</div>
+    <div class="pd-wrap"><table class="monthly-tbl pd-tbl" style="min-width:0;width:auto;"><tr><th>最低料金</th><th>カッター小計</th><th>諸経費</th><th>法定福利費</th><th>税抜き計</th></tr>`
+    + ["wd", "sat", "hol"].map(k => { const m = (T.cmin || {})[k] || {}; const sum = (tkaNum(m.cut) || 0) + (tkaNum(m.keihi) || 0) + (tkaNum(m.fukuri) || 0);
+        return `<tr><td class="row-hd pd-name">${UC_KIND_LABEL[k]}</td><td>${inp("cmin." + k, "cut")}</td><td>${inp("cmin." + k, "keihi")}</td><td>${inp("cmin." + k, "fukuri")}</td><td style="font-size:11px;color:var(--text2);">${sum ? "¥" + sum.toLocaleString("ja-JP") : "—"}</td></tr>`; }).join("")
+    + `</table></div><div class="hint">その日のカッターの金額（諸経費・法定福利費を足した税抜き計）がこの金額に届かないとき、その日を最低金額にします。空欄なら最低金額は当てません。</div>`;
+
   h += `<div style="font-weight:800;font-size:13px;margin:12px 0 4px;">常用の単価</div>
     <div class="hint" style="margin:0 0 6px;">入れておくと、常用の納品書・請求書・内訳書に単価が自動で入ります（空欄の項目は帳票でも空欄＝手入力）。残業が空欄のときは「人工の単価÷8×1.25」を1時間の単価にします。工具は集計表に出る名前と同じです。業者や値上がりで変わるときは、ここの数字を直すだけで次に出す帳票から反映されます（出した帳票は画面で直せます）。</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>項目</th><th>単位</th><th>単価（円）</th></tr>`;
