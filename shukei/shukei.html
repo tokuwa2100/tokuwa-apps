@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.58.0";
+const APP_VERSION   = "1.59.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -2646,8 +2646,9 @@ function aggregateCutRows(record){
   (record.cuts || []).forEach(c => {
     const k = cutRowKey(c);
     const q = cutIsWire(c.kind) ? cutNum(c.areaM2) : cutNum(c.lenM);
-    if(map.has(k)) map.get(k).qty += q;
-    else map.set(k, Object.assign({}, c, { qty: q, __key: k }));
+    const hm = cutNum(c.handM);
+    if(map.has(k)){ const m = map.get(k); m.qty += q; m.hand += hm; }
+    else map.set(k, Object.assign({}, c, { qty: q, hand: hm, __key: k }));
   });
   return [...map.values()];
 }
@@ -2704,6 +2705,60 @@ function cutMinOf(date){
     const v = (tkaNum(m.cut) || 0) + (tkaNum(m.keihi) || 0) + (tkaNum(m.fukuri) || 0);
     return v > 0 ? v : 0;
   }catch(e){ return 0; }
+}
+
+/* 目地カッターの金額は、目地カッター積算ツールと同じ決まりで出す（共有 cutter/settings の値を使う）。
+   1日（その現場への1回の出動）ごとに：直接工事費 → 法定福利費（最低額あり）・諸経費 → 最低金額（なめらかな下限）→ 休日割増（日祝）。
+   端部手切りは「手切り単価 × 延長」を m単価に盛り込む（10円単位に切上げ。延長0なら別に足す）。
+   1,000円未満の切捨ては期間の合計で1回だけ（最低金額は割らない）。 */
+const MEJI_ROUND = 1000;
+function mejiSettings(){
+  const s = cutMejiSet || {};
+  const n = (v, def) => { const x = Number(v); return (v === null || v === undefined || v === "" || !isFinite(x)) ? def : x; };
+  return { hu: n(s.hu, 0), fr: n(s.fr, 5) / 100, fmin: n(s.fmin, 0), gr: n(s.gr, 10) / 100,
+           min: n(s.min, 0), smooth: Math.max(0, n(s.smooth, 6000)), hr: n(s.hr, 25) / 100 };
+}
+/* items: その日の目地カッターの明細 [{qty(m), price(円/m)}]、handM: 端部手切りの延長(m)、hol: 日祝なら true */
+function mejiDayCalc(items, handM, hol, S){
+  S = S || mejiSettings();
+  const its = (items || []).filter(i => i.qty > 0 && i.price > 0);
+  const L = its.reduce((a, i) => a + i.qty, 0);
+  const hand = Math.round(S.hu * (handM || 0));
+  const one = its.length === 1;
+  // 明細が1つなら積算ツールと同じく手切りをm単価に盛り込む。複数の幅・深さがある日は手切りをそのまま足す
+  let rate = one ? its[0].price : 0;
+  if(one && hand) rate = Math.ceil(((rate * L + hand) / L) / 10 - 1e-9) * 10;
+  const handX = one ? 0 : hand;
+  const base = one ? rate * L : its.reduce((a, i) => a + i.qty * i.price, 0);
+  let C = Math.round(base + handX);
+  const Fof = c => Math.max(Math.round(c * S.fr), S.fmin);
+  const total = c => c + Fof(c) + Math.round(c * S.gr);
+  const Cof = t => { const c1 = t / (1 + S.fr + S.gr); return c1 * S.fr >= S.fmin ? c1 : (t - S.fmin) / (1 + S.gr); };
+  const MIN = S.min, h = S.smooth;
+  const Traw = total(C);
+  let Tt;
+  if(h === 0)              Tt = Math.max(MIN, Traw);
+  else if(Traw <= MIN - h) Tt = MIN;
+  else if(Traw >= MIN + h) Tt = Traw;
+  else                     Tt = MIN + Math.pow(Traw - MIN + h, 2) / (4 * h);
+  const adjusted = Tt > Traw;
+  if(adjusted){
+    const Cadj = Math.ceil(Cof(Tt));
+    if(one){ rate = Math.ceil(Cadj / L / 10) * 10; C = rate * L; }
+    else C = Cadj;
+    let guard = 0;
+    while(total(C) < MIN && guard++ < 1000){ if(one){ rate += 10; C = rate * L; } else C += 1; }
+  }
+  const F = Fof(C), G = Math.round(C * S.gr), sub = C + F + G;
+  const H = hol ? Math.round(sub * S.hr) : 0;
+  return { C, F, G, H, sub, tot: sub + H, MINh: hol ? Math.round(MIN * (1 + S.hr)) : MIN,
+           hand, rate: one ? rate : null, adjusted, raw: Traw };
+}
+/* 期間の合計に端数処理（1,000円未満の切捨て。最低金額の合計は割らない） */
+function mejiRound(sum, minSum){
+  let T = Math.floor(sum / MEJI_ROUND) * MEJI_ROUND;
+  if(T < minSum) T = Math.min(minSum, sum);
+  return T;
 }
 
 function renderCutterTable(records, site, month, range, statsGrid, tableArea) {
@@ -2797,13 +2852,27 @@ function cutPricePanel(records, rowKeys, gridByDate){
   const missing = rows.filter(r => r.price == null);
   const sub = rows.reduce((s, r) => s + (r.amt || 0), 0);
 
-  // 日ごとの小計（最低金額の判定用）
-  const byDate = {};
+  // 日ごとの小計（最低金額の判定用）。目地カッターは積算ツールと同じ計算にするので分けて持つ
+  const isMejiKey = k => cutRowLabel(k).kind === "目地カッター";
+  const byDate = {}, mejiByDate = {};
   rowKeys.forEach(k => {
     const p = cutPriceOf(k);
     if(p == null) return;
-    Object.entries(gridByDate[k]).forEach(([d, v]) => { byDate[d] = (byDate[d] || 0) + Math.round(v * p); });
+    const nm = cutPriceName(k);
+    Object.entries(gridByDate[k]).forEach(([d, v]) => {
+      if(isMejiKey(k)){
+        const day = mejiByDate[d] || (mejiByDate[d] = {});
+        if(!day[nm]) day[nm] = { qty: 0, price: p };
+        day[nm].qty += v;
+      }else byDate[d] = (byDate[d] || 0) + Math.round(v * p);
+    });
   });
+  // 端部手切り（目地カッター）の延長を日ごとに合計
+  const handByDate = {};
+  (records || []).forEach(r => (r.cuts || []).forEach(c => {
+    if(c && c.kind === "目地カッター" && cutNum(c.handM)) handByDate[r.date] = (handByDate[r.date] || 0) + cutNum(c.handM);
+  }));
+  const handTotal = Object.values(handByDate).reduce((a, v) => a + v, 0);
   let total = 0, minDays = [];
   Object.keys(byDate).sort().forEach(d => {
     const s = byDate[d];
@@ -2812,6 +2881,19 @@ function cutPricePanel(records, rowKeys, gridByDate){
     if(m > 0 && t < m){ total += m; minDays.push({ d, t, m }); }
     else total += t;
   });
+  const otherTotal = total;
+  // 目地カッター（積算ツールと同じ）
+  const MS = mejiSettings();
+  const mj = { C: 0, F: 0, G: 0, H: 0, tot: 0, minSum: 0, hand: 0, days: [], holDays: [], T: 0 };
+  Object.keys(mejiByDate).sort().forEach(d => {
+    const hol = ucDefaultKind(d) === "hol";
+    const r = mejiDayCalc(Object.values(mejiByDate[d]), handByDate[d] || 0, hol, MS);
+    mj.C += r.C; mj.F += r.F; mj.G += r.G; mj.H += r.H; mj.tot += r.tot; mj.minSum += r.MINh; mj.hand += r.hand;
+    if(r.adjusted) mj.days.push({ d, raw: r.raw, t: r.sub });
+    if(hol) mj.holDays.push(d);
+  });
+  const hasMeji = Object.keys(mejiByDate).length > 0;
+  if(hasMeji){ mj.T = mejiRound(mj.tot, mj.minSum); total += mj.T; }
 
   const yen = n => "¥" + Number(n).toLocaleString("ja-JP");
   let h = `<div class="tbl-section-title" style="margin-top:20px;">💰 金額（単価マスタの単価で計算。目地カッターは目地カッター積算ツールの単価表）</div>`;
@@ -2823,14 +2905,43 @@ function cutPricePanel(records, rowKeys, gridByDate){
       +  `<td>${r.price == null ? '<span style="color:#b45309;">—</span>' : yen(r.price)}</td>`
       +  `<td>${r.amt == null ? '<span style="color:#b45309;">—</span>' : yen(r.amt)}</td></tr>`;
   });
+  if(handTotal > 0){
+    h += `<tr><td class="row-hd" style="text-align:left;">目地カッター 端部手切り</td>`
+      +  `<td>${cutFmt(handTotal)}</td><td style="font-size:11px;">m</td>`
+      +  `<td>${MS.hu ? yen(MS.hu) : '<span style="color:#b45309;">—</span>'}</td>`
+      +  `<td style="font-size:11px;">目地の単価に含める</td></tr>`;
+  }
   h += `</table></div>`;
+  if(handTotal > 0 && !MS.hu){
+    h += `<div class="hint" style="color:#b45309;">端部手切りの単価（円/m）が積算ツールの単価設定に入っていないため、手切りの分は金額に入っていません。</div>`;
+  }
 
   if(missing.length === rows.length){
     h += `<div class="hint" style="color:#b45309;">単価マスタにカッターの単価がまだ入っていません。上の「単価マスタを見る・直す」に、この品名のとおり単価を入れると金額が出ます。</div>`;
   }else{
-    h += `<div style="margin:8px 0 0;font-size:13px;line-height:1.9;">`
-      +  `小計 <b>${yen(sub)}</b>　／　諸経費 10％・法定福利費 5％ を足した税抜き計 <b>${yen(total)}</b>`
-      +  `</div>`;
+    const otherSub = rows.filter(r => r.l.kind !== "目地カッター").reduce((s, r) => s + (r.amt || 0), 0);
+    h += `<div style="margin:8px 0 0;font-size:13px;line-height:1.9;">`;
+    if(!hasMeji){
+      h += `小計 <b>${yen(sub)}</b>　／　諸経費 10％・法定福利費 5％ を足した税抜き計 <b>${yen(total)}</b>`;
+    }else{
+      const pct = v => (Math.round(v * 1000) / 10) + "％";
+      h += `<b>目地カッター</b>（積算ツールと同じ計算）：直接工事費 ${yen(mj.C)}`
+        +  (mj.hand ? `（端部手切り ${yen(mj.hand)} を含む）` : "")
+        +  `　法定福利費 ${yen(mj.F)}（${pct(MS.fr)}${MS.fmin ? "・最低 " + yen(MS.fmin) : ""}）　諸経費 ${yen(mj.G)}（${pct(MS.gr)}）`
+        +  (mj.H ? `　休日割増 ${yen(mj.H)}（${pct(MS.hr)}）` : "")
+        +  `　→ ${yen(mj.tot)}`
+        +  (mj.T !== mj.tot ? `　端数処理 ${yen(mj.T - mj.tot)}` : "")
+        +  `　＝ <b>${yen(mj.T)}</b>`;
+      if(otherSub || otherTotal) h += `<br>目地カッター以外：小計 ${yen(otherSub)}　諸経費 10％・法定福利費 5％ を足して ${yen(otherTotal)}`;
+      h += `<br>税抜き計 <b>${yen(total)}</b>`;
+    }
+    h += `</div>`;
+    if(mj.days.length){
+      h += `<div class="hint">目地カッターで最低金額（${yen(MS.min)}）に寄せた日：` + mj.days.map(x => `${x.d.slice(5).replace("-", "/")}（${yen(x.raw)} → ${yen(x.t)}）`).join("　") + `</div>`;
+    }
+    if(mj.holDays.length){
+      h += `<div class="hint">日曜・祝日として休日割増を足した日：` + mj.holDays.map(d => d.slice(5).replace("-", "/")).join("　") + `</div>`;
+    }
     if(minDays.length){
       h += `<div class="hint">最低金額に当てた日：` + minDays.map(x => `${x.d.slice(5).replace("-", "/")}（${UC_KIND_LABEL[ucDefaultKind(x.d)]}　${yen(x.t)} → ${yen(x.m)}）`).join("　") + `</div>`;
     }
@@ -4137,9 +4248,15 @@ function cfBuildSheet(g){
       const l = cutRowLabel(c.__key);
       const cur = map.get(c.__key) || { kind: l.full, part: l.part, depth: l.depth, unit: l.unit, amount: 0, memo: "" };
       cur.amount = Math.round((cur.amount + c.qty) * 100) / 100;
+      if(c.hand) cur.hand = Math.round(((cur.hand || 0) + c.hand) * 100) / 100;
       if(c.memo && cur.memo.indexOf(c.memo) < 0) cur.memo = cur.memo ? cur.memo + "／" + c.memo : c.memo;
       map.set(c.__key, cur);
     }));
+    // 目地カッターの端部手切りは備考に「端部手切り ○m」と書く（確認書を直しても集計表の金額に効く）
+    map.forEach(cur => {
+      if(cur.hand){ const t = "端部手切り " + cutFmt(cur.hand) + "m"; cur.memo = cur.memo ? t + "／" + cur.memo : t; }
+      delete cur.hand;
+    });
     cuts.push(...[...map.keys()].sort(cutRowSort).map(k => map.get(k)));
   }
 
@@ -4756,6 +4873,7 @@ function cfSynthRecord(g, doc){
           lenM:    wire ? null : amt,
           widthMm: wm ? Number(wm[1]) : null,
           areaM2:  wire ? amt : null,
+          handM: (kind === "目地カッター" && (String(c.memo || "").match(/端部手切り\s*(\d+(?:\.\d+)?)\s*m/) || [])[1]) ? Number(String(c.memo).match(/端部手切り\s*(\d+(?:\.\d+)?)\s*m/)[1]) : null,
           memo: c.memo || ""
         };
       }).filter(c => (c.lenM || c.areaM2));

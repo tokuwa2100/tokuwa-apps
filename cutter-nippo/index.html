@@ -491,7 +491,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "cutternippo";
-const APP_VERSION   = "1.0.1";
+const APP_VERSION   = "1.1.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -588,7 +588,7 @@ const WORKER_NAMES = ["渡部","渡部（絵）","松沢","茂原","石井","外
    wire=true は「切断面積（㎡）」、false は「切断深さ（㎜）＋切断延長（m）」で入力する */
 const CUT_KINDS = [
   { name:"ロードカッター",  wire:false, width:false, fixedPart:"床", mats:["アスファルト","コンクリート"] },
-  { name:"目地カッター",    wire:false, width:true,  fixedPart:"床" },
+  { name:"目地カッター",    wire:false, width:true,  fixedPart:"床", hand:true },
   { name:"エンジンカッター", wire:false, width:false, fixedPart:null },
   { name:"ウォールソー",    wire:false, width:false, fixedPart:null },
   { name:"ワイヤーソー",    wire:true,  width:false, fixedPart:null }
@@ -596,6 +596,8 @@ const CUT_KINDS = [
 function kindDef(name){ return CUT_KINDS.find(k=>k.name===name) || null; }
 function isWire(name){ const d = kindDef(name); return !!(d && d.wire); }
 function hasWidth(name){ const d = kindDef(name); return !!(d && d.width); }
+/* 端部手切り（壁際などを手で切った延長 m）を入れる種別（目地カッター） */
+function hasHand(name){ const d = kindDef(name); return !!(d && d.hand); }
 /* 床しかない種別（ロードカッター・目地カッター）は部位の選択を出さない */
 function fixedPart(name){ const d = kindDef(name); return (d && d.fixedPart) ? d.fixedPart : null; }
 /* 材質を選ぶ種別（ロードカッター＝アスファルト／コンクリート） */
@@ -782,6 +784,12 @@ function addCutRow(){
                placeholder="例：8" oninput="this.classList.remove('err')" />
       </div>
 
+      <div class="cell-hand hidden">
+        <div class="smallLabel">端部手切り（m・任意）</div>
+        <input class="k-hand" type="number" min="0" step="0.1" inputmode="decimal"
+               placeholder="例：2" oninput="this.classList.remove('err')" />
+      </div>
+
       <div class="cell-area hidden">
         <div class="smallLabel">切断面積（㎡）</div>
         <input class="k-area" type="number" min="0" step="0.01" inputmode="decimal"
@@ -836,6 +844,7 @@ function applyKindFields(row){
   const kind = sel ? sel.dataset.value : "";
   const wire = isWire(kind);
   const width = hasWidth(kind);
+  const hand  = hasHand(kind);
   const fixed = fixedPart(kind);
   const mats  = kindMats(kind);
 
@@ -859,6 +868,8 @@ function applyKindFields(row){
   row.querySelector(".cell-len").classList.toggle("hidden", wire);
   row.querySelector(".cell-area").classList.toggle("hidden", !wire);
   row.querySelector(".cell-width").classList.toggle("hidden", !width);
+  row.querySelector(".cell-hand").classList.toggle("hidden", !hand);
+  if(!hand){ const hd = row.querySelector(".k-hand"); hd.value = ""; hd.classList.remove("err"); }
 
   if(wire){
     ["k-depth","k-len","k-width"].forEach(c=>{
@@ -896,7 +907,7 @@ function toggleOneOfTwo(el){
 
 /* 行が空（未使用）かどうか */
 function cutRowEmpty(r){
-  const vals = ["k-depth","k-len","k-width","k-area"].map(c=>r.querySelector("."+c).value);
+  const vals = ["k-depth","k-len","k-width","k-hand","k-area"].map(c=>r.querySelector("."+c).value);
   const memo = (r.querySelector(".k-memo").value || "").trim();
   return vals.every(v=>v==="") && !memo;
 }
@@ -940,6 +951,7 @@ function collectData(){
     const depthMm = numOrNull(r.querySelector(".k-depth").value);
     const lenM    = numOrNull(r.querySelector(".k-len").value);
     const widthMm = numOrNull(r.querySelector(".k-width").value);
+    const handM   = numOrNull(r.querySelector(".k-hand").value);
     const areaM2  = numOrNull(r.querySelector(".k-area").value);
     const memo    = (r.querySelector(".k-memo").value || "").trim();
 
@@ -954,6 +966,7 @@ function collectData(){
       depthMm: isWire(kind) ? null : depthMm,
       lenM:    isWire(kind) ? null : lenM,
       widthMm: hasWidth(kind) ? widthMm : null,
+      handM:   hasHand(kind) ? handM : null,       // 端部手切り（m）
       areaM2:  isWire(kind) ? areaM2 : null,
       memo
     });
@@ -982,7 +995,7 @@ function depthText(c){
 }
 function qtyText(c){
   if(isWire(c.kind)) return fmtNum(c.areaM2) + " ㎡";
-  return fmtNum(c.lenM) + " m";
+  return fmtNum(c.lenM) + " m" + (c.handM ? "（端部手切り " + fmtNum(c.handM) + " m）" : "");
 }
 
 /* =============================
@@ -1003,10 +1016,11 @@ function aggregateCuts(data){
 
     const cur = map.get(key) || {
       kind:c.kind, material:c.material, part:c.part, depthMm:c.depthMm, widthMm:c.widthMm,
-      totalLen:0, totalArea:0
+      totalLen:0, totalArea:0, totalHand:0
     };
     if(isWire(c.kind)) cur.totalArea += (c.areaM2 || 0);
     else               cur.totalLen  += (c.lenM   || 0);
+    cur.totalHand += (c.handM || 0);
     map.set(key, cur);
   });
 
@@ -1186,7 +1200,7 @@ function goConfirm(){
         tbody.appendChild(trK);
       }
       const isW = isWire(a.kind);
-      const qty = isW ? (fmtNum(a.totalArea) + " ㎡") : (fmtNum(a.totalLen) + " m");
+      const qty = isW ? (fmtNum(a.totalArea) + " ㎡") : (fmtNum(a.totalLen) + " m" + (a.totalHand ? "（端部手切り " + fmtNum(a.totalHand) + " m）" : ""));
       const dep = isW ? "—"
         : ((a.depthMm ? "D=" + fmtNum(a.depthMm) + "㎜" : "—")
            + (a.widthMm ? "（幅" + fmtNum(a.widthMm) + "㎜）" : ""));
@@ -2395,7 +2409,7 @@ function renderReportBody(p){
     agg.forEach((a, i) => {
       if(kindLabel(a) !== cur){ cur = kindLabel(a); h += `<tr class="mat"><td colspan="3">【${e(cur)}】</td></tr>`; }
       const isW = isWire(a.kind);
-      const qty = isW ? (fmtNum(a.totalArea) + " ㎡") : (fmtNum(a.totalLen) + " m");
+      const qty = isW ? (fmtNum(a.totalArea) + " ㎡") : (fmtNum(a.totalLen) + " m" + (a.totalHand ? "（端部手切り " + fmtNum(a.totalHand) + " m）" : ""));
       const dep = isW ? "—"
         : ((a.depthMm ? "D=" + fmtNum(a.depthMm) + "㎜" : "—")
            + (a.widthMm ? "（幅" + fmtNum(a.widthMm) + "㎜）" : ""));
