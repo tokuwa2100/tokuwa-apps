@@ -329,6 +329,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         </div>
       </div>
 
+      <div class="section">
+        <h2>高速道路</h2>
+        <div class="pillrow" id="hwUseRow">
+          <div class="pill" id="hwNo"  onclick="setHighway(false)">使用なし</div>
+          <div class="pill" id="hwYes" onclick="setHighway(true)">使用あり</div>
+        </div>
+        <div id="hwArea" class="hidden">
+          <div id="hwList"></div>
+          <div style="margin-top:10px;">
+            <button class="btn btn-outline" type="button" onclick="addHighway()">＋ 区間を追加</button>
+          </div>
+        </div>
+        <div class="hint">※使用した場合は入口・出口ICを入力してください。</div>
+      </div>
+
       <div class="footer">
         <button class="btn" type="button" onclick="goConfirm()">作業確認</button>
       </div>
@@ -405,6 +420,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               </tr>
             </thead>
             <tbody id="c-cutTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:16px;border-left:5px solid var(--orange);padding-left:8px">高速道路</h2>
+        <div id="c-hwNone" class="muted">（使用なし）</div>
+        <div id="c-hwWrap" class="hidden" style="overflow:auto">
+          <table>
+            <thead><tr><th>区間</th><th class="nowrap">区分</th><th class="nowrap">支払</th></tr></thead>
+            <tbody id="c-hwTbody"></tbody>
           </table>
         </div>
       </div>
@@ -491,7 +517,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "cutternippo";
-const APP_VERSION   = "1.1.0";
+const APP_VERSION   = "1.2.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -981,6 +1007,8 @@ function collectData(){
     zanzaiNote,
     otherNote,
     cuts,
+    useHighway,
+    highway: collectHighway(),
     workers
   };
 }
@@ -1052,6 +1080,52 @@ function totalsByKind(data){
 /* =============================
   画面遷移
 ============================= */
+/* =============================
+  高速道路（コア・常用・アンカーの日報と同じ形）
+============================= */
+let useHighway = null; // null/true/false
+function setHighway(v){
+  useHighway = v;
+  document.getElementById("hwNo").classList.toggle("active", v===false);
+  document.getElementById("hwYes").classList.toggle("active", v===true);
+  document.getElementById("hwUseRow").classList.remove("err");
+  document.getElementById("hwArea").classList.toggle("hidden", v!==true);
+  if(v===true && document.querySelectorAll("#hwList .hwRow").length===0) addHighway();
+}
+function addHighway(){
+  const div = document.createElement("div");
+  div.className = "hwRow";
+  div.innerHTML = `
+    <div class="hwGrid">
+      <div><div class="smallLabel">入口IC</div><input class="h-from" type="text" placeholder="例：上越IC" /></div>
+      <div><div class="smallLabel">出口IC</div><input class="h-to" type="text" placeholder="例：長岡IC" /></div>
+      <div><div class="smallLabel">区分</div>
+        <select class="h-trip"><option>往復</option><option>片道</option></select></div>
+      <div><div class="smallLabel">支払</div>
+        <select class="h-pay"><option>ETC</option><option>現金</option><option>その他</option></select></div>
+      <div class="hdel"><button class="btn btn-gray btn-sm" type="button" onclick="this.closest('.hwRow').remove()">削除</button></div>
+    </div>`;
+  document.getElementById("hwList").appendChild(div);
+}
+function collectHighway(){
+  const list = [];
+  if(useHighway !== true) return list;
+  document.querySelectorAll("#hwList .hwRow").forEach(row=>{
+    const from = (row.querySelector(".h-from").value || "").trim();
+    const to   = (row.querySelector(".h-to").value   || "").trim();
+    if(!from && !to) return; // 空行
+    list.push({ from, to, trip: row.querySelector(".h-trip").value, pay: row.querySelector(".h-pay").value });
+  });
+  return list;
+}
+function resetHighway(){
+  useHighway = null;
+  document.getElementById("hwNo").classList.remove("active");
+  document.getElementById("hwYes").classList.remove("active");
+  document.getElementById("hwArea").classList.add("hidden");
+  document.getElementById("hwList").innerHTML = "";
+}
+
 function goConfirm(){
   // ===== 必須チェック（未記入は赤で表示） =====
   document.querySelectorAll(".err").forEach(el=>el.classList.remove("err"));
@@ -1112,6 +1186,23 @@ function goConfirm(){
       if(!(parseFloat(l.value) > 0)) mark(l);
     }
   });
+
+  // 高速道路：使用有無は必須、使用ありなら区間必須
+  if(useHighway === null) mark(document.getElementById("hwUseRow"));
+  if(useHighway === true){
+    let filled = 0;
+    document.querySelectorAll("#hwList .hwRow").forEach(row=>{
+      const f = row.querySelector(".h-from"), t = row.querySelector(".h-to");
+      if(!(f.value||"").trim() && !(t.value||"").trim()) return;
+      filled++;
+      if(!(f.value||"").trim()) mark(f);
+      if(!(t.value||"").trim()) mark(t);
+    });
+    if(filled === 0){
+      const first = document.querySelector("#hwList .hwRow .h-from");
+      if(first) mark(first); else mark(document.getElementById("hwUseRow"));
+    }
+  }
 
   if(errEls.length){
     showToast("赤色の未記入箇所を入力してください", true);
@@ -1223,6 +1314,26 @@ function goConfirm(){
           + `<td class="nowrap"><b>${escapeHtml(sum)}</b></td>`;
         tbody.appendChild(trS);
       }
+    });
+  }
+
+  // 高速道路
+  const hNone = document.getElementById("c-hwNone");
+  const hWrap = document.getElementById("c-hwWrap");
+  const hBody = document.getElementById("c-hwTbody");
+  hBody.innerHTML = "";
+  if(!data.highway.length){
+    hNone.classList.remove("hidden");
+    hWrap.classList.add("hidden");
+  }else{
+    hNone.classList.add("hidden");
+    hWrap.classList.remove("hidden");
+    data.highway.forEach(h=>{
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${escapeHtml(h.from)} ⇄ ${escapeHtml(h.to)}</td>`
+        + `<td class="nowrap">${escapeHtml(h.trip)}</td>`
+        + `<td class="nowrap">${escapeHtml(h.pay)}</td>`;
+      hBody.appendChild(tr);
     });
   }
 
@@ -2101,6 +2212,7 @@ function newReport(){
 
   document.getElementById("cutRows").innerHTML = "";
   addCutRow();
+  resetHighway();
 
   // 署名クリア
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -2449,7 +2561,17 @@ function renderReportBody(p){
     h += `</tbody></table>`;
   }
 
+  h += renderReportHighway(p);
   return h;
+}
+
+function renderReportHighway(p){
+  const e = rptEsc, hw = p.highway || [];
+  let h = `<div class="rp-sec">高速道路</div>`;
+  if(!hw.length) return h + `<div class="rp-muted">（使用なし）</div>`;
+  h += `<table class="rp-t"><thead><tr><th>区間</th><th class="rp-nw">区分</th><th class="rp-nw">支払</th></tr></thead><tbody>`;
+  hw.forEach(x => { h += `<tr><td>${e(x.from)} ⇄ ${e(x.to)}</td><td class="rp-nw">${e(x.trip)}</td><td class="rp-nw">${e(x.pay)}</td></tr>`; });
+  return h + `</tbody></table>`;
 }
 
 </script>
