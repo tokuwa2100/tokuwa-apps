@@ -475,6 +475,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-tbl tr.dc-h td { border-left: 1px solid #000; }
 .dc-tbl tr.dc-s td { background: #fafafa; }
 .dc-auto { font-size: 8pt; padding: 0 4px; border: 1px solid #9aa; border-radius: 4px; background: #fff; cursor: pointer; color: #1565c0; }
+.dc-rtc { display: flex; align-items: center; gap: 1mm; }
+.dc-rtc > .dc-in { flex: 1; }
+.dc-rt { display: inline-flex; gap: 0.8mm; flex: none; }
+.dc-rt button { width: 5mm; height: 5mm; padding: 0; font-size: 9pt; line-height: 1; border: 1px solid #9aa; border-radius: 3px; background: #fff; color: #1565c0; cursor: pointer; }
+.dc-rt button.del { color: #c62828; }
 .dc-in { width: 100%; border: none; border-bottom: 1px dashed #9aa; background: #fffbe6; font: inherit; color: inherit; padding: 0; box-sizing: border-box; min-width: 0; }
 .dc-in.n { text-align: right; } .dc-in.u, .dc-in.dd, .dc-in.dn { text-align: center; }
 .dc-in.dd, .dc-in.dn { font-size: 8.5pt; }
@@ -1050,7 +1055,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     <div id="dc-pick" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-nh" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid #ffb74d;border-radius:8px;background:#fffaf0;max-height:46vh;overflow:auto;"></div>
     <div id="dc-prev" style="display:none;background:#e5e7eb;padding:10px;overflow:auto;"></div>
-    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます）。直すと金額もその場で計算し直します。一式などで単価を入れないときは、金額の欄に直接金額を入れられます（単価を入れると数量×単価の計算に戻ります）。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
+    <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます。行の右の「＋」でその下に1行差し込み、「×」でその行を消せます）。直すと金額もその場で計算し直します。一式などで単価を入れないときは、金額の欄に直接金額を入れられます（単価を入れると数量×単価の計算に戻ります）。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
     <div id="dc-body"></div>
   </div>
 </div>
@@ -1062,7 +1067,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.61.2";
+const APP_VERSION   = "1.62.0";
 const APP_BUILD     = "2026-12-18";
 
 (function(){
@@ -11312,6 +11317,8 @@ function dcSheetHtml(d, edit){
   }
   const tblOpen = `<table class="dc-tbl${isSk ? " dc-sk" : ""}"><colgroup>${(isUchi ? [5,28,17,8,7,11,12,12] : isSk ? [12,11,31,8,7,11,12,8] : [44,9,8,12,14,13]).map(w => `<col style="width:${w}%">`).join("")}</colgroup><tr>${isUchi ? "<th>№</th>" : ""}${isSk ? "<th>伝票日付</th><th>伝票No.</th>" : ""}<th>${isMi ? "名称" : isUchi ? "名　称" : "品番・品名"}</th>${isUchi ? (isMi ? "<th>仕様</th>" : "<th>規格・寸法</th>") : ""}<th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>${isUchi ? "摘要" : "備考"}</th></tr>`;
   const trs = [], blank = [];
+  // 編集画面だけ、行の右に「＋」（下に1行差し込む）と「×」（行を消す）を出す。印刷には出ない
+  const rt = (html, i) => edit ? `<div class="dc-rtc">${html}<span class="dc-rt"><button type="button" onclick="dcRowIns(${i})" title="この行の下に1行差し込む">＋</button><button type="button" class="del" onclick="dcRowDel(${i})" title="この行を消す">×</button></span></div>` : html;
   let no = 0;
   d.rows.forEach((r, i) => {
     const head = r.kind === "head";
@@ -11320,7 +11327,7 @@ function dcSheetHtml(d, edit){
     // 見出しの行（現場名・施工日・断り書き）は、品名の欄が狭くて切れないよう、行をまたいで1つの欄にする
     if(head && !(isUchi && String(r.spec || "").trim())){
       const ncol = isUchi ? 8 : isSk ? 8 : 6;
-      trs.push(`<tr class="dc-h"><td class="l" colspan="${ncol}">${inp(nm, "nm", `data-i="${i}" data-k="name"` + (isMi ? ` placeholder="工種名を入れる（例：コア穿孔工）" style="font-weight:800;"` : ""))}</td></tr>`);
+      trs.push(`<tr class="dc-h"><td class="l" colspan="${ncol}">${rt(inp(nm, "nm", `data-i="${i}" data-k="name"` + (isMi ? ` placeholder="工種名を入れる（例：コア穿孔工）" style="font-weight:800;"` : "")), i)}</td></tr>`);
       return;
     }
     trs.push(`<tr${head ? ' class="dc-h"' : ""}>`
@@ -11332,7 +11339,7 @@ function dcSheetHtml(d, edit){
       + `<td class="c">${head ? "" : inp(r.unit, "u", `data-i="${i}" data-k="unit"`)}</td>`
       + `<td class="r">${head ? "" : inp(r.price, "n", `data-i="${i}" data-k="price"`)}</td>`
       + `<td class="r money" data-amt="${i}">${(edit && !head) ? `<input class="dc-in n" value="${r.amt == null ? "" : dcInVal(r.amt, FMTV.amt.d)}" data-i="${i}" data-k="amt" oninput="dcEdit(this)" onchange="dcEdit(this)" onblur="dcTidy(this)" title="単価が無いときは金額を直接入れられます（一式など）">` : dcYen(r.amt)}</td>`
-      + `<td class="l">${inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`)}</td></tr>`);
+      + `<td class="l">${rt(inp(r.memo || "", "mm", `data-i="${i}" data-k="memo"`), i)}</td></tr>`);
   });
   d.sums.forEach((s, k) => {
     const nm = String(s.name || "").trim();
@@ -11750,6 +11757,24 @@ function dcAddHead(){
 function dcAddRows(){
   if(!dcDoc) return;
   for(let k = 0; k < 5; k++) dcDoc.rows.push(dcBlankRow());
+  dcDirty = true; dcSavedNote(""); dcRefresh();
+}
+/* 行の「＋」：その行のすぐ下に空いた行を1行差し込む（次の見出しより前の工種にも行を足せる） */
+function dcRowIns(i){
+  if(!dcDoc || !dcDoc.rows[i]) return;
+  dcDoc.rows.splice(i + 1, 0, dcBlankRow());
+  dcDirty = true; dcSavedNote(""); dcRefresh();
+  const el = document.querySelector(`#dc-body input[data-i="${i + 1}"][data-k="name"]`); if(el) el.focus();
+}
+/* 行の「×」：その行を消す。何か入っている行は、消す前に確かめる */
+function dcRowDel(i){
+  if(!dcDoc) return;
+  const r = dcDoc.rows[i]; if(!r) return;
+  const nm = [r.name, r.spec].map(x => String(x || "").trim()).filter(Boolean).join("　");
+  const has = nm || r.qty != null || r.price != null || r.amtFixed != null || String(r.memo || "").trim();
+  if(has && !confirm(`この行を消しますか？\n\n${nm || "（品名なし）"}${r.amt != null ? "　" + dcYen(r.amt) + "円" : ""}`)) return;
+  dcDoc.rows.splice(i, 1);
+  if(!dcDoc.rows.length) dcDoc.rows.push(dcBlankRow());
   dcDirty = true; dcSavedNote(""); dcRefresh();
 }
 /* =========================================================
