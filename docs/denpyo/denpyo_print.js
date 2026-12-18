@@ -152,7 +152,8 @@
 .dp-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
 .dp-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
 .dp-from.dp-has-st { position: relative; }
-.dp-from img.dp-seal2 { position: absolute; right: -7mm; top: -10mm; width: 22mm; height: 22mm; object-fit: contain; opacity: .9; }
+.dp-from .dp-co2 { position: relative; display: inline-block; }
+.dp-from .dp-co2 img.dp-seal2 { position: absolute; right: -18mm; top: 50%; transform: translateY(-50%); width: 22mm; height: 22mm; object-fit: contain; opacity: .9; }
 .dp-tanto2 { margin: 2mm 0 0 auto; width: 16mm; height: 17mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
 .dp-tanto2 img { width: 13mm; height: 13mm; object-fit: contain; display: block; margin: 0 auto; }
 .dp-lead { margin-top: 4mm; font-size: 10pt; }
@@ -300,10 +301,9 @@
       ${to.code ? `<div class="dp-code">お客様コードNo. ${esc(to.code)}</div>` : ""}
     </div>
     <div class="dp-from${st ? " dp-has-st" : ""}">
-      <b>${esc(fr.name || "")}</b><br>${esc(fr.rep || "")}<br>〒${esc(fr.zip || "")}　${esc(fr.addr || "")}<br>
+      ${st && st.seal ? `<span class="dp-co2"><b>${esc(fr.name || "")}</b><img class="dp-seal2" src="${esc(fr.seal || (IMG + "shain.png"))}" alt=""${FB("shain")}></span>` : `<b>${esc(fr.name || "")}</b>`}<br>${esc(fr.rep || "")}<br>〒${esc(fr.zip || "")}　${esc(fr.addr || "")}<br>
       TEL. ${esc(fr.tel || "")}<br>FAX. ${esc(fr.fax || "")}<br>${fr.reg ? "登録番号：" + esc(fr.reg) : ""}
-      ${st ? (st.seal ? `<img class="dp-seal2" src="${esc(fr.seal || (IMG + "shain.png"))}" alt=""${FB("shain")}>` : "")
-           + `<div class="dp-tanto2">担当${st.tanto ? `<img src="${esc(fr.tantoSeal || (IMG + "tanto.png"))}" alt=""${FB("tanto")}>` : ""}</div>`
+      ${st ? `<div class="dp-tanto2">担当${st.tanto ? `<img src="${esc(fr.tantoSeal || (IMG + "tanto.png"))}" alt=""${FB("tanto")}>` : ""}</div>`
          : `<div class="dp-stamp"><span></span><span></span></div>`}
     </div>
   </div>
