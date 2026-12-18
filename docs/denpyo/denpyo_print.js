@@ -151,7 +151,7 @@
 .dp-from b { font-size: 11pt; }
 .dp-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
 .dp-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
-.dp-from.dp-has-st { position: relative; }
+.dp-from.dp-has-st { position: relative; margin-top: 9mm; }   /* 角印が上の線にかからないよう、自社の欄を少し下げる */
 .dp-from .dp-co2 { position: relative; display: inline-block; }
 .dp-from .dp-co2 img.dp-seal2 { position: absolute; right: -18mm; top: 50%; transform: translateY(-50%); width: 22mm; height: 22mm; object-fit: contain; opacity: .9; }
 .dp-tanto2 { margin: 2mm 0 0 auto; width: 16mm; height: 17mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
