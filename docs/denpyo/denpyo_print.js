@@ -57,8 +57,8 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = v => { if (v == null || v === "") return null; const t = String(v).normalize("NFKC").replace(/[,\s円¥￥]/g, "").replace(/[−ー―－]/g, "-"); const m = t.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
   const r2  = v => (v == null || !isFinite(v)) ? v : Math.round(v * 100) / 100;      // 数量・単価は小数点第2位まで
-  const yen = v => (v == null || v === "") ? "" : r2(Number(v)).toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const qty = v => (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const yen = v => (v == null || v === "") ? "" : r2(Number(v)).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+  const qty = v => (v == null || v === "") ? "" : (Math.round(v * 100) / 100).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
 
   /* 列ごとの表示（寄せ方 a: "l"左・"c"中央・"r"右、小数 d: "auto"＝最大2桁・0・1・2＝その桁にそろえる）。doc.fmt で変えられる */
   const FMT = { name: { a: "l" }, spec: { a: "l" }, memo: { a: "l" }, qty: { a: "r", d: "auto" }, unit: { a: "c" }, price: { a: "r", d: "auto" }, amt: { a: "r", d: 0 } };
@@ -66,7 +66,7 @@
   const digits = d => (d === "auto" || d == null || d === "") ? 2 : Math.max(0, Math.min(2, Number(d) || 0));
   const rnd = (v, d) => { if (v == null || !isFinite(v)) return v; const p = Math.pow(10, digits(d)); return Math.round(v * p) / p; };
   const fnum = (v, d) => { if (v == null || v === "" || !isFinite(Number(v))) return ""; const n = rnd(Number(v), d);
-    return (d === "auto" || d == null || d === "") ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : n.toLocaleString(undefined, { minimumFractionDigits: digits(d), maximumFractionDigits: digits(d) }); };
+    return (d === "auto" || d == null || d === "") ? n.toLocaleString("ja-JP", { maximumFractionDigits: 2 }) : n.toLocaleString("ja-JP", { minimumFractionDigits: digits(d), maximumFractionDigits: digits(d) }); };
   const isLine  = r => r && r.kind !== "head";
   const isNinku = r => isLine(r) && (String(r.unit || "").trim() === "人工" || String(r.name || "").trim() === "常用");
   const isOt    = r => isLine(r) && /^残業/.test(String(r.name || "").trim());

@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.61.1";
+const APP_VERSION   = "1.61.2";
 const APP_BUILD     = "2026-12-18";
 
 (function(){
@@ -10638,7 +10638,7 @@ function dcNum(v){
   const n = Number(m[0]);
   return isFinite(n) ? n : null;
 }
-function dcYen(v){ return (v == null || v === "") ? "" : (Math.round(Number(v) * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
+function dcYen(v){ return (v == null || v === "") ? "" : (Math.round(Number(v) * 100) / 100).toLocaleString("ja-JP", { maximumFractionDigits: 2 }); }
 /* 数量・単価は小数点第2位まで（それより下は四捨五入）。画面・印刷・計算をそろえる */
 function dcR2(v){ return (v == null || v === "" || !isFinite(Number(v))) ? v : Math.round(Number(v) * 100) / 100; }
 /* =========================================================
@@ -10656,8 +10656,8 @@ function dcFmt(){
 }
 function dcDig(d){ return (d === "auto" || d == null || d === "") ? 2 : Math.max(0, Math.min(2, Number(d) || 0)); }
 function dcRnd(v, d){ if(v == null || v === "" || !isFinite(Number(v))) return v; const p = Math.pow(10, dcDig(d)); return Math.round(Number(v) * p) / p; }
-/* 入力欄に見せる形（桁区切りなし。桁をそろえる設定なら 1.50 のように） */
-function dcInVal(v, d){ if(v == null || v === "" || !isFinite(Number(v))) return v == null ? "" : v; const n = dcRnd(v, d); return (d === "auto" || d == null || d === "") ? String(n) : n.toFixed(dcDig(d)); }
+/* 入力欄に見せる形（3桁ごとにカンマ。桁をそろえる設定なら 1,234.50 のように）。読み取りは dcNum がカンマを外す */
+function dcInVal(v, d){ if(v == null || v === "" || !isFinite(Number(v))) return v == null ? "" : v; const n = dcRnd(v, d); return (d === "auto" || d == null || d === "") ? n.toLocaleString("ja-JP", { maximumFractionDigits: 2 }) : n.toLocaleString("ja-JP", { minimumFractionDigits: dcDig(d), maximumFractionDigits: dcDig(d) }); }
 /* 入力欄がどの列か（寄せ方・桁の設定を引く） */
 function dcFmtCol(el){
   const k = el.dataset.k || "", f = el.dataset.f || "";
@@ -11344,7 +11344,7 @@ function dcSheetHtml(d, edit){
     const ctl = edit ? `<input type="checkbox" class="dc-son" ${s.off ? "" : "checked"} onchange="dcSumToggle(${k}, this.checked)" title="☑で帳票に出す">` : "";
     const priceCell = !edit ? "" : isRate
       ? `<input class="dc-in n" style="width:62%;" value="${esc(s.rate == null ? "" : s.rate)}" placeholder="${esc(defRate)}" data-sn="${k}" data-f="rate" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)" title="率（%）。空なら既定">%`
-      : (isAdj ? "" : `<input class="dc-in n" value="${esc(s.price == null ? "" : s.price)}" data-sn="${k}" data-f="price" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)" onblur="dcTidy(this)" title="単価（入れると数量×単価で金額）">`);
+      : (isAdj ? "" : `<input class="dc-in n" value="${esc(s.price == null ? "" : dcInVal(s.price, "auto"))}" data-sn="${k}" data-f="price" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)" onblur="dcTidy(this)" title="単価（入れると数量×単価で金額）">`);
     const tools = edit ? `<span class="dc-stools"><button class="dc-auto" onclick="dcSumMove(${k},-1)" title="上へ">▲</button><button class="dc-auto" onclick="dcSumMove(${k},1)" title="下へ">▼</button>${dcSumCanAuto(s) ? `<button class="dc-auto" onclick="dcSumAuto(${k})" title="自動計算に戻す">自動に戻す</button>` : ""}</span>` : "";
     trs.push(`<tr class="dc-s"${dim}>` + (isUchi ? `<td></td>` : "") + (isSk ? `<td></td><td></td>` : "")
       + `<td class="l">${edit ? `<span style="display:flex;align-items:center;gap:3px;">${ctl}<input class="dc-in nm" value="${esc(s.name)}" data-sn="${k}" data-f="name" oninput="dcEditSumText(this)" onchange="dcEditSumText(this)"></span>` : esc(s.name)}</td>` + (isUchi ? `<td></td>` : "")
@@ -11354,10 +11354,10 @@ function dcSheetHtml(d, edit){
       + `<td class="r money" data-samt="${k}">${edit ? `<input class="dc-in n" value="${s.amt == null ? "" : dcInVal(s.amt, FMTV.amt.d)}" data-s="${k}" oninput="dcEditSum(this)" onchange="dcEditSum(this)" onblur="dcTidy(this)" title="金額を直接直せます（自動計算は止まります）">` : esc(dcYen(s.amt))}</td><td class="l" data-stool="${k}">${tools}</td></tr>`);
   });
   const uk = d.ukeoi;
-  const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : val)}" data-u="${k}" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
+  const ukIn = (k, val) => edit ? `<input class="dc-in n" value="${esc(val == null ? "" : dcInVal(val, "auto"))}" data-u="${k}" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(dcNum(val)));
   const ukeoiHtml = !uk ? "" : `<table class="dc-uk">
       <tr><th>取極金額</th><td class="r">${ukIn("torikime", uk.torikime)}</td><th>出来高率</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.rate == null ? (uk.rateCalc == null ? "" : uk.rateCalc) : uk.rate)}" data-u="rate" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)">` : esc(uk.rateCalc == null ? "" : uk.rateCalc)}％</td></tr>
-      <tr><th>出来高累計</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(uk.ruikei == null ? (uk.ruikeiCalc == null ? "" : uk.ruikeiCalc) : uk.ruikei)}" data-u="ruikei" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(uk.ruikeiCalc))}</td><th>既払金額</th><td class="r">${ukIn("kibarai", uk.kibarai)}</td></tr>
+      <tr><th>出来高累計</th><td class="r">${edit ? `<input class="dc-in n" value="${esc(dcInVal(uk.ruikei == null ? (uk.ruikeiCalc == null ? "" : uk.ruikeiCalc) : uk.ruikei, "auto"))}" data-u="ruikei" oninput="dcEditUkeoi(this)" onchange="dcEditUkeoi(this)" onblur="dcTidy(this)">` : esc(dcYen(uk.ruikeiCalc))}</td><th>既払金額</th><td class="r">${ukIn("kibarai", uk.kibarai)}</td></tr>
       <tr class="dc-uk-now"><th>今回ご請求額</th><td class="r money" colspan="3">${esc(dcYen(uk.konkai))}</td></tr>
     </table>`;
   const foot = isMi ? "" : ukeoiHtml + `<div class="dc-foot">
@@ -11399,7 +11399,7 @@ function dcTidy(el){
   if(el.value.trim() === "") return;
   const n = dcNum(el.value);
   const col = dcFmtCol(el);
-  if(n != null) el.value = col ? dcInVal(n, dcFmt()[col].d) : String(dcR2(n));
+  if(n != null) el.value = col ? dcInVal(n, dcFmt()[col].d) : dcInVal(n, "auto");
 }
 function dcEditMi(el){
   if(!dcDoc || !dcDoc.mitsumori) return;
@@ -11556,7 +11556,7 @@ function dcEdit(el){
   if(k === "name" && dcDoc.kind !== "uchiwake" && dcDoc.kind !== "mitsumori") r.spec = "";   // 納品書・請求書は品名と規格を1つの欄で持つ
   // 見積書：品名を打ったら単価マスタ（そのほかの項目・常用の単価）に同じ名前があれば単価を入れる
   if(k === "name" && dcDoc.kind === "mitsumori" && r.price == null){
-    try{ const pr = tkaNum(tkaGet().items[el.value.trim()]); if(pr){ r.price = pr; const pi = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="price"]`); if(pi) pi.value = pr; } }catch(e){}
+    try{ const pr = tkaNum(tkaGet().items[el.value.trim()]); if(pr){ r.price = pr; const pi = document.querySelector(`#dc-body input[data-i="${el.dataset.i}"][data-k="price"]`); if(pi) pi.value = dcInVal(pr, dcFmt().price.d); } }catch(e){}
   }
   dcDirty = true; dcSavedNote("");
   // 見出しの行（現場名・施工日・断り書き）の文字を消したら、ふつうの明細の行に戻す（数量・単価が打てるように）
@@ -11584,7 +11584,7 @@ function dcUpdate(){
   if(!box) return;
   box.querySelectorAll("[data-amt]").forEach(td => {
     const r = dcDoc.rows[Number(td.dataset.amt)], inp = td.querySelector("input");
-    if(inp){ if(document.activeElement !== inp) inp.value = r.amt == null ? "" : r.amt; }
+    if(inp){ if(document.activeElement !== inp) inp.value = r.amt == null ? "" : dcInVal(r.amt, dcFmt().amt.d); }
     else td.textContent = dcYen(r.amt);
   });
   dcDoc.sums.forEach((s, k) => {
@@ -11651,7 +11651,7 @@ function dcEditUkeoi(el){
   dcCalc(dcDoc);
   const box = document.getElementById("dc-body");
   const set = (sel, val) => { const e = box.querySelector(sel); if(e && document.activeElement !== e) e.value = val == null ? "" : val; };
-  if(k !== "ruikei") set('input[data-u="ruikei"]', u.ruikeiCalc);
+  if(k !== "ruikei") set('input[data-u="ruikei"]', dcInVal(u.ruikeiCalc, "auto"));
   if(k !== "rate") set('input[data-u="rate"]', u.rateCalc);
   const now = box.querySelector(".dc-uk-now td"); if(now) now.textContent = dcYen(u.konkai);
   const tv = box.querySelector(".dc-tv"); if(tv) tv.textContent = dcYen(dcDoc.showTax && dcDoc.total != null ? dcDoc.total + (dcDoc.tax || 0) : dcDoc.total);
