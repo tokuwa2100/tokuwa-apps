@@ -1062,7 +1062,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.60.0";
+const APP_VERSION   = "1.61.0";
 const APP_BUILD     = "2026-12-16";
 
 (function(){
@@ -11293,7 +11293,7 @@ function dcSheetHtml(d, edit){
       <div class="dc-from">
         <b>${esc(j.name)}</b><br>${esc(j.rep)}<br>〒${esc(j.zip)}　${esc(j.addr)}<br>
         TEL. ${esc(j.tel)}<br>FAX. ${esc(j.fax)}<br>登録番号：${esc(j.reg)}
-        <div class="dc-stamp"><span></span><span></span></div>
+        ${dcStampEditHtml(d, edit)}
       </div>
     </div>
     <div class="dc-lead">${esc(isMi ? "下記の通りお見積いたします。" : isUchi ? d.title : "毎度ありがとうございます。下記の通り御請求申し上げます。")}</div>`;
@@ -11306,7 +11306,7 @@ function dcSheetHtml(d, edit){
       <tr><th>御見積金額</th><td class="amt"><span class="dc-tv">${dcYen(d.showTax && d.total != null ? d.total + (d.tax || 0) : d.total)}</span></td><th>工期</th><td>${mIn("kouki", "100%")}</td></tr>
       <tr><th></th><td><label style="font-size:9pt;"><input type="checkbox" data-m="taxIncluded" ${m.taxIncluded ? "checked" : ""} onchange="dcEditMi(this)"> 消費税を含める（税抜 <span class="dc-nt">${dcYen(d.total)}</span>　消費税 <span class="dc-tx">${dcYen(d.tax)}</span>）</label></td><th>支払い条件</th><td>${mIn("shiharai", "100%")}</td></tr>
       <tr><th>備考</th><td><textarea class="dc-in" data-m="notes" rows="3" oninput="dcEditMi(this)" onchange="dcEditMi(this)" style="width:100%;resize:vertical;">${esc(m.notes || "")}</textarea></td><th>有効期限</th><td>${mIn("yuko", "100%")}</td></tr>
-      <tr><th>印</th><td colspan="3" style="font-size:9pt;"><label><input type="checkbox" data-m="seal" ${m.seal ? "checked" : ""} onchange="dcEditMi(this)"> 社印を入れる</label>　<label><input type="checkbox" data-m="tanto" ${m.tanto ? "checked" : ""} onchange="dcEditMi(this)"> 担当印を入れる</label></td></tr>
+      <tr><th>印</th><td colspan="3" style="font-size:9pt;"><label><input type="checkbox" data-m="seal" ${m.seal ? "checked" : ""} onchange="dcEditMi(this)"> 会社の角印を入れる</label>　<label><input type="checkbox" data-m="tanto" ${m.tanto ? "checked" : ""} onchange="dcEditMi(this)"> 担当者印を入れる</label></td></tr>
       <tr><th>内訳書</th><td colspan="3" style="font-size:9pt;"><label><input type="checkbox" data-m="uchiwake" ${m.uchiwake ? "checked" : ""} onchange="dcEditMi(this)"> 内訳書を付ける（項目が多いとき）</label>${m.uchiwake ? `<div style="color:#555;margin-top:1mm;">「＋工種の見出し」で区切ると、見積書には工種ごとに「1 式」と下の諸経費などだけが載り、明細は内訳書として2枚目以降に印刷されます。「印刷イメージ」で確かめられます。</div>` : ""}</td></tr>
     </table>`;
   }
@@ -11516,6 +11516,28 @@ function dcPickToDo(){
   dcDirty = true; dcSavedNote("");
   document.getElementById("dc-pick").style.display = "none";
   dcRefresh();
+}
+/* 納品書・請求書・内訳書の「会社の角印」「担当者印」。見積書は下の「印」の欄で選ぶ。
+   選んだものはこの端末で覚えて、次に作る帳票にも同じように入れる（帳票ごとにも保存される） */
+const DC_STAMP_KEY = "shukei_dc_stamp";
+function dcStampOf(d){
+  if(d && d.stamp) return { seal: !!d.stamp.seal, tanto: !!d.stamp.tanto };
+  try{ const o = JSON.parse(localStorage.getItem(DC_STAMP_KEY) || "null"); if(o) return { seal: !!o.seal, tanto: !!o.tanto }; }catch(e){}
+  return { seal: false, tanto: false };
+}
+function dcStampEditHtml(d, edit){
+  if(d.kind === "mitsumori" || !edit) return `<div class="dc-stamp"><span></span><span></span></div>`;
+  const st = dcStampOf(d);
+  return `<div class="dc-stamp-ck" style="font-size:9pt;margin-top:2mm;text-align:right;">
+    <label><input type="checkbox" data-st="seal" ${st.seal ? "checked" : ""} onchange="dcStampEdit(this)"> 会社の角印を入れる</label><br>
+    <label><input type="checkbox" data-st="tanto" ${st.tanto ? "checked" : ""} onchange="dcStampEdit(this)"> 担当者印を入れる</label></div>`;
+}
+function dcStampEdit(el){
+  if(!dcDoc) return;
+  dcDoc.stamp = dcStampOf(dcDoc);
+  dcDoc.stamp[el.dataset.st] = !!el.checked;
+  try{ localStorage.setItem(DC_STAMP_KEY, JSON.stringify(dcDoc.stamp)); }catch(e){}
+  dcDirty = true; dcSavedNote("");
 }
 function dcHead(el){
   if(!dcDoc) return;
@@ -11854,6 +11876,7 @@ function dcToDenpyo(d){
     // 合計欄（諸経費など）は画面で計算した金額をそのまま渡す。見積書は金額の無い行（搬入費など）を出さない。納品書・請求書・内訳書は枠としてそのまま出す
     sums: (d.sums || []).filter(s => !s.off && String(s.name || "").trim() && (!isMi || s.amt != null)).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, price: (s.price != null && s.price !== "") ? s.price : null, amt: s.amt == null ? null : s.amt, fixed: true })),
     mc: d.mc, taxRate: j.taxRate, round: j.round },
+    isMi ? {} : { stamp: dcStampOf(d) },
     isMi ? { mitsumori: m } : { title: d.title || "", showTax: !!d.showTax, ukeoi: d.ukeoi ? { torikime: d.ukeoi.torikime, ruikei: d.ukeoi.ruikei, rate: d.ukeoi.rate, kibarai: d.ukeoi.kibarai } : undefined });
 }
 /* 常用：0.25人工上乗せの断り書きを明細の最後に入れる */
@@ -11967,7 +11990,7 @@ function dcPack(d){
   return JSON.stringify({ kind: d.kind, type: d.type, client: d.client, site: d.site, unit: d.unit, range: d.range, month: d.month,
     rows: d.rows, sums: d.sums, mc: d.mc, no: d.no, date: d.date instanceof Date ? d.date.toISOString() : d.date, title: d.title,
     toName: d.toName, toPerson: d.toPerson, dateText: d.dateText || "", ukeoi: d.ukeoi || null, to: d.to || null, toKeisho: d.toKeisho || "", toId: d.toId || "", toManual: d.toManual || {}, toSync: d.toSync || 0,
-    mitsumori: d.mitsumori || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient, free: !!d.free, taxIncluded: d.kind === "seikyu" ? !!d.taxIncluded : undefined });
+    mitsumori: d.mitsumori || null, stamp: d.stamp || null, printedHash: d.printedHash || "", tempClient: !!d.tempClient, free: !!d.free, taxIncluded: d.kind === "seikyu" ? !!d.taxIncluded : undefined });
 }
 async function dcUnpack(json){
   const o = JSON.parse(json);

@@ -26,7 +26,8 @@
        notes: ["①本見積は、平日昼間の作業を前提として算出しております。", "②発生材（コアガラ・泥水）の運搬・処分費は含まれておりません。"],
        taxIncluded: false,                                            // true なら御見積金額を税込にする
        seal: true, tanto: true                                         // 社印・担当印を入れる
-     }
+     },
+     stamp: { seal: true, tanto: true }                               // 納品書・請求書・内訳書：会社の角印・担当者印を入れる（省略すると今までどおり印の空欄2つ）
    }
    画像（ロゴ・QR・社印・担当印）は from.logo / from.qr / from.seal / from.tantoSeal で差し替えできる。省略時は公開URLのもの
    ===================================================================== */
@@ -150,6 +151,10 @@
 .dp-from b { font-size: 11pt; }
 .dp-stamp { display: flex; gap: 3mm; margin-top: 2mm; justify-content: flex-end; }
 .dp-stamp span { width: 16mm; height: 16mm; border: 1px solid #555; border-radius: 2mm; display: block; }
+.dp-from.dp-has-st { position: relative; }
+.dp-from img.dp-seal2 { position: absolute; right: -4mm; top: -6mm; width: 26mm; height: 26mm; object-fit: contain; opacity: .9; }
+.dp-tanto2 { margin: 2mm 0 0 auto; width: 16mm; height: 17mm; border: 1px solid #555; font-size: 7pt; text-align: center; line-height: 1.2; padding-top: 0.5mm; box-sizing: border-box; background: #fff; }
+.dp-tanto2 img { width: 13mm; height: 13mm; object-fit: contain; display: block; margin: 0 auto; }
 .dp-lead { margin-top: 4mm; font-size: 10pt; }
 .dp-sheet .dp-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 2mm; font-size: 10pt; border: 1.2px solid #000; }
 .dp-sheet .dp-tbl th, .dp-sheet .dp-tbl td { border: 1px solid #000; text-align: left; font-weight: 400; padding: 1.2mm 1.5mm; height: 6.4mm; box-sizing: border-box; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
@@ -218,6 +223,7 @@
     const kind = d.kind, isUchi = kind === "uchiwake", isSk = kind === "seikyu", isMi = kind === "mitsumori";
     const to = d.to || {}, fr = d.from || {}, mi = d.mitsumori || MI_DEFAULT;
     const keisho = to.keisho || "御中";
+    const st = d.stamp || null;                          // 角印・担当者印（納品書・請求書・内訳書）
     /* 宛名（会社名＋御中）は、用紙の左半分（右の自社欄に掛からない幅）に必ず収める。
        1) 入るなら基本の大きさで1行　2) 入らなければ文字を小さくして1行（11ポイントまで）
        3) それでも入らなければ2行に分け、1行目と2行目は同じ大きさ（入る範囲でいちばん大きく）
@@ -293,10 +299,12 @@
       ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
       ${to.code ? `<div class="dp-code">お客様コードNo. ${esc(to.code)}</div>` : ""}
     </div>
-    <div class="dp-from">
+    <div class="dp-from${st ? " dp-has-st" : ""}">
       <b>${esc(fr.name || "")}</b><br>${esc(fr.rep || "")}<br>〒${esc(fr.zip || "")}　${esc(fr.addr || "")}<br>
       TEL. ${esc(fr.tel || "")}<br>FAX. ${esc(fr.fax || "")}<br>${fr.reg ? "登録番号：" + esc(fr.reg) : ""}
-      <div class="dp-stamp"><span></span><span></span></div>
+      ${st ? (st.seal ? `<img class="dp-seal2" src="${esc(fr.seal || (IMG + "shain.png"))}" alt=""${FB("shain")}>` : "")
+           + `<div class="dp-tanto2">担当${st.tanto ? `<img src="${esc(fr.tantoSeal || (IMG + "tanto.png"))}" alt=""${FB("tanto")}>` : ""}</div>`
+         : `<div class="dp-stamp"><span></span><span></span></div>`}
     </div>
   </div>
   <div class="dp-lead">${esc(isUchi ? (d.title || "") : (LEAD[kind] || ""))}</div>`;
