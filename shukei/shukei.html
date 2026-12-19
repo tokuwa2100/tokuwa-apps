@@ -663,6 +663,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 
 <div class="main">
 
+  <!-- 締め日が近い取引先の納品書のお知らせ（開いたときに一番上に出す） -->
+  <div class="card hidden" id="nb-soon" style="border:2px solid #1565c0;background:#e3f2fd;">
+    <div id="nb-soon-body"></div>
+  </div>
+
 
   <!-- 保存と共有 -->
   <div class="card tk-card" id="tk-card">
@@ -1067,8 +1072,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.62.5";
-const APP_BUILD     = "2026-12-18";
+const APP_VERSION   = "1.63.0";
+const APP_BUILD     = "2026-12-19";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -8862,6 +8867,7 @@ function nbMark(client, site, range, kind, extra){
   cur[kind] = Object.assign({ at: new Date().toISOString() }, extra || {});
   nbIssued[k] = cur;
   nbIssuedSave(k);
+  nbSoonLater();
 }
 function nbGet(client, site, range){
   return nbIssued[nbKey(client, site, range)] || {};
@@ -8986,6 +8992,7 @@ const NB_CHECK_OPEN = ["miss", "part", "made", "hold"];   // 未提出として�
 
 /* ---------- 画面 ---------- */
 function nbRenderCheck(){
+  try{ nbRenderSoon(); }catch(e){ console.error(e); }
   const card = document.getElementById("nb-check");
   if(!card) return;
   if(!nbClients.length || !(typeof allRecords !== "undefined" && allRecords.length)){
@@ -9133,6 +9140,153 @@ function nbCheckGo(i){
   }
   showToast("この取引先は今のタブ（日報の種類）にありません。タブを切り替えてください");
 }
+/* ---------- 締め日が近い取引先のお知らせ（納品書がまだの現場） ----------
+   取引先マスタの締日で区切った期間ごとに、締め日の○日前から、締め日を過ぎて2週間までのあいだ、
+   日報があるのに納品書（種類ごと）をまだ作っていない現場を、集計表を開いたときに一番上に出す。
+   ○日は画面で変えられる（この端末に覚える。初めは5日）。 */
+const NB_SOON_DAYS_KEY = "TOKUWA_SHUKEI_SOON_DAYS";
+const NB_SOON_AFTER = 14;          // 締め日を過ぎても出しておく日数
+const NB_SOON_LIST = 8;            // 最初から見せる件数（残りは「ほかの○件」で開く）
+let nbSoonRows = [];
+function nbSoonDays(){
+  let n = 5;
+  try{ const v = parseInt(localStorage.getItem(NB_SOON_DAYS_KEY), 10); if(isFinite(v) && v >= 0 && v <= 31) n = v; }catch(e){}
+  return n;
+}
+function nbSoonSetDays(v){
+  const n = parseInt(v, 10);
+  if(!isFinite(n) || n < 0 || n > 31) return;
+  try{ localStorage.setItem(NB_SOON_DAYS_KEY, String(n)); }catch(e){}
+  nbRenderSoon();
+}
+let nbSoonTimer = null;
+function nbSoonLater(){   // 記録が続けて変わるときは、まとめて1回だけ描き直す
+  if(nbSoonTimer) return;
+  nbSoonTimer = setTimeout(() => { nbSoonTimer = null; try{ nbRenderSoon(); }catch(e){ console.error(e); } }, 50);
+}
+function nbSoonYmd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function nbSoonData(today){
+  let recs = [];
+  try{ recs = getEffectiveRecords(); }catch(e){ return []; }
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const days = nbSoonDays();
+  const from = nbSoonYmd(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() - NB_SOON_AFTER));
+  const to = nbSoonYmd(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + days));
+  // 締め日が from〜to に入りうる月（先月・今月・来月）
+  const months = [-1, 0, 1].map(off => { const d = new Date(t0.getFullYear(), t0.getMonth() + off, 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; });
+  const groups = {};
+  const masterOf = {};
+  recs.forEach(r => {
+    if(!r.date) return;
+    const raw = getClientName(r);
+    if(!raw) return;
+    if(!(raw in masterOf)) masterOf[raw] = nbFindClient(raw);
+    const m = masterOf[raw];
+    if(!m) return;                                                   // マスタに無い会社は別のお知らせ（nb-alert）で出している
+    if(String(m["請求不要"] || "") === "○") return;
+    const type = detectType(r);
+    if(!REPORT_TYPES[type]) return;
+    const cutoff = nbCutoffOf(m);
+    const month = months.find(mo => { const rg = getPeriodRange(mo, cutoff); return r.date >= rg.start && r.date <= rg.end; });
+    if(!month) return;
+    const range = getPeriodRange(month, cutoff);
+    if(range.end < from || range.end > to) return;
+    const client = m["得意先名"];
+    const site = getEffectiveSite(r.site) || "（現場名なし）";
+    const k = [client, site, type, range.end].join("\u0001");
+    const g = groups[k] || (groups[k] = { client, site, type, month, cutoff, range: { start: range.start, end: range.end }, count: 0, raws: new Set() });
+    g.count++;
+    g.raws.add(raw);
+  });
+  const out = [];
+  Object.values(groups).forEach(g => {
+    const own = nbGet(g.client, g.site, g.range), all = nbGet(g.client, null, g.range);
+    if(own.sent || all.sent || own.skip || all.skip) return;          // 請求書まで送った・確認して消した
+    if(own.seikyu || all.seikyu) return;                             // 請求書を先に作った
+    if(nbHasDoc(g.client, g.site, g.range, "nouhin", g.type)) return; // 納品書を作った
+    if(own.nsoff && own.nsoff[nbDocType(g.type)]) return;            // 「今回は作らない」にした
+    const left = Math.round((new Date(g.range.end + "T00:00:00") - t0) / 86400000);
+    out.push(Object.assign(g, { raws: [...g.raws], left }));
+  });
+  out.sort((a, b) => a.left - b.left || String(a.client).localeCompare(String(b.client), "ja") || String(a.site).localeCompare(String(b.site), "ja"));
+  return out;
+}
+function nbRenderSoon(){
+  const card = document.getElementById("nb-soon");
+  if(!card) return;
+  if(!nbClients.length || !(typeof allRecords !== "undefined" && allRecords.length)){ card.classList.add("hidden"); return; }
+  const rows = nbSoonData(new Date());
+  nbSoonRows = rows;
+  const days = nbSoonDays();
+  const daySel = `<label style="font-size:12px;color:var(--text2);white-space:nowrap;">締め日の
+      <select onchange="nbSoonSetDays(this.value)" style="font-size:12px;">${[3,5,7,10,14].concat([3,5,7,10,14].includes(days) ? [] : [days]).sort((a, b) => a - b)
+        .map(n => `<option value="${n}"${n === days ? " selected" : ""}>${n}日前</option>`).join("")}</select>
+      から知らせる</label>`;
+  if(!rows.length){
+    // 出すものが無いときは閉じたまま（日数を変えたいときのために小さく残す）
+    card.classList.remove("hidden");
+    card.style.background = "#f5f9ff";
+    card.innerHTML = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;">
+      <div style="font-size:13px;font-weight:700;color:#1565c0;">📅 締め日が近くて納品書がまだの現場はありません</div>${daySel}</div>`;
+    return;
+  }
+  card.classList.remove("hidden");
+  card.style.background = "#e3f2fd";
+  const label = (r) => r.left > 1 ? `あと${r.left}日` : r.left === 1 ? "明日が締め日" : r.left === 0 ? "今日が締め日" : `締め日を${-r.left}日過ぎ`;
+  const color = (r) => r.left < 0 ? "#c62828" : r.left <= 1 ? "#e65100" : "#1565c0";
+  const BTN = 'class="btn btn-outline" style="font-size:11px;padding:4px 8px;"';
+  const rowHtml = (r, i) => `<tr style="background:#fff;">
+      <td style="border:1px solid #ddd;padding:6px;font-weight:800;">${esc(r.client)}</td>
+      <td style="border:1px solid #ddd;padding:6px;">${esc(r.site)} <span style="color:var(--text2)">（${esc(REPORT_TYPES[r.type].label)}・${r.count}件）</span></td>
+      <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;">${nbFmt(r.range.end + "T00:00:00")}締め<div style="color:var(--text2);font-size:10px;">${r.range.start.slice(5).replace("-", "/")}〜${r.range.end.slice(5).replace("-", "/")}</div></td>
+      <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;font-weight:800;color:${color(r)};">${label(r)}</td>
+      <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;line-height:2.2;">
+        <button class="btn btn-outline" style="font-size:11px;padding:4px 8px;background:#1565c0;color:#fff;border-color:#1565c0;" onclick="nbSoonOpen(${i})">開いて作る</button>
+        <button ${BTN} onclick="nbSoonOff(${i})">今回は作らない</button></td>
+    </tr>`;
+  const table = (list, base) => `<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
+      <thead><tr style="background:#f5f5f5;">${["取引先","現場（種類・日報件数）","締め日","","操作"].map(x => `<th style="border:1px solid #ddd;padding:6px;white-space:nowrap;">${x}</th>`).join("")}</tr></thead>
+      <tbody>${list.map((r, j) => rowHtml(r, base + j)).join("")}</tbody></table></div>`;
+  const first = rows.slice(0, NB_SOON_LIST), rest = rows.slice(NB_SOON_LIST);
+  const over = rows.filter(r => r.left < 0).length;
+  card.innerHTML = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;margin-bottom:6px;">
+      <div style="font-weight:800;color:#1565c0;font-size:15px;">📅 締め日が近い現場の納品書がまだです（${rows.length}件${over ? `・うち締め日を過ぎたもの ${over}件` : ""}）</div>${daySel}</div>
+    <p class="tk-p" style="margin:0 0 6px;">「開いて作る」を押すと、その取引先・現場・締め日の集計を開きます。下の「納品書」のボタンで作ると、ここから消えます。</p>
+    ${table(first, 0)}
+    ${rest.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text2);">ほかの${rest.length}件を見る</summary><div style="margin-top:6px;">${table(rest, NB_SOON_LIST)}</div></details>` : ""}`;
+}
+function nbSoonOpen(i){
+  const r = nbSoonRows[i];
+  if(!r) return;
+  if(activeType !== r.type) switchType(r.type);
+  const sel = document.getElementById("sel-client");
+  const hit = sel ? [...sel.options].find(o => r.raws.includes(o.value)) : null;
+  if(!hit){ showToast("この取引先の日報が見つかりませんでした"); return; }
+  sel.value = hit.value;
+  const cs = document.getElementById("sel-cutoff");
+  if(cs) cs.value = String(r.cutoff);                  // 取引先マスタの締日に合わせる（納品書の期間がずれないように）
+  updateSites();
+  const ss = document.getElementById("sel-site");
+  if(ss){ const so = [...ss.options].find(o => o.value === r.site); if(so) ss.value = so.value; }
+  updateMonths();
+  const sm = document.getElementById("sel-month");
+  if(sm){ const mo = [...sm.options].find(o => o.value === r.month); if(mo) sm.value = mo.value; }
+  renderTable();
+  const out = document.getElementById("nb-out");
+  const target = (out && !out.classList.contains("hidden")) ? out : document.getElementById("step3-card") || document.getElementById("step2-card");
+  target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  showToast(`${r.client}／${r.site}（${nbFmt(r.range.end + "T00:00:00")}締め）を開きました。下の「納品書」で作れます`);
+}
+function nbSoonOff(i){
+  const r = nbSoonRows[i];
+  if(!r) return;
+  if(!confirm(`${r.client}／${r.site}（${REPORT_TYPES[r.type].label}・${nbFmt(r.range.end + "T00:00:00")}締め）の納品書は今回は作らないので、このお知らせを消します。\nよろしいですか？`)) return;
+  const cur = nbGet(r.client, r.site, r.range).nsoff || {};
+  nbMark(r.client, r.site, r.range, "nsoff", Object.assign({}, cur, { [nbDocType(r.type)]: true }));
+  nbRenderSoon();
+  showToast("お知らせを消しました");
+}
+
 function nbCheckManual(i){
   const r = nbCheckRows[i];
   if(!r) return;
