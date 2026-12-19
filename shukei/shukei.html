@@ -1072,7 +1072,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.63.0";
+const APP_VERSION   = "1.63.1";
 const APP_BUILD     = "2026-12-19";
 
 (function(){
@@ -9240,7 +9240,7 @@ function nbRenderSoon(){
       <td style="border:1px solid #ddd;padding:6px;">${esc(r.site)} <span style="color:var(--text2)">（${esc(REPORT_TYPES[r.type].label)}・${r.count}件）</span></td>
       <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;">${nbFmt(r.range.end + "T00:00:00")}締め<div style="color:var(--text2);font-size:10px;">${r.range.start.slice(5).replace("-", "/")}〜${r.range.end.slice(5).replace("-", "/")}</div></td>
       <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;font-weight:800;color:${color(r)};">${label(r)}</td>
-      <td style="border:1px solid #ddd;padding:6px;white-space:nowrap;line-height:2.2;">
+      <td style="border:1px solid #ddd;padding:6px;line-height:2.2;min-width:110px;">
         <button class="btn btn-outline" style="font-size:11px;padding:4px 8px;background:#1565c0;color:#fff;border-color:#1565c0;" onclick="nbSoonOpen(${i})">開いて作る</button>
         <button ${BTN} onclick="nbSoonOff(${i})">今回は作らない</button></td>
     </tr>`;
