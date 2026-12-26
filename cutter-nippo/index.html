@@ -322,7 +322,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       <div class="section">
         <h2>切断明細（追加式）</h2>
-        <div class="hint" style="margin-top:0">※現場全体の切断内容を入力します（作業員ごとの入力は不要です）。ロードカッター・目地カッターは床のみのため、部位の選択は出ません。</div>
+        <div class="hint" style="margin-top:0">※現場全体の切断内容を入力します（作業員ごとの入力は不要です）。ロードカッター・目地カッターは床のみのため、部位の選択は出ません。<br>※エアカッターなど、ボタンにない切断は「その他（名前を入れる）」を選び、名前・深さ・延長を入れてください。ほかに伝えることは備考へ。</div>
         <div id="cutRows" class="cutRows"></div>
         <div style="margin-top:10px;">
           <button class="btn btn-outline" type="button" onclick="addCutRow()">＋ 明細追加</button>
@@ -405,7 +405,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <div class="card">
         <h2 style="margin:0 0 10px;font-size:16px;border-left:5px solid var(--orange);padding-left:8px">カッター明細（同一条件で合算）</h2>
         <div class="hint" style="margin-top:0">
-          合算の一致条件：種別・部位・切断深さ（目地カッターは目地幅も）／ワイヤーソーは種別・部位
+          合算の一致条件：種別・部位・切断深さ（目地カッターは目地幅も）／ワイヤーソーは種別・部位／名前を入れた切断は名前・切断深さ
         </div>
 
         <div id="c-cutNone" class="muted" style="margin-top:10px;">（切断明細の入力なし）</div>
@@ -517,8 +517,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "cutternippo";
-const APP_VERSION   = "1.2.0";
-const APP_BUILD     = "2026-12-16";
+const APP_VERSION   = "1.3.0";
+const APP_BUILD     = "2026-12-26";
 
 (function(){
   const tv = document.getElementById("titleVer");
@@ -619,6 +619,26 @@ const CUT_KINDS = [
   { name:"ウォールソー",    wire:false, width:false, fixedPart:null },
   { name:"ワイヤーソー",    wire:true,  width:false, fixedPart:null }
 ];
+/* 「その他（名前を入れる）」＝上にない切断（エアカッターなど）
+   入れた名前をそのまま種別（kind）として保存する。入力は 切断深さ＋切断延長＋備考 だけ。
+   部位は聞かないので part は ""（表示は「—」）。目印に custom:true を付ける */
+const CUSTOM_KIND = "__custom";
+function isCustomSel(v){ return v === CUSTOM_KIND; }
+/* 名前の整え方：前後と続きの空白を詰め、集計の区切りやボタンの動きを壊す半角記号だけ全角にする */
+function cleanKindName(v){
+  const z = { "|":"｜", "'":"’", '"':"”", "\\":"￥", "<":"＜", ">":"＞", "&":"＆" };
+  return String(v || "").replace(/[|'"\\<>&]/g, c=>z[c]).replace(/\s+/g, " ").trim();
+}
+/* 明細行の種別（名前を入れた切断は、入れた名前） */
+function rowKind(row){
+  const sel = row.querySelector(".k-kind.active");
+  if(!sel) return "";
+  return isCustomSel(sel.dataset.value) ? cleanKindName(row.querySelector(".k-name").value) : sel.dataset.value;
+}
+function rowIsCustom(row){
+  const sel = row.querySelector(".k-kind.active");
+  return !!sel && isCustomSel(sel.dataset.value);
+}
 function kindDef(name){ return CUT_KINDS.find(k=>k.name===name) || null; }
 function isWire(name){ const d = kindDef(name); return !!(d && d.wire); }
 function hasWidth(name){ const d = kindDef(name); return !!(d && d.width); }
@@ -758,6 +778,7 @@ function calcOneWorker(el){
   - ワイヤーソー   ：切断面積（㎡）
   - それ以外       ：切断深さ（㎜）＋切断延長（m）
   - 目地カッターのみ：目地幅（㎜）も入力できる
+  - その他         ：名前（自由）＋切断深さ（㎜）＋切断延長（m）だけ
 ============================= */
 function addCutRow(){
   const rows = document.getElementById("cutRows");
@@ -773,6 +794,12 @@ function addCutRow(){
     <div class="smallLabel">種別</div>
     <div class="pillrow kindRow">
       ${CUT_KINDS.map(k=>`<div class="pill k-kind" data-value="${k.name}" onclick="selectKind(this)">${k.name}</div>`).join("")}
+      <div class="pill k-kind" data-value="${CUSTOM_KIND}" onclick="selectKind(this)">その他（名前を入れる）</div>
+    </div>
+
+    <div class="cell-name hidden" style="margin-top:8px;">
+      <div class="smallLabel">切断の名前</div>
+      <input class="k-name" type="text" maxlength="30" placeholder="例：エアカッター" oninput="this.classList.remove('err')" />
     </div>
 
     <div class="cell-mat hidden" style="margin-top:8px;">
@@ -840,6 +867,11 @@ function addCutRow(){
     if(pKind){
       const el = row.querySelector(`.k-kind[data-value="${pKind.dataset.value}"]`);
       if(el) selectKind(el);
+      if(isCustomSel(pKind.dataset.value)){
+        const nm = row.querySelector(".k-name");
+        nm.value = prev.querySelector(".k-name").value;
+        nm.dataset.from = nm.value;   // 引き継いだだけの名前（空行の見分けに使う）
+      }
     }
     const curKind = row.querySelector(".k-kind.active");
     const pMat = prev.querySelector(".k-mat.active");
@@ -873,6 +905,14 @@ function applyKindFields(row){
   const hand  = hasHand(kind);
   const fixed = fixedPart(kind);
   const mats  = kindMats(kind);
+  const custom = isCustomSel(kind);
+
+  // 「その他」だけ、名前を入れる欄を出す
+  row.querySelector(".cell-name").classList.toggle("hidden", !custom);
+  if(!custom){
+    const nm = row.querySelector(".k-name");
+    nm.value = ""; delete nm.dataset.from; nm.classList.remove("err");
+  }
 
   // 材質を選ぶ種別（ロードカッター）だけ材質欄を出す
   row.querySelector(".cell-mat").classList.toggle("hidden", !mats);
@@ -882,8 +922,12 @@ function applyKindFields(row){
     if(mw) mw.classList.remove("err");
   }
 
-  // 床しかない種別は部位の選択を隠す（自動で「床」）
-  row.querySelector(".cell-part").classList.toggle("hidden", !!fixed);
+  // 床しかない種別は部位の選択を隠す（自動で「床」）。「その他」は部位を聞かない
+  row.querySelector(".cell-part").classList.toggle("hidden", !!fixed || custom);
+  if(custom){
+    row.querySelectorAll(".k-part").forEach(p=>p.classList.remove("active"));
+    row.querySelector(".k-part").parentElement.classList.remove("err");
+  }
   if(fixed){
     row.querySelectorAll(".k-part").forEach(p=>p.classList.toggle("active", p.dataset.value === fixed));
     const pw = row.querySelector(".k-part").parentElement;
@@ -935,7 +979,10 @@ function toggleOneOfTwo(el){
 function cutRowEmpty(r){
   const vals = ["k-depth","k-len","k-width","k-hand","k-area"].map(c=>r.querySelector("."+c).value);
   const memo = (r.querySelector(".k-memo").value || "").trim();
-  return vals.every(v=>v==="") && !memo;
+  // 自分で入れた名前があれば「書きかけの行」。前の行から引き継いだだけの名前は数えない
+  const nm = r.querySelector(".k-name");
+  const named = rowIsCustom(r) && cleanKindName(nm.value) !== "" && nm.value !== (nm.dataset.from || "");
+  return vals.every(v=>v==="") && !memo && !named;
 }
 
 /* =============================
@@ -967,10 +1014,10 @@ function collectData(){
 
   const cuts = [];
   document.querySelectorAll("#cutRows .cutRow").forEach(r=>{
-    const sel = r.querySelector(".k-kind.active");
-    const kind = sel ? sel.dataset.value : "";
+    const custom = rowIsCustom(r);
+    const kind = rowKind(r);
     const partEl = r.querySelector(".k-part.active");
-    const part = fixedPart(kind) || (partEl ? partEl.dataset.value : "");
+    const part = custom ? "" : (fixedPart(kind) || (partEl ? partEl.dataset.value : ""));
     const matEl = r.querySelector(".k-mat.active");
     const material = kindMats(kind) ? (matEl ? matEl.dataset.value : "") : null;
 
@@ -994,7 +1041,8 @@ function collectData(){
       widthMm: hasWidth(kind) ? widthMm : null,
       handM:   hasHand(kind) ? handM : null,       // 端部手切り（m）
       areaM2:  isWire(kind) ? areaM2 : null,
-      memo
+      memo,
+      ...(custom ? { custom:true } : {})           // 名前を入れた切断の目印
     });
   });
 
@@ -1029,6 +1077,7 @@ function qtyText(c){
 /* =============================
   合算キー（必須一致）
   ワイヤーソー   ：種別・部位
+  名前を入れた切断：名前・切断深さ
   そのほかの種別 ：種別・部位・切断深さ（目地カッターは目地幅も）
 ============================= */
 function aggregateCuts(data){
@@ -1057,6 +1106,7 @@ function aggregateCuts(data){
     const ak = kindOrder.has(a.kind) ? kindOrder.get(a.kind) : 999;
     const bk = kindOrder.has(b.kind) ? kindOrder.get(b.kind) : 999;
     if(ak !== bk) return ak - bk;
+    if(a.kind !== b.kind) return String(a.kind).localeCompare(String(b.kind), "ja"); // 名前を入れた切断どうし
     if((a.material||"") !== (b.material||"")) return String(a.material||"").localeCompare(String(b.material||""), "ja");
     if(a.part !== b.part) return String(a.part).localeCompare(String(b.part), "ja");
     if((a.depthMm||0) !== (b.depthMm||0)) return (a.depthMm||0) - (b.depthMm||0);
@@ -1164,6 +1214,7 @@ function goConfirm(){
 
   // 切断明細（何も入っていない行は「未使用の行」として集計から除外）
   let usedRows = 0;
+  let dupName = "";
   document.querySelectorAll("#cutRows .cutRow").forEach(r=>{
     if(cutRowEmpty(r) && !r.querySelector(".k-kind.active")) return; // 未使用行
     if(cutRowEmpty(r)) return;                                       // 種別だけ引き継いだ空行
@@ -1172,8 +1223,15 @@ function goConfirm(){
     const kindEl = r.querySelector(".k-kind.active");
     if(!kindEl){ mark(r.querySelector(".kindRow")); return; }
     const kind = kindEl.dataset.value;
+    const custom = isCustomSel(kind);
 
-    if(!fixedPart(kind) && !r.querySelector(".k-part.active")) mark(r.querySelector(".k-part").parentElement);
+    if(custom){
+      const nm = r.querySelector(".k-name");
+      const name = cleanKindName(nm.value);
+      if(!name) mark(nm);
+      else if(kindDef(name)){ mark(nm); dupName = name; } // ボタンにある種別は、部位・材質も要るのでボタンで選んでもらう
+    }
+    if(!custom && !fixedPart(kind) && !r.querySelector(".k-part.active")) mark(r.querySelector(".k-part").parentElement);
     if(kindMats(kind) && !r.querySelector(".k-mat.active")) mark(r.querySelector(".k-mat").parentElement);
 
     if(isWire(kind)){
@@ -1205,7 +1263,7 @@ function goConfirm(){
   }
 
   if(errEls.length){
-    showToast("赤色の未記入箇所を入力してください", true);
+    showToast(dupName ? `「${dupName}」は種別のボタンから選んでください` : "赤色の未記入箇所を入力してください", true);
     errEls[0].scrollIntoView({behavior:"smooth", block:"center"});
     return;
   }

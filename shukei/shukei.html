@@ -1079,7 +1079,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.64.0";
+const APP_VERSION   = "1.64.1";
 const APP_BUILD     = "2026-12-26";
 
 (function(){
@@ -2694,7 +2694,8 @@ function cutMejiCell(W, D){
   const dRow = MEJI_DEPTHS.find(d => D <= d && d <= dMax && (!has || cutMejiPrice(wCol, d) > 0)) ?? dMax;
   return { w: wCol, d: dRow, over: W > MEJI_WIDTHS[MEJI_WIDTHS.length - 1] || D > dMax };
 }
-function cutIsMeji(name){ return String(name).indexOf("目地カッター") === 0; }
+/* 目地カッターの品名は「目地カッター 幅○㎜ 深さ○㎜」。日報で名前を入れた切断（「目地カッター（手持ち）」など）は目地カッターとして扱わない */
+function cutIsMeji(name){ return /^目地カッター( 幅\d|$)/.test(String(name)); }
 /* 品名から単価を引く（目地カッターは積算ツールの単価表、そのほかは単価マスタ） */
 function cutPriceByName(name){
   if(cutIsMeji(name)){
@@ -3271,7 +3272,7 @@ function buildDiaryHTML(records, range) {
     }));
     const dayCutStr = [...dayCutMap.keys()].sort(cutRowSort).map(k => {
       const l = cutRowLabel(k);
-      return `${esc(l.full)} ${esc(l.part)}${l.wire ? "" : " " + esc(l.depth)}×${cutFmt(dayCutMap.get(k))}${l.unit}`;
+      return `${esc(l.full)}${l.part === "—" ? "" : " " + esc(l.part)}${l.wire ? "" : " " + esc(l.depth)}×${cutFmt(dayCutMap.get(k))}${l.unit}`;
     }).join("／");
 
     html += `<div class="diary-day dv-clickable" onclick="dvOpen('${dateKey}')" title="この日の日報を表示">
@@ -4927,7 +4928,7 @@ function cfSynthRecord(g, doc){
     if(doc.type === "cutter"){
       r.cuts = (sh.cuts||[]).map(c=>{
         const t = String(c.kind || "");
-        const m = t.match(/^(.+?)（(.+?)）$/);
+        const m = t.match(/^(.+?)（(アスファルト|コンクリート)）$/);   // 材質だけを分ける（名前を入れた切断の「（手持ち）」などは名前のまま）
         const kind = m ? m[1] : t;
         const material = m ? m[2] : null;
         const dm = String(c.depth || "").match(/D=\s*(\d+(?:\.\d+)?)/);
@@ -10390,14 +10391,11 @@ const TKA_CUT_DEFAULT = [
 function tkaCutName(kind, material, width, band){
   return [kind, material || "", width ? "幅" + width + "㎜" : "", "〜" + band + "㎜"].filter(Boolean).join(" ");
 }
+/* 品名「種別 材質 幅○㎜ 〜○㎜」を分ける。日報で名前を入れた切断（エアカッターなど）は、その名前が種別になる */
 function tkaCutParse(name){
-  const kind = CUT_KIND_ORDER.find(k => String(name).indexOf(k) === 0);
-  if(!kind || kind === "ワイヤーソー") return null;
-  const bm = String(name).match(/〜(\d+)㎜/);
-  if(!bm) return null;
-  const wm = String(name).match(/幅(\d+)㎜/);
-  const mat = ["アスファルト", "コンクリート"].find(x => String(name).indexOf(x) >= 0) || "";
-  return { kind, material: mat, width: wm ? Number(wm[1]) : 0, band: Number(bm[1]) };
+  const m = String(name).match(/^(.+?)(?: (アスファルト|コンクリート))?(?: 幅(\d+)㎜)? 〜(\d+)㎜$/);
+  if(!m || m[1] === "ワイヤーソー") return null;
+  return { kind: m[1], material: m[2] || "", width: m[3] ? Number(m[3]) : 0, band: Number(m[4]) };
 }
 function tkaCutItems(){
   const out = new Map();
@@ -10409,7 +10407,8 @@ function tkaCutItems(){
       name,
       group: (material ? kind + "（" + material + "）" : kind) + (width ? "　幅" + width + "㎜" : ""),
       band: "〜" + band + "㎜", unit: "m",
-      sort: [CUT_KIND_ORDER.indexOf(kind), material, width, band]
+      // 決まった種別の順 → 日報で名前を入れた切断（名前ごと）
+      sort: [CUT_KIND_ORDER.includes(kind) ? CUT_KIND_ORDER.indexOf(kind) : 20, CUT_KIND_ORDER.includes(kind) ? "" : kind, material, width, band]
     });
   };
   TKA_CUT_DEFAULT.forEach(([k, m, w, bands]) => bands.forEach(b => add(k, m, w, b)));
@@ -10431,13 +10430,13 @@ function tkaCutItems(){
     });
   }catch(e){}
   const list = [...out.values()].sort((a, b) => {
-    for(let i = 0; i < 4; i++){
+    for(let i = 0; i < 5; i++){
       const x = a.sort[i], y = b.sort[i];
       if(x !== y) return (typeof x === "number" && typeof y === "number") ? x - y : String(x).localeCompare(String(y), "ja");
     }
     return 0;
   });
-  list.push({ name: "ワイヤーソー", group: "ワイヤーソー", band: "—（面積）", unit: "㎡", sort: [9, "", 0, 0] });
+  list.push({ name: "ワイヤーソー", group: "ワイヤーソー", band: "—（面積）", unit: "㎡", sort: [9, "", "", 0, 0] });
   return list;
 }
 function tkaAddCutBand(){
@@ -10489,7 +10488,7 @@ function tkaRender(){
   TKA_ITEMS.forEach(([n, u]) => { h += `<tr><td class="row-hd">${esc(n)}</td><td>${u}</td><td>${inp("items", n)}</td></tr>`; });
   h += `</table></div>`;
   h += `<div style="font-weight:800;font-size:13px;margin:14px 0 4px;">カッター工事（切断延長1mあたり・円／ワイヤーソーは1㎡あたり）</div>
-    <div class="hint" style="margin:0 0 6px;">切断深さは50㎜刻みの区分で引きます（切断深さ150㎜の明細 →「〜150㎜」の単価）。日報に出てきた区分は自動で行が増えます。<br><b>目地カッターの単価はここには入れません。</b>目地カッター積算ツールの「単価設定」（幅×深さの単価表）をそのまま使います。</div>
+    <div class="hint" style="margin:0 0 6px;">切断深さは50㎜刻みの区分で引きます（切断深さ150㎜の明細 →「〜150㎜」の単価）。日報に出てきた区分は自動で行が増えます（日報で名前を入れた切断も、その名前の行が出ます）。<br><b>目地カッターの単価はここには入れません。</b>目地カッター積算ツールの「単価設定」（幅×深さの単価表）をそのまま使います。</div>
     <div class="pd-wrap"><table class="monthly-tbl" style="min-width:0;width:auto;"><tr><th>種別</th><th>深さ区分</th><th>単位</th><th>単価（円）</th></tr>`;
   tkaCutItems().forEach(it => {
     h += `<tr><td class="row-hd" style="text-align:left;">${esc(it.group)}</td><td>${esc(it.band)}</td><td>${esc(it.unit)}</td><td>${inp("items", it.name)}</td></tr>`;
