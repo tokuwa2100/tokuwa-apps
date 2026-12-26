@@ -882,6 +882,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
     </div>
     <div id="uc-days" style="margin-top:10px;"></div>
     <div id="nb-out" class="hidden" style="margin-top:10px;border-top:1.5px dashed var(--border);padding-top:10px;">
+      <div id="nb-office" style="display:none;"></div>
       <div id="nb-out-noexcel" class="hint" style="display:none;margin:0 0 8px;">このPCには雛形のファイル（納品書・請求書.xlsx）が無いので、Excelで出すボタンは出していません。下の「画面で仕上げて印刷」は使えます。</div>
       <div id="nb-out-excel">
       <div style="font-size:13px;font-weight:800;margin-bottom:6px;">雛形で出す</div>
@@ -1079,7 +1080,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.64.1";
+const APP_VERSION   = "1.65.0";
 const APP_BUILD     = "2026-12-26";
 
 (function(){
@@ -1882,6 +1883,7 @@ function renderTable() {
   const site = document.getElementById("sel-site").value;
   const month = document.getElementById("sel-month").value;
   const client = document.getElementById("sel-client").value;
+  try{ nbRenderOffice(); }catch(e){ console.error(e); }
   const tableArea = document.getElementById("table-area");
   const empty = document.getElementById("table-empty");
   const statsGrid = document.getElementById("stats-grid");
@@ -7358,15 +7360,19 @@ function nbCloudStart(backend){
     nbRenderCard(!nbListBusy());
     nbRenderAlert();
     try{ nbRenderCheck(); }catch(e){}
+    try{ nbRenderOffice(); }catch(e){}
   });
   backend.listenSeikyu(ch => {
+    let office = false;
     ch.forEach(c => {
+      if(c.key && String(c.key).indexOf(NB_OFFICE_HEAD + "\u0001") === 0) office = true;
       if(!c.key) return;
       if(c.removed) delete nbIssued[c.key];
       else nbIssued[c.key] = c.val || {};
     });
     nbIssuedSaveLocal();
     try{ nbRenderCheck(); }catch(e){}
+    if(office) try{ nbRenderOffice(); nbRenderAlert(); }catch(e){ console.error(e); }
   });
   nbRenderCard();
 }
@@ -7474,6 +7480,140 @@ function nbCandidates(name){
     const keys = [x.c["得意先名"], ...nbAliases(x.c)].map(nbNorm).filter(Boolean);
     return keys.some(k => k.startsWith(n) || (k.length >= 3 && n.startsWith(k)) || (n.length >= 3 && k.includes(n)));
   }).sort((a, b) => nbClientScore(b.c) - nbClientScore(a.c));
+}
+/* ---------- 取引先の登録（営業所・支店）を選ぶ ----------
+   日報の会社名だけでは、どの営業所の登録か決められないことがある（「ユアテック」→ 本社・上越営業所 など）。
+   日報の会社名×現場ごとに、帳票に使う登録を選んで覚える（取引先マスタは書き換えない）。
+   置き場所は請求もれの記録と同じところ（共有）。選んでいなければ、今までどおり nbFindClient の結果を使う。
+   val.office = { id, name, at, by, prev: [{ name, at }] }  prev＝前に使っていた登録の得意先名（記録を引き継いで見るため） */
+const NB_NOSITE = "（現場名なし）";
+const NB_OFFICE_HEAD = "営業所の選択";
+function nbOfficeKey(name, site){ return [NB_OFFICE_HEAD, nbNorm(name), site || NB_NOSITE].join("\u0001"); }
+function nbOfficeRec(name, site){ const v = nbIssued[nbOfficeKey(name, site)]; return (v && v.office && v.office.name) ? v.office : null; }
+/* 選んである登録。選んでいない・登録が消えているときは null */
+function nbOfficeOf(name, site){
+  const o = nbOfficeRec(name, site);
+  if(!o) return null;
+  return nbClients.find(c => c && c._id && c._id === o.id) || nbBest(nbClients.filter(c => String(c["得意先名"] || "").trim() === o.name));
+}
+/* 日報の会社名と現場から、帳票・請求に使う登録を決める */
+function nbClientOf(name, site){ return nbOfficeOf(name, site) || nbFindClient(name); }
+/* 同じ会社の登録とみられるもの（今の登録・似た名前の登録）。現場・期間に関係なく名前だけで決まる */
+function nbOfficeCands(name){
+  const out = [], add = c => { if(c && !out.includes(c)) out.push(c); };
+  add(nbFindClient(name));
+  nbCandidates(name).forEach(x => add(x.c));
+  const head = String(name || "").normalize("NFKC").trim().split(/\s+/)[0];     // 「ユアテック　上越」→「ユアテック」
+  if(nbNorm(head).length >= 3) nbCandidates(head).forEach(x => add(x.c));
+  return out;
+}
+function nbOfficeLabel(c){
+  const bu = String(c["部署"] || "").trim(), ad = String(c["住所1"] || "").trim();
+  return nbBareName(c["得意先名"]) + (bu ? "　" + bu : "") + (ad ? "（" + ad.slice(0, 14) + "）" : "");
+}
+/* 営業所を選び直す前に使っていた登録の名前 */
+function nbOfficePrev(raws, site, now){
+  const out = [];
+  [].concat(raws || []).forEach(n => { const o = nbOfficeRec(n, site); ((o && o.prev) || []).forEach(p => { if(p && p.name && p.name !== now && !out.some(x => x.name === p.name)) out.push(p); }); });
+  return out;
+}
+/* その現場の発行の記録。営業所を選び直したときは、前の営業所で付けた記録も見る（同じ仕事を二重に請求しないように） */
+function nbGetMoved(client, raws, site, range){
+  const own = nbGet(client, site, range), prev = nbOfficePrev(raws, site, client);
+  if(!prev.length) return own;
+  const out = Object.assign({}, own);
+  prev.forEach(p => {
+    const v = nbGet(p.name, site, range), all = nbGet(p.name, null, range);
+    ["nouhin", "seikyu", "sent", "skip", "hold", "nsoff"].forEach(k => { if(!out[k] && v[k]) out[k] = Object.assign({}, v[k], { from: p.name }); });
+    // 取引先ごとの請求書は、選び直す前に作ったものだけ（あとに作ったものには、この現場は入っていない）
+    if(!out.seikyu && all.seikyu && String(all.seikyu.at || "") < String(p.at || "")) out.seikyu = Object.assign({}, all.seikyu, { from: p.name });
+  });
+  return out;
+}
+/* 取引先ごとの記録。営業所を選んだ現場では、選ぶ前に作った分は数えない（その請求書にこの現場は入っていない） */
+function nbGetAll(client, raws, site, range){
+  const all = nbGet(client, null, range);
+  const at = [].concat(raws || []).map(n => nbOfficeRec(n, site)).filter(Boolean).map(o => String(o.at || "")).sort().pop();
+  if(!at) return all;
+  const out = {};
+  Object.keys(all).forEach(k => { if(all[k] && String(all[k].at || "") >= at) out[k] = all[k]; });
+  return out;
+}
+/* 請求書に載せる納品書。今の営業所に無ければ、選び直す前の営業所で出したものを見る */
+function nbNouhinName(client, raw, site, range, type){
+  if(nbHasDoc(client, site, range, "nouhin", type)) return client;
+  const p = nbOfficePrev(raw, site, client).find(x => nbHasDoc(x.name, site, range, "nouhin", type));
+  return p ? p.name : client;
+}
+/* 取引先ごとの請求書に入れる現場：その期間に日報があって、同じ登録（営業所）を使う現場だけ */
+function nbSeikyuSites(client, c, range){
+  return [...new Set(getEffectiveRecords()
+    .filter(r => detectType(r) === activeType && getClientName(r) === client && r.date >= range.start && r.date <= range.end)
+    .map(r => getEffectiveSite(r.site)).filter(Boolean))].sort()
+    .filter(s => { const x = nbClientOf(client, s); return !!x && x["得意先名"] === c["得意先名"]; });
+}
+/* 「納品書・請求書を出す」の上の欄。同じ会社の登録が2つ以上あるときだけ出す */
+let nbOfficeList = [];
+function nbRenderOffice(){
+  const box = document.getElementById("nb-office");
+  if(!box) return;
+  const name = (document.getElementById("sel-client") || {}).value || "", site = (document.getElementById("sel-site") || {}).value || "";
+  const hide = () => { box.style.display = "none"; box.innerHTML = ""; nbOfficeList = []; };
+  if(!name || !site || !nbClients.length) return hide();
+  const picked = nbOfficeOf(name, site), cur = picked || nbFindClient(name), cand = nbOfficeCands(name);
+  if(cur && !cand.includes(cur)) cand.unshift(cur);
+  if(!picked && cand.length < (cur ? 2 : 1)) return hide();
+  const rest = nbClients.filter(c => !cand.includes(c) && String(c["得意先名"] || "").trim()).sort((a, b) => nbSortKey(a).localeCompare(nbSortKey(b), "ja"));
+  nbOfficeList = cand.concat(rest);
+  const opt = (c, i) => `<option value="${i}"${c === cur ? " selected" : ""}>${esc(nbOfficeLabel(c))}</option>`;
+  const cl = cur ? String(cur["締日"] || "").trim() : "";
+  box.style.display = "";
+  box.innerHTML = `<div style="border:1.5px solid ${cur ? "#90caf9" : "#ffcc80"};background:${cur ? "#e3f2fd" : "#fff8e1"};border-radius:10px;padding:10px;margin-bottom:10px;">
+      <label style="font-size:13px;font-weight:800;display:block;">🏢 帳票の取引先（営業所）
+        <select id="nb-office-sel" onchange="nbOfficePick(this)" style="font-size:14px;width:100%;margin-top:4px;">
+          ${cur ? "" : `<option value="" selected>（選んでください）</option>`}
+          <optgroup label="似た名前の登録">${cand.map(opt).join("")}</optgroup>
+          <optgroup label="ほかの登録">${rest.map((c, i) => opt(c, i + cand.length)).join("")}</optgroup>
+        </select></label>
+      <div class="hint" style="margin-top:4px;">${cur
+        ? `「${esc(name)}」は似た名前の登録が${cand.length}件あります。違う営業所のときは、ここで選び直してください。`
+        : `「${esc(name)}」がどの登録か決まっていません。選ぶと、納品書・請求書が出せます。`}
+        選んだ営業所は「${esc(site)}」の納品書・請求書・内訳書・見積書と請求もれチェックに使い、次からも同じ営業所で出ます（取引先マスタは変わりません）。${cur ? `<br>締日：${cl ? (cl === "末" || cl === "月末" ? "月末" : esc(cl.replace(/日$/, "")) + "日") : "空欄（月末として計算）"}` : ""}</div>
+    </div>`;
+}
+/* 営業所を選んだとき */
+function nbOfficePick(sel){
+  const name = document.getElementById("sel-client").value, site = document.getElementById("sel-site").value;
+  const c = sel.value === "" ? null : nbOfficeList[Number(sel.value)];
+  const before = nbClientOf(name, site);
+  if(!name || !site || !c || c === before){ nbRenderOffice(); return; }
+  const to = String(c["得意先名"] || "").trim(), old = before ? String(before["得意先名"] || "").trim() : "";
+  const k = nbOfficeKey(name, site), rec = nbOfficeRec(name, site);
+  let had = false;
+  if(old && old !== to){
+    // 前の営業所で、この現場の帳票をもう出しているとき
+    const docs = Object.values(dpItems || {}).filter(x => x && !x.free && x.kind !== "mitsumori" && x.client === old && x.site === site)
+      .map(x => `・${DP_KIND[x.kind] || "帳票"}${x.no ? "　№" + x.no : ""}`);
+    const marks = docs.length ? [] : Object.keys(nbIssued).filter(k => { const a = k.split("\u0001"), v = nbIssued[k] || {}; return a.length === 4 && a[0] === old && a[1] === site && (v.nouhin || v.seikyu || v.sent); })
+      .map(k => { const a = k.split("\u0001"), v = nbIssued[k]; return `・${a[2]}〜${a[3]}　${[v.nouhin ? "納品書" : "", v.seikyu ? "請求書" : "", v.sent ? "送付済み" : ""].filter(Boolean).join("・")}`; });
+    // 取引先ごとの請求書（全現場をまとめたもの）に、この現場が入っているとき
+    const dates = getEffectiveRecords().filter(r => getClientName(r) === name && (getEffectiveSite(r.site) || "") === site).map(r => r.date);
+    const alls = Object.keys(nbIssued).filter(k => { const a = k.split("\u0001"), v = nbIssued[k] || {};
+        return a.length === 4 && a[0] === old && a[1] === "*" && v.seikyu && (!rec || String(v.seikyu.at || "") >= String(rec.at || "")) && dates.some(d => d >= a[2] && d <= a[3]); })
+      .map(k => { const a = k.split("\u0001"), no = nbIssued[k].seikyu.no; return `・${a[2]}〜${a[3]}　請求書（取引先ごと）${no ? "　№" + no : ""}`; });
+    const list = docs.concat(marks, alls);
+    had = list.length > 0;
+    if(had && !confirm(`この現場は「${old}」あてで、もう出したものがあります。\n\n${list.slice(0, 12).join("\n")}${list.length > 12 ? `\nほか ${list.length - 12}件` : ""}\n\n出したものは、そのまま残ります（あて先も№も変わりません）。\nこれから作るものは「${to}」あてで、新しい№になります。二重に請求しないよう気をつけてください。\n\n営業所を変えますか？`)){ nbRenderOffice(); return; }
+  }
+  const at = new Date().toISOString();
+  const prev = ((rec && rec.prev) || []).filter(p => p && p.name !== old && p.name !== to);
+  if(old && old !== to) prev.push({ name: old, at });
+  if(rec && !had && c === nbFindClient(name) && !(rec.prev || []).some(p => p.name !== to)) nbIssued[k] = {};      // まだ何も出していないまま元の登録に戻した＝選ぶ前の状態に戻す
+  else nbIssued[k] = { office: { id: c._id || "", name: to, at, by: (typeof tkEditor === "function" && tkEditor()) || "", prev } };
+  nbIssuedSave(k);
+  nbRenderOffice(); nbRenderAlert();
+  try{ nbRenderCheck(); }catch(e){ console.error(e); }
+  showToast(`✅ この現場の帳票は「${nbOfficeLabel(c)}」で出します`);
 }
 function nbCellText(c){
   if(!c) return "";
@@ -7847,10 +7987,14 @@ function nbAddClient(name, alias, closing, unit){
 /* ---------- 画面：未登録の取引先のお知らせ ---------- */
 function nbUnregistered(){
   if(!nbClients.length) return [];
-  let names = [];
-  try{ names = [...new Set(getEffectiveRecords().map(r => getClientName(r)).filter(Boolean))]; }
-  catch(e){ return []; }
-  return names.filter(n => !nbFindClient(n)).sort();
+  // 営業所を選んである現場は、結びついているものとして数える
+  return [...new Set(nbNameSites().filter(x => !nbClientOf(x.name, x.site)).map(x => x.name))].sort();
+}
+/* 日報に出てくる 会社名×現場 の組み合わせ */
+function nbNameSites(){
+  const m = new Map();
+  try{ getEffectiveRecords().forEach(r => { const name = getClientName(r); if(!name) return; const site = getEffectiveSite(r.site) || ""; m.set(name + "\u0001" + site, { name, site }); }); }catch(e){ return []; }
+  return [...m.values()];
 }
 
 function nbRenderAlert(){
@@ -7860,12 +8004,10 @@ function nbRenderAlert(){
   const miss = nbUnregistered();
   const noClose = [...new Set((function(){
     let out = [];
-    try{
-      [...new Set(getEffectiveRecords().map(r => getClientName(r)).filter(Boolean))].forEach(n => {
-        const c = nbFindClient(n);
-        if(c && !String(c["締日"]||"").trim()) out.push(c["得意先名"]);
-      });
-    }catch(e){}
+    nbNameSites().forEach(x => {
+      const c = nbClientOf(x.name, x.site);
+      if(c && !String(c["締日"]||"").trim()) out.push(c["得意先名"]);
+    });
     return out;
   })())].sort();
 
@@ -7919,7 +8061,8 @@ function nbRenderAlert(){
         <div class="hint" style="margin-top:6px;">
           <b>マスタ側で受ける</b>…日報の書き方が正しいとき。結びつけ先の「日報での表記」に足す（新しい会社なら新規登録）。<br>
           <b>日報の会社名を直す</b>…日報が書き間違いのとき。結びつけ先に選んだ会社名で、この期間の日報をまとめて書き換えます（修正履歴に残ります）。<br>
-          <b>日報を1件ずつ見る</b>…中身を見てから決めたいとき。
+          <b>日報を1件ずつ見る</b>…中身を見てから決めたいとき。<br>
+          現場によって営業所が違うときは、ここで結びつけず、その現場の集計を開いて「🏢 帳票の取引先（営業所）」で選んでください。
         </div>
       </div>`; }).join("");
   }
@@ -7934,13 +8077,9 @@ function nbRenderAlert(){
 
 /* 締日が空欄の取引先を「月末」で確定する（空欄のままだと毎回お知らせに出るため） */
 function nbConfirmTsukimatsu(){
-  let names = [];
-  try{
-    names = [...new Set(getEffectiveRecords().map(r => getClientName(r)).filter(Boolean))];
-  }catch(e){ return; }
   const targets = [];
-  names.forEach(n => {
-    const c = nbFindClient(n);
+  nbNameSites().forEach(x => {
+    const c = nbClientOf(x.name, x.site);
     if(c && !String(c["締日"] || "").trim() && targets.indexOf(c) < 0) targets.push(c);
   });
   if(!targets.length){ showToast("確定する取引先がありません"); return; }
@@ -8439,14 +8578,18 @@ function nbNouhinPlan(ws, n){
   plan.push(rest);
   return plan.length <= N.MAXP ? plan : null;
 }
+function nbNoClientMsg(client){
+  return nbOfficeCands(client).length ? `❌ 「🏢 帳票の取引先（営業所）」で、${client} の営業所を選んでください`
+    : `❌ ${client} が取引先マスタにありません。上のお知らせから登録してください`;
+}
 async function nbMakeNouhin(){
   const N = NB_NOUHIN;
   const site   = document.getElementById("sel-site").value;
   const client = document.getElementById("sel-client").value;
   const month  = document.getElementById("sel-month").value;
   if(!site || !month){ showToast("❌ 現場と期間を選んでください"); return; }
-  const c = nbFindClient(client);
-  if(!c){ showToast(`❌ ${client} が取引先マスタにありません。上のお知らせから登録してください`); nbRenderAlert(); return; }
+  const c = nbClientOf(client, site);
+  if(!c){ showToast(nbNoClientMsg(client)); nbRenderAlert(); return; }
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
   const range  = getPeriodRange(month, cutoff);
   const records = getRecordsInPeriod(site, month);
@@ -8671,8 +8814,8 @@ async function nbMakeSeikyu(){
   const month  = document.getElementById("sel-month").value;
   const site   = document.getElementById("sel-site").value;
   if(!month){ showToast("❌ 期間を選んでください"); return; }
-  const c = nbFindClient(client);
-  if(!c){ showToast(`❌ ${client} が取引先マスタにありません。上のお知らせから登録してください`); nbRenderAlert(); return; }
+  const c = nbClientOf(client, site);
+  if(!c){ showToast(nbNoClientMsg(client)); nbRenderAlert(); return; }
 
   const sel = document.getElementById("nb-seikyu-unit");
   let unit = sel ? sel.value : "";
@@ -8687,10 +8830,7 @@ async function nbMakeSeikyu(){
     if(!site){ showToast("❌ 現場を選んでください"); return; }
     sites = [site];
   }else{
-    sites = [...new Set(getEffectiveRecords()
-      .filter(r => detectType(r) === activeType && getClientName(r) === client
-                && r.date >= range.start && r.date <= range.end)
-      .map(r => getEffectiveSite(r.site)).filter(Boolean))].sort();
+    sites = nbSeikyuSites(client, c, range);
   }
   if(!sites.length){ showToast("❌ この期間のデータがありません"); return; }
 
@@ -8706,10 +8846,11 @@ async function nbMakeSeikyu(){
     if(!lines.length) return;
     // 一式請求：コアで、納品書を出してある現場（または「すべて一式」）は、納品書と同じ計算の合計を1行で載せる
     const isJoyouSk = activeType === "joyou";
+    const nhName = nbNouhinName(c["得意先名"], client, s, range, activeType);
     const isshiki = (activeType === "core" || isJoyouSk || activeType === "cutter") && (skStyle === "isshiki" ||
-      (skStyle === "auto" && nbHasDoc(c["得意先名"], s, range, "nouhin", activeType)));
+      (skStyle === "auto" && nbHasDoc(nhName, s, range, "nouhin", activeType)));
     // 納品書を出してある現場は、その№と日付を伝票No.・伝票日付に入れる（要らなければExcelで消す）
-    const nh = nbNouhinRef(c["得意先名"], s, range, activeType);
+    const nh = nbNouhinRef(nhName, s, range, activeType);
     if(isshiki){
       // 常用は単価を手で入れるので、一式の金額は空欄で出す（納品書の合計を見て入れる）
       // 出してある納品書の合計があればそれを使う（画面で単価を直した分も反映）。なければ単価マスタで計算
@@ -8905,22 +9046,31 @@ function nbCheckData(month){
   let recs = [];
   try{ recs = getEffectiveRecords(); }catch(e){ return { rows: [], quiet: [] }; }
   const byClient = {};
-  const rawNames = {};
+  const rawNames = {}, masterOf = {}, nameOf = {}, memo = {};
   recs.forEach(r => {
     const cl = getClientName(r);
     if(!cl) return;
-    const m = nbFindClient(cl);
-    const key = m ? m["得意先名"] : cl;
+    const site = getEffectiveSite(r.site) || "";
+    const pk = cl + "\u0001" + site;
+    if(!(pk in memo)){
+      const m1 = nbClientOf(cl, site), name = m1 ? m1["得意先名"] : cl, m = nbOfficeOf(cl, site) || nbFindClient(name);
+      // 同じ得意先名で別の登録（部署ちがい）を選んだ現場は、締日などがその登録のものになるように分ける
+      const key = (m && m !== nbFindClient(name)) ? name + "\u0001" + (m._id || "") : name;
+      memo[pk] = key; masterOf[key] = m; nameOf[key] = name;
+    }
+    const key = memo[pk];
     (byClient[key] = byClient[key] || []).push(r);
     (rawNames[key] = rawNames[key] || new Set()).add(cl);
   });
+  // その現場の日報に書いてある会社名を先頭に（「この現場を集計」で開くため）
+  const rawsOf = (key, list) => [...new Set([...list.map(r => getClientName(r)), ...(rawNames[key] || [])])];
 
   const rows = [];
-  Object.keys(byClient).sort().forEach(cl => {
-    const m = nbFindClient(cl);
+  Object.keys(byClient).sort().forEach(key => {
+    const cl = nameOf[key], m = masterOf[key];
     const cutoff = nbCutoffOf(m);
     const range = getPeriodRange(month, cutoff);
-    const inP = byClient[cl].filter(r => r.date >= range.start && r.date <= range.end);
+    const inP = byClient[key].filter(r => r.date >= range.start && r.date <= range.end);
     if(!inP.length) return;
     const sites = {};
     inP.forEach(r => {
@@ -8931,12 +9081,12 @@ function nbCheckData(month){
     // 同じお客様でも現場ごとに請求・繰越が違うので、1行＝1現場
     Object.keys(sites).sort().forEach(sn => rows.push({
       client: cl, site: sn, count: sites[sn].length,
-      raws: [...(rawNames[cl] || new Set([cl]))],
+      raws: rawsOf(key, sites[sn]),
       master: m,
       cutoffLabel: cutoff === 0 ? "月末" : cutoff + "日",
       range, unit,
-      issued: nbGet(cl, sn, range),          // この現場の記録（送付済み・保留・確認済み・請求書作成）
-      clientIssued: nbGet(cl, null, range),  // 取引先ごとの記録（以前の一括の記録や、取引先ごとの請求書）
+      issued: nbGetMoved(cl, rawsOf("", sites[sn]), sn, range),       // この現場の記録（送付済み・保留・確認済み・請求書作成）
+      clientIssued: nbGetAll(cl, rawsOf("", sites[sn]), sn, range),   // 取引先ごとの記録（以前の一括の記録や、取引先ごとの請求書）
     }));
   });
 
@@ -8950,10 +9100,13 @@ function nbCheckData(month){
     const range = { start, end };
     const m = nbFindClient(cl);
     const unit = String((m && m["請求書の単位"]) || "").trim() || "取引先ごと";
-    const inP = (byClient[cl] || []).filter(r => r.date >= start && r.date <= end);
+    // この登録を使う日報（営業所を選び直したあとも、前の営業所で保留にした分はその現場の日報で数える）
+    const mine = Object.keys(byClient).filter(key => nameOf[key] === cl).flatMap(key => byClient[key])
+      .concat(recs.filter(r => { const cn = getClientName(r); return cn && nbOfficePrev(cn, getEffectiveSite(r.site) || "", null).some(p => p.name === cl); }));
+    const inP = [...new Set(mine)].filter(r => r.date >= start && r.date <= end);
     const add = (sn, count, issued) => {
       if(rows.some(r => r.client === cl && r.site === sn && r.range.start === start && r.range.end === end)) return;
-      rows.push({ client: cl, site: sn, count, raws: [...(rawNames[cl] || new Set([cl]))], master: m,
+      rows.push({ client: cl, site: sn, count, raws: [...new Set([...inP.filter(r => (getEffectiveSite(r.site) || "（現場名なし）") === sn).map(r => getClientName(r)), ...(rawNames[cl] || [cl])])], master: m,
         cutoffLabel: nbCutoffOf(m) === 0 ? "月末" : nbCutoffOf(m) + "日", range, unit, carried: true,
         issued, clientIssued: nbGet(cl, null, range) });
     };
@@ -8969,15 +9122,15 @@ function nbCheckData(month){
 
   // 先月は日報があったのに、今月まだ無い取引先（現場ごと忘れの早期発見）
   const quiet = [];
-  Object.keys(byClient).sort().forEach(cl => {
-    const m = nbFindClient(cl);
+  Object.keys(byClient).sort().forEach(key => {
+    const cl = nameOf[key], m = masterOf[key];
     const cutoff = nbCutoffOf(m);
     const cur = getPeriodRange(month, cutoff);
     const [y, mo] = month.split("-").map(Number);
     const pm = mo === 1 ? `${y-1}-12` : `${y}-${String(mo-1).padStart(2,"0")}`;
     const prev = getPeriodRange(pm, cutoff);
-    const nowN = byClient[cl].filter(r => r.date >= cur.start && r.date <= cur.end).length;
-    const prevN = byClient[cl].filter(r => r.date >= prev.start && r.date <= prev.end).length;
+    const nowN = byClient[key].filter(r => r.date >= cur.start && r.date <= cur.end).length;
+    const prevN = byClient[key].filter(r => r.date >= prev.start && r.date <= prev.end).length;
     if(nowN === 0 && prevN > 0) quiet.push({ client: cl, prevN, prev });
   });
 
@@ -8993,6 +9146,8 @@ function nbCheckState(row){
   if(row.issued.hold) return "hold";
   return (row.issued.seikyu || ci.seikyu) ? "made" : "miss";
 }
+/* 営業所を選び直す前に、前の営業所あてで出したもの */
+function nbFromHtml(x){ return x && x.from ? `<div style="font-size:10px;color:#e65100;white-space:normal;">${esc(nbBareName(x.from))}あて</div>` : ""; }
 function nbCheckSent_(row){ return row.issued.sent || (row.clientIssued || {}).sent; }
 function nbCheckSkip_(row){ return row.issued.skip || (row.clientIssued || {}).skip; }
 function nbCheckMade_(row){ return row.issued.seikyu || (row.clientIssued || {}).seikyu; }
@@ -9051,7 +9206,7 @@ function nbRenderCheck(){
       const bg = st === "sent" ? "#f1f8e9" : (st === "skip" || st === "none") ? "#eeeeee" : st === "hold" ? "#e3f2fd" : st === "made" ? "#fffde7" : st === "part" ? "#fff8e1" : "#fff3e0";
       const idx = rows.indexOf(r);
       const sitesHtml = `${esc(r.site)} <span style="color:var(--text2)">(${r.count})</span>`;
-      const nouhinHtml = r.issued.nouhin ? `<div style="color:var(--green)">済 ${nbFmt(r.issued.nouhin.at)}</div>` : `<div style="color:#e65100">未</div>`;
+      const nouhinHtml = r.issued.nouhin ? `<div style="color:var(--green)">済 ${nbFmt(r.issued.nouhin.at)}${nbFromHtml(r.issued.nouhin)}</div>` : `<div style="color:#e65100">未</div>`;
       let seikyuHtml;
       const BTN = 'class="btn btn-outline" style="font-size:11px;padding:4px 8px;"';
       if(st === "none"){
@@ -9061,7 +9216,7 @@ function nbRenderCheck(){
         seikyuHtml = `<span style="color:#666">確認済み<br>${esc(sk.reason || "")}${sk.note ? "<br>" + esc(sk.note) : ""}<br>${nbFmt(sk.at)}</span>`;
       }else{
         const mk = nbCheckMade_(r);
-        const made = mk ? `<div style="color:var(--green)">作成 ${nbFmt(mk.at)}</div>` : `<div style="color:#e65100">未作成</div>`;
+        const made = mk ? `<div style="color:var(--green)">作成 ${nbFmt(mk.at)}${nbFromHtml(mk)}</div>` : `<div style="color:#e65100">未作成</div>`;
         const stat = st === "sent" ? `<div style="color:var(--green);font-weight:800">送付済み ${nbFmt(nbCheckSent_(r).at)}</div>`
           : st === "hold" ? `<div style="color:#1565c0;font-weight:800">保留${r.carried ? "（繰越）" : ""} ${nbFmt(r.issued.hold.at)}${r.issued.hold.note ? "<br><span style='font-weight:400'>" + esc(r.issued.hold.note) + "</span>" : ""}</div>`
           : `<div style="color:#e65100;font-weight:800">未提出</div>`;
@@ -9134,8 +9289,8 @@ function nbCheckGo(i){
   if(!r) return;
   const sel = document.getElementById("sel-client");
   if(sel){
-    const cand = [r.client, ...(r.raws || [])];
-    const hit = [...sel.options].find(o => cand.includes(o.value));
+    // その現場の日報に書いてある会社名から順に探す
+    const hit = [...(r.raws || []), r.client].map(v => [...sel.options].find(o => o.value === v)).find(Boolean);
     if(hit){
       sel.value = hit.value;
       updateSites(); updateMonths();
@@ -9188,8 +9343,9 @@ function nbSoonData(today){
     if(!r.date) return;
     const raw = getClientName(r);
     if(!raw) return;
-    if(!(raw in masterOf)) masterOf[raw] = nbFindClient(raw);
-    const m = masterOf[raw];
+    const rs = getEffectiveSite(r.site) || "", mk = raw + "\u0001" + rs;
+    if(!(mk in masterOf)) masterOf[mk] = nbClientOf(raw, rs);          // 営業所を選んである現場は、その営業所の締日で
+    const m = masterOf[mk];
     if(!m) return;                                                   // マスタに無い会社は別のお知らせ（nb-alert）で出している
     if(String(m["請求不要"] || "") === "○") return;
     const type = detectType(r);
@@ -9208,7 +9364,7 @@ function nbSoonData(today){
   });
   const out = [];
   Object.values(groups).forEach(g => {
-    const own = nbGet(g.client, g.site, g.range), all = nbGet(g.client, null, g.range);
+    const own = nbGetMoved(g.client, [...g.raws], g.site, g.range), all = nbGetAll(g.client, [...g.raws], g.site, g.range);
     if(own.sent || all.sent || own.skip || all.skip) return;          // 請求書まで送った・確認して消した
     if(own.seikyu || all.seikyu) return;                             // 請求書を先に作った
     if(nbHasDoc(g.client, g.site, g.range, "nouhin", g.type)) return; // 納品書を作った
@@ -9354,13 +9510,19 @@ function nbCheckSent(i){
   delete cur.hold;
   cur.sent = { at: new Date().toISOString(), by: (typeof tkEditor === "function" && tkEditor()) || "" };
   nbIssued[k] = cur; nbIssuedSave(k);
+  // 営業所を選び直す前に付けた保留も外す（送付したのに繰越で残らないように）
+  nbOfficePrev(r.raws, r.site, r.client).map(p => nbKey(p.name, r.site, r.range)).forEach(o => { if(nbIssued[o] && nbIssued[o].hold){ delete nbIssued[o].hold; nbIssuedSave(o); } });
   nbRenderCheck();
   showToast("✅ 送付済みにしました");
+}
+/* その行の記録の置き場所（営業所を選び直す前の記録も含む） */
+function nbRowKeys(r){
+  return [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range), ...nbOfficePrev(r.raws, r.site, r.client).map(p => nbKey(p.name, r.site, r.range))];
 }
 function nbCheckUnsent(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].sent){ delete nbIssued[k].sent; nbIssuedSave(k); } });
+  nbRowKeys(r).forEach(k => { if(nbIssued[k] && nbIssued[k].sent){ delete nbIssued[k].sent; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 /* 保留（繰越）。送付済みにするまで翌月以降も出続ける */
@@ -9379,13 +9541,13 @@ function nbCheckHold(i){
 function nbCheckUnhold(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].hold){ delete nbIssued[k].hold; nbIssuedSave(k); } });
+  nbRowKeys(r).forEach(k => { if(nbIssued[k] && nbIssued[k].hold){ delete nbIssued[k].hold; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 function nbCheckUnskip(i){
   const r = nbCheckRows[i];
   if(!r) return;
-  [nbKey(r.client, r.site, r.range), nbKey(r.client, null, r.range)].forEach(k => { if(nbIssued[k] && nbIssued[k].skip){ delete nbIssued[k].skip; nbIssuedSave(k); } });
+  nbRowKeys(r).forEach(k => { if(nbIssued[k] && nbIssued[k].skip){ delete nbIssued[k].skip; nbIssuedSave(k); } });
   nbRenderCheck();
 }
 function nbPrintCheck(){
@@ -10065,7 +10227,7 @@ async function ucMake(){
   const range  = getPeriodRange(month, cutoff);
   const records = getRecordsInPeriod(site, month);
   if(!records.length){ showToast("❌ この期間のデータがありません"); return; }
-  const m0 = (typeof nbFindClient === "function") ? nbFindClient(client) : null;
+  const m0 = nbClientOf(client, site);
   const clientName0 = m0 ? m0["得意先名"] : client;
   // 常用：常用（人工）・残業・ハツリの数量だけを載せ、単価は手で入れる
   const { lines, rawTotal, hasSurvey } = isJoyou
@@ -11193,8 +11355,8 @@ async function dcBuild(kind){
   const month = document.getElementById("sel-month").value;
   if(!month){ showToast("❌ 期間を選んでください"); return null; }
   if(kind !== "seikyu" && kind !== "mitsumori" && !site){ showToast("❌ 現場を選んでください"); return null; }
-  const c = nbFindClient(client);
-  if(!c){ showToast(`❌ ${client} が取引先マスタにありません`); nbRenderAlert(); return null; }
+  const c = nbClientOf(client, site);
+  if(!c){ showToast(nbNoClientMsg(client)); nbRenderAlert(); return null; }
   const jisha = await dcJisha();
   if(!jisha) return null;
   const cutoff = parseInt(document.getElementById("sel-cutoff").value);
@@ -11204,7 +11366,7 @@ async function dcBuild(kind){
   const rows = [];
   let unit = "", sites = [site], mc = { core: 0, keihi: 0, fukuri: 0, adj: 0 };
 
-  if(kind === "mitsumori") return dcMitsumoriDoc(c, site, month, range, jisha);
+  if(kind === "mitsumori") return dcToFix(dcMitsumoriDoc(c, site, month, range, jisha));
   if(kind === "seikyu"){
     const sel = document.getElementById("nb-seikyu-unit");
     unit = (sel && sel.value) || String(c["請求書の単位"] || "").trim() || "取引先ごと";
@@ -11212,9 +11374,7 @@ async function dcBuild(kind){
       if(!site){ showToast("❌ 現場を選んでください"); return null; }
       sites = [site];
     }else{
-      sites = [...new Set(getEffectiveRecords()
-        .filter(r => detectType(r) === activeType && getClientName(r) === client && r.date >= range.start && r.date <= range.end)
-        .map(r => getEffectiveSite(r.site)).filter(Boolean))].sort();
+      sites = nbSeikyuSites(client, c, range);
     }
     const skSel = document.getElementById("nb-seikyu-style");
     const skStyle = skSel ? skSel.value : "auto";
@@ -11222,9 +11382,10 @@ async function dcBuild(kind){
       const recs = getRecordsInPeriod(sname, month);
       const lines = nbLinesFor(recs).filter(l => l.qty > 0);
       if(!lines.length) return;
+      const nhName = nbNouhinName(c["得意先名"], client, sname, range, activeType);
       const isshiki = (isCore || isJoyou || isCutter) && (skStyle === "isshiki" ||
-        (skStyle === "auto" && nbHasDoc(c["得意先名"], sname, range, "nouhin", activeType)));
-      const nh = nbNouhinRef(c["得意先名"], sname, range, activeType);
+        (skStyle === "auto" && nbHasDoc(nhName, sname, range, "nouhin", activeType)));
+      const nh = nbNouhinRef(nhName, sname, range, activeType);
       const dd = nh.date ? `${nh.date.getFullYear()}/${nh.date.getMonth() + 1}/${nh.date.getDate()}` : "";
       if(isshiki){
         const t = nh.total != null ? { missing: 0, total: nh.total } : tkaTotal(lines);
@@ -11261,6 +11422,14 @@ async function dcBuild(kind){
     date: nbCloseDate(c, month, range), dateText: "",
     title: `${site}　${kojiName}（${ucPeriodLabel(range, month, parseInt(document.getElementById("sel-cutoff").value))}）　${c["得意先名"]} 様` };
   dcPad(d);
+  return dcToFix(d);
+}
+/* 得意先名が同じ登録が2つ以上あって、名前だけでは選んだ登録に戻れないとき：選んだ登録を帳票にも覚えておく（保存して開き直しても変わらないように） */
+function dcToFix(d){
+  if(d && d.c && d.c._id && nbFindClient(d.client) !== d.c){
+    d.toId = d.c._id;
+    if(String(d.c["敬称"] || "").trim()) d.toKeisho = String(d.c["敬称"]).trim();
+  }
   return d;
 }
 /* 見積書の空の帳票（明細は手入力。品名を打つと単価マスタの単価が入る。№は発番のときに取る） */
@@ -11666,8 +11835,8 @@ function dcPickTo(){
   const base = String(dcDoc.client || "").normalize("NFKC").replace(/\s|株式会社|有限会社|（株）|\(株\)|（有）|\(有\)/g, "").slice(0, 4);
   const list = (nbClients || []).map((c, i) => ({ c, i })).filter(x => String(x.c["得意先名"] || "").trim());
   const near = list.filter(x => String(x.c["得意先名"]).normalize("NFKC").indexOf(base) >= 0);
-  const opt = x => `<option value="${x.i}">${esc(x.c["得意先名"])}${x.c["住所1"] ? "　" + esc(x.c["住所1"]) : ""}</option>`;
-  box.innerHTML = `<div style="font-size:12px;margin-bottom:4px;">送付先にする取引先マスタの登録を選んでください（会社名・住所・TEL・FAX・お客様コードが入れ替わります。請求の記録や№は変わりません）</div>
+  const opt = x => `<option value="${x.i}">${esc(x.c["得意先名"])}${String(x.c["部署"] || "").trim() ? "　" + esc(x.c["部署"]) : ""}${x.c["住所1"] ? "　" + esc(x.c["住所1"]) : ""}</option>`;
+  box.innerHTML = `<div style="font-size:12px;margin-bottom:4px;">送付先にする取引先マスタの登録を選んでください（会社名・住所・TEL・FAX・お客様コードが入れ替わります。請求の記録や№は変わりません。この現場をずっと別の営業所で出すときは、この画面を閉じて、集計表のボタンの上にある「🏢 帳票の取引先（営業所）」で選んでください）</div>
     <select id="dc-pick-sel" style="max-width:100%;">${near.length ? `<optgroup label="同じ名前の登録">${near.map(opt).join("")}</optgroup>` : ""}<optgroup label="すべて">${list.map(opt).join("")}</optgroup></select>
     <button class="btn btn-primary" style="width:auto;padding:6px 12px;margin-left:6px;" onclick="dcPickToDo()">この送付先にする</button>`;
   box.style.display = "";
