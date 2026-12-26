@@ -505,6 +505,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-mi td.amt { font-size: 16pt; font-weight: 900; text-align: right; }
 .dc-top2 { border-bottom: 2px solid #000; padding-bottom: 1.5mm; margin-bottom: 3mm; text-align: right; font-size: 10pt; }
 .dc-cont-note { text-align: right; font-size: 9pt; margin-top: 2mm; }
+/* 請求書だけの色：題字を緑の帯に、見出しの行を薄いみどりに（納品書と見分けるため。印刷は共通部品の dp-midori と同じ見た目） */
+.dc-midori .dc-tbl th, .dc-midori .dc-uk th { background: #cdebd5; }
+.dc-midori .dc-top { border-bottom-color: #009933; padding-bottom: 0; }
+.dc-midori .dc-top .dc-ttl { background: #009933; color: #fff; padding: 1.2mm 5mm 1.2mm 8mm; line-height: 1.3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dc-midori .dc-top .dc-meta { padding-bottom: 2mm; }
+.dc-midori .dc-top2 { border-bottom-color: #009933; }
 @media print {
   #dc-overlay { display: none !important; }
   #cf-print.pr-denpyo { background: #fff !important; }
@@ -520,6 +526,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   #cf-print.pr-denpyo .dc-tbl td:last-child, #cf-print.pr-denpyo .dc-tbl th:last-child { border-right: 1.2px solid #000; }
   #cf-print.pr-denpyo .dc-tbl tr { break-inside: avoid; page-break-inside: avoid; }
   #cf-print.pr-denpyo .dc-tbl th { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #cf-print.pr-denpyo .dc-midori .dc-tbl th { background: #cdebd5 !important; }
 }
 
 </style>
@@ -1072,8 +1079,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.63.1";
-const APP_BUILD     = "2026-12-19";
+const APP_VERSION   = "1.64.0";
+const APP_BUILD     = "2026-12-26";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -11434,7 +11441,7 @@ function dcSheetHtml(d, edit){
     try{ return Denpyo.render(dcToDenpyo(d)).html; }catch(e){ console.error(e); }
   }
   const isUchi = d.kind === "uchiwake" || isMi, isSk = d.kind === "seikyu";
-  let h = `<div class="dc-sheet">
+  let h = `<div class="dc-sheet${isSk ? " dc-midori" : ""}">
     <div class="dc-top">
       <div class="dc-ttl">${isMi ? "御 見 積 書" : isUchi ? "内　訳　書" : DC_TITLE[d.kind]}</div>
       <div class="dc-meta">No.　${esc(d.no || (edit && !isUchi ? "（印刷時に付きます）" : ""))}<br>${edit ? `<input class="dc-in dc-date" value="${esc(ymd)}" data-h="dateText" oninput="dcHead(this)" onchange="dcHead(this)" title="日付（締め日）。自由に直せます">` : esc(ymd)}${d.kind === "seikyu" ? " 締切分" : ""}</div>
@@ -11536,7 +11543,7 @@ function dcSheetHtml(d, edit){
   let out = h + tblOpen + pages[0].join("") + `</table><div class="dc-cont-note">（次のページへ続く）</div></div>`;
   for(let p = 1; p < n; p++){
     // 2枚目以降は、見出し・№・日付は付けず、線とページ数だけ
-    out += `<div class="dc-sheet dc-page">
+    out += `<div class="dc-sheet dc-page${isSk ? " dc-midori" : ""}">
       <div class="dc-top2"><span class="dc-pageno">${p + 1}／${n} ページ</span></div>`
       + tblOpen + pages[p].join("") + `</table>` + (p === n - 1 ? foot : `<div class="dc-cont-note">（次のページへ続く）</div>`) + `</div>`;
   }
@@ -12056,6 +12063,7 @@ function dcToDenpyo(d){
     sums: (d.sums || []).filter(s => !s.off && String(s.name || "").trim() && (!isMi || s.amt != null)).map(s => ({ key: s.key, name: s.name, qty: s.qty, unit: s.unit, price: (s.price != null && s.price !== "") ? s.price : null, amt: s.amt == null ? null : s.amt, fixed: true })),
     mc: d.mc, taxRate: j.taxRate, round: j.round },
     isMi ? {} : { stamp: dcStampOf(d) },
+    d.kind === "seikyu" ? { look: "midori" } : {},   // 請求書だけ、題字の帯と見出しの行を緑に（納品書と見分けるため）
     isMi ? { mitsumori: m } : { title: d.title || "", showTax: !!d.showTax, ukeoi: d.ukeoi ? { torikime: d.ukeoi.torikime, ruikei: d.ukeoi.ruikei, rate: d.ukeoi.rate, kibarai: d.ukeoi.kibarai } : undefined });
 }
 /* 常用：0.25人工上乗せの断り書きを明細の最後に入れる */

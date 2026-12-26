@@ -27,6 +27,7 @@
        taxIncluded: false,                                            // true なら御見積金額を税込にする
        seal: true, tanto: true                                         // 社印・担当印を入れる
      },
+     look: "midori",                                                  // 請求書のときだけ：題字を緑の帯に、見出しの行を薄いみどりにする（納品書と見分けるため。省略すると今までどおり灰色）
      stamp: { seal: true, tanto: true }                               // 納品書・請求書・内訳書：会社の角印・担当者印を入れる（省略すると今までどおり印の空欄2つ）
    }
    画像（ロゴ・QR・社印・担当印）は from.logo / from.qr / from.seal / from.tantoSeal で差し替えできる。省略時は公開URLのもの
@@ -168,6 +169,11 @@
 .dp-sheet .dp-tbl tr.dp-s td { background: #fafafa; }
 .dp-sheet .dp-tbl tr { break-inside: avoid; page-break-inside: avoid; }
 .dp-sheet .dp-sk td:nth-child(1), .dp-sheet .dp-sk td:nth-child(2) { font-size: 8.5pt; letter-spacing: -0.02em; }
+.dp-sheet.dp-midori .dp-tbl th, .dp-sheet.dp-midori .dp-uk th { background: #cdebd5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }   /* 請求書（look: "midori"）：納品書と見分けるための色 */
+.dp-midori .dp-top { border-bottom-color: #009933; padding-bottom: 0; }
+.dp-midori .dp-top .dp-ttl { background: #009933; color: #fff; padding: 1.2mm 5mm 1.2mm 8mm; line-height: 1.3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dp-midori .dp-top .dp-meta { padding-bottom: 2mm; }
+.dp-midori .dp-top2 { border-bottom-color: #009933; }
 .dp-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3mm; gap: 6mm; }
 .dp-note { flex: 1; font-size: 9pt; white-space: pre-wrap; }
 .dp-tot { border: 2px solid #000; border-radius: 2mm; padding: 2mm 4mm; display: flex; align-items: baseline; gap: 6mm; white-space: nowrap; }
@@ -252,6 +258,7 @@
       const best = pick(opts.filter(o => o.rank <= 1 && o.pt >= NAME_MIN)) || pick(opts.filter(o => o.rank <= 1 && o.pt >= 9)) || opts.sort((x, y) => y.pt - x.pt)[0];
       return best ? two(best.a, best.b) : one(name, Math.max(size(name), 7));
     };
+    const look = (isSk && d.look === "midori") ? " dp-midori" : "";   // 請求書だけの色（指定があるときだけ）
     let head;
     const attached = isUchi && d.attached;              // 見積書などの後ろに付ける内訳書（宛名・自社欄なしの簡単な見出し）
     if (attached) {
@@ -288,7 +295,7 @@
     <tr><th class="sub">支払い条件</th><td>${esc(mi.shiharai || "")}</td></tr>
     <tr><td colspan="2" class="tax">${mi.taxIncluded ? `御見積金額には消費税（${pct}）¥${yen(d.tax)} を含みます。（${pct}対象 税抜 ¥${yen(d.total)}）` : `御見積金額には消費税（${pct}）は含まれておりません。`}</td><th class="sub">有効期限</th><td>${esc(mi.yuko || "")}</td></tr>
   </table>`;
-    } else head = `<div class="dp-sheet">
+    } else head = `<div class="dp-sheet${look}">
   <div class="dp-top">
     <div class="dp-ttl">${esc(TITLE[kind] || kind)}</div>
     <div class="dp-meta">No.　${esc(d.no || "")}<br>${esc(d.dateText || "")}${isSk ? " 締切分" : ""}</div>
@@ -384,7 +391,7 @@
     for (let i = cap1; i < trs.length; i += ROWSN) pages.push(trs.slice(i, i + ROWSN));
     let out = head + tblOpen + pages[0].join("") + `</table><div class="dp-cont-note">（次のページへ続く）</div></div>`;
     for (let p = 1; p < pages.length; p++) {
-      out += `<div class="dp-sheet dp-page"><div class="dp-top2">${p + 1}／${pages.length} ページ</div>` + tblOpen + pages[p].join("") + `</table>` + (p === pages.length - 1 ? foot : `<div class="dp-cont-note">（次のページへ続く）</div>`) + `</div>`;
+      out += `<div class="dp-sheet dp-page${look}"><div class="dp-top2">${p + 1}／${pages.length} ページ</div>` + tblOpen + pages[p].join("") + `</table>` + (p === pages.length - 1 ? foot : `<div class="dp-cont-note">（次のページへ続く）</div>`) + `</div>`;
     }
     return { html: out, css: CSS, total: d.total, tax: d.tax, grand: d.grand, pages: pages.length };
   }
