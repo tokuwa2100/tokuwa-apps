@@ -144,7 +144,7 @@
 .dp-ttl { font-size: 22pt; font-weight: 900; letter-spacing: .3em; }
 .dp-meta { text-align: right; font-size: 10pt; }
 .dp-party { display: flex; justify-content: space-between; gap: 8mm; margin-top: 4mm; }
-.dp-to { flex: 1 1 92mm; min-width: 92mm; font-size: 10pt; }
+.dp-to { flex: 1 1 92mm; min-width: 92mm; font-size: 10pt; overflow-wrap: anywhere; }
 .dp-cname { font-size: 14pt; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .dp-pname { font-size: 12pt; font-weight: 700; margin-top: 1mm; }
 .dp-code { font-size: 9pt; margin-top: 1mm; }
@@ -234,15 +234,37 @@
     /* 宛名（会社名＋御中）は、用紙の左半分（右の自社欄に掛からない幅）に必ず収める。
        1) 入るなら基本の大きさで1行　2) 入らなければ文字を小さくして1行（11ポイントまで）
        3) それでも入らなければ2行に分け、1行目と2行目は同じ大きさ（入る範囲でいちばん大きく）
+       4) 2行だと9ポイントより小さくなる長い名前は、3行・4行…と行を増やし、9ポイント以上を保つ（右の自社欄には掛けない）
        分ける位置：名前に「｜」があればそこ。無ければ空白、次に「センター・事務所・支店・会社・法人…」などの区切り、どれも無ければ真ん中 */
     const NAME_W = 90, NAME_MIN = 11;
+    const units = t => [...t].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 0.56 : 1), 0);
+    const PT = 0.3528, NAME_SEP = /(?:センター|事務所|出張所|営業所|作業所|支店|支社|本社|本店|工場|株式会社|有限会社|合同会社|法人|機構|協会|組合|公社|公団|大学|病院|工事|[ 　])$/;
+    /* 1行に max 文字まで入るとして、名前を行に分ける。行の後ろ半分に区切り（空白・「事務所」など）があればそこで、無ければ入るところまでで切る */
+    const wrapName = (name, max) => {
+      const lines = [];
+      name.split("｜").map(x => x.trim()).filter(Boolean).forEach(part => {
+        let cs = [...part];
+        while (cs.length) {
+          let n = 0, w = 0, cut = 0;
+          while (n < cs.length && w + units(cs[n]) <= max) { w += units(cs[n]); n++; if (n >= 2 && w >= max * 0.5 && NAME_SEP.test(cs.slice(0, n).join(""))) cut = n; }
+          if (n >= cs.length) cut = n; else if (!cut) cut = Math.max(n, 1);
+          lines.push(cs.slice(0, cut).join("").trim()); cs = [...cs.slice(cut).join("").trim()];
+        }
+      });
+      return lines;
+    };
     const nameHtml = (name, basePt) => {
       name = String(name || "").trim();
-      const units = t => [...t].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 0.56 : 1), 0);
-      const PT = 0.3528, kw = (units(keisho) + 1) * 10.5 * PT + 1;                   // 「　御中」の幅（少し余裕を見る）
+      const kw = (units(keisho) + 1) * 10.5 * PT + 1;                   // 「　御中」の幅（少し余裕を見る）
       const size = t => Math.min(basePt, Math.floor((NAME_W - kw) / Math.max(units(t), 1) / PT * 10) / 10);
       const one = (t, pt) => `<span class="dp-cname" style="white-space:nowrap;font-size:${pt}pt;">${esc(t)}</span>`;
-      const two = (a, b) => { const pt = Math.max(Math.min(size(a), size(b)), 7);
+      const many = () => {                                                              // 3行以上に分ける（9ポイント以上で入る、いちばん少ない行数）
+        const at = pt => wrapName(name, (NAME_W - kw) / PT / pt);
+        let k = 3; while (k < 6 && at(9).length > k) k++;
+        let pt = Math.min(basePt, 11); while (pt > 7 && at(pt).length > k) pt = Math.round((pt - 0.5) * 10) / 10;
+        return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${at(pt).map(esc).join("<br>")}</span>`; };
+      const two = (a, b) => { const pt = Math.min(size(a), size(b));
+        if (pt < 9) return many();
         return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${esc(a)}<br>${esc(b)}</span>`; };
       if (name.indexOf("｜") >= 0) { const p = name.split("｜").map(x => x.trim()).filter(Boolean); if (p.length >= 2) return two(p[0], p.slice(1).join("")); name = p[0] || ""; }
       if (size(name) >= NAME_MIN) return one(name, size(name));
@@ -257,6 +279,16 @@
       const pick = list => list.sort((x, y) => (x.rank - y.rank) || (y.pt - x.pt))[0];
       const best = pick(opts.filter(o => o.rank <= 1 && o.pt >= NAME_MIN)) || pick(opts.filter(o => o.rank <= 1 && o.pt >= 9)) || opts.sort((x, y) => y.pt - x.pt)[0];
       return best ? two(best.a, best.b) : one(name, Math.max(size(name), 7));
+    };
+    /* 担当者：入る長さなら今までどおり12ポイント。長いときは10ポイントまで小さくし、それでも入らなければ折り返す（「様」だけが次の行に残らないように） */
+    const personHtml = w => {
+      const t = String(to.person || "").trim();
+      if (!t) return "";
+      const pt = Math.floor(w / (units(t) + 2) / PT * 10) / 10;
+      if (pt >= 12) return `<div class="dp-pname">${esc(to.person)}　様</div>`;
+      if (pt >= 10) return `<div class="dp-pname" style="font-size:${pt}pt;">${esc(to.person)}　様</div>`;
+      const cs = [...t], tail = cs.splice(-2).join("");
+      return `<div class="dp-pname" style="font-size:10pt;line-height:1.35;max-width:${w}mm;white-space:normal;overflow-wrap:anywhere;">${esc(cs.join(""))}<span style="white-space:nowrap;">${esc(tail)}　様</span></div>`;
     };
     const look = (isSk && d.look === "midori") ? " dp-midori" : "";   // 請求書だけの色（指定があるときだけ）
     let head;
@@ -278,7 +310,7 @@
   <div class="dp-mi-party">
     <div class="dp-mi-to">
       ${nameHtml(to.name, 15)}　${esc(keisho)}
-      ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
+      ${personHtml(92)}
     </div>
     <div class="dp-mi-from">
       <div class="dp-co"><img class="dp-logo" src="${esc(logo)}" alt=""${FB("logo")}><b>${esc(fr.name || "")}</b>${mi.seal ? `<img class="dp-seal" src="${esc(seal)}" alt=""${FB("shain")}>` : ""}</div>
@@ -304,7 +336,7 @@
     <div class="dp-to">
       ${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}${to.tel ? "Tel : " + esc(to.tel) + (to.fax ? "　Fax : " + esc(to.fax) : "") + "<br>" : (to.fax ? "Fax : " + esc(to.fax) + "<br>" : "")}
       ${nameHtml(to.name, 14)}　${esc(keisho)}
-      ${String(to.person || "").trim() ? `<div class="dp-pname">${esc(to.person)}　様</div>` : ""}
+      ${personHtml(116)}
       ${to.code ? `<div class="dp-code">お客様コードNo. ${esc(to.code)}</div>` : ""}
     </div>
     <div class="dp-from${st ? " dp-has-st" : ""}">

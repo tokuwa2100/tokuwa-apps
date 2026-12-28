@@ -1082,7 +1082,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.65.1";
+const APP_VERSION   = "1.65.2";
 const APP_BUILD     = "2026-12-28";
 
 (function(){
@@ -3485,7 +3485,7 @@ async function downloadNohinsho() {
   // R7: お客様名(左・大) + TEL/FAX(右)
   ws.getRow(r).height=24;
   try{ws.mergeCells(r,1,r,4);}catch(e){}
-  sc(r,1,(clientSel||"")+" 御中",{f:fP(13,true),a:lft});
+  sc(r,1,(clientSel||"")+" 御中",{f:fP(13,true),a:{...lft,shrinkToFit:true}});   // 長い会社名は、欄に入るまで自動で字を小さくする
   try{ws.mergeCells(r,5,r,6);}catch(e){}
   sc(r,5,"TEL.025-523-2100　FAX.025-546-7579",{f:fP(8),a:lft,b:boxBorder(r,"LR")});
   r++;
@@ -8412,6 +8412,51 @@ async function nbInjectShapes(buf, opt){
   await add("請求書", NB_SHAPE_SEIKYU);
   return await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
 }
+/* 宛名（会社名・住所・担当者など）が長くて欄に入らないとき、Excelが自動で字を小さくして全部見せるようにする。
+   nameAddr＝会社名のセル、lastRow＝宛名のある行の下端（明細の見出しより上）。欄に入る長さなら、見た目は変わらない */
+function nbFitAtena(ws, nameAddr, lastRow){
+  try{
+    const merges = Object.values(ws._merges || {}).map(x => x.model || x);
+    const rangeOf = cell => merges.find(m => cell.row >= m.top && cell.row <= m.bottom && cell.col >= m.left && cell.col <= m.right);
+    const restyle = (cell, fn) => { const st = JSON.parse(JSON.stringify(cell.style || {})); fn(st); cell.style = st; };
+    const shrink = (cell, force) => {
+      if(!force && cell.alignment && cell.alignment.wrapText) return;      // もともと折り返す欄はそのまま
+      restyle(cell, st => { st.alignment = Object.assign({}, st.alignment, { shrinkToFit: true }); delete st.alignment.wrapText; });
+    };
+    const units = t => [...String(t || "")].reduce((n, ch) => n + (/[\u0020-\u007e\uff61-\uff9f]/.test(ch) ? 1 : 2), 0);
+    const nameCell = ws.getCell(nameAddr), text = nbCellText(nameCell), wrap = !!(nameCell.alignment && nameCell.alignment.wrapText);
+    const mg = rangeOf(nameCell) || (wrap ? { top: nameCell.row, bottom: nameCell.row, left: nameCell.col, right: nameCell.col } : null);
+    if(wrap && !rangeOf(nameCell) && !ws.getRow(nameCell.row).height){ /* 行の高さが自動なので、Excelが行を広げて全部見せる */ }
+    else if(mg && wrap){
+      // 折り返す設定の欄は、欄の高さに入る行数で収まるところまで字を小さくする（もとの大きさで収まるなら何も変えない）
+      let w = 0, h = 0;
+      for(let cc = mg.left; cc <= mg.right; cc++) w += Number(ws.getColumn(cc).width) || 8.43;
+      for(let r = mg.top; r <= mg.bottom; r++) h += Number(ws.getRow(r).height) || 15;
+      const base = Number((nameCell.font || {}).size) || 11;
+      const fits = sz => { const n = Math.ceil(units(text) * sz / 11 * 1.08 / w); return n <= 1 || n * sz * 1.35 <= h; };
+      let sz = base; while(sz > 7 && !fits(sz)) sz -= 0.5;
+      if(!fits(sz)) shrink(nameCell, true);
+      else if(sz < base) restyle(nameCell, st => { st.font = Object.assign({}, st.font, { size: sz }); });
+    }else if(mg) shrink(nameCell, true);
+    else{
+      // 1つのセルだけの欄は、右隣の空いたセルにはみ出して見える分まで使い、それでも入らないときだけ字を小さくする
+      let w = 0;
+      for(let cc = nameCell.col; cc <= 26; cc++){
+        if(cc > nameCell.col && (nbCellText(ws.getCell(nameCell.row, cc)) || (ws.getCell(nameCell.row, cc).value || {}).formula)) break;
+        w += Number(ws.getColumn(cc).width) || 8.43;
+      }
+      const size = Number((nameCell.font || {}).size) || 11, need = units(text) * size / 11 * 1.05;
+      if(need > w) restyle(nameCell, st => { st.font = Object.assign({}, st.font, { size: Math.max(6, Math.floor(size * w / need * 2) / 2) }); });
+    }
+    // 取引先マスタから引いてくる住所・担当者など（結合された欄だけ。1セルの欄は右へはみ出して見えるので触らない）
+    for(let r = 1; r <= lastRow; r++) for(let cc = 1; cc <= 6; cc++){
+      const cell = ws.getCell(r, cc), v = cell.value;
+      if(cell === nameCell || (cell.isMerged && cell.master !== cell) || !rangeOf(cell)) continue;
+      const f = v && typeof v === "object" && (v.formula || (v.sharedFormula && cell.formula));
+      if(f && /得意先|お客様/.test(f)) shrink(cell, false);
+    }
+  }catch(e){ console.error(e); }
+}
 /* 太く見える書体（Noto Sans CJK SC）を、数量などと同じ 游ゴシック にそろえる */
 function nbFixFonts(wb){
   ["納品書", "請求書"].forEach(n => {
@@ -8618,6 +8663,7 @@ async function nbMakeNouhin(){
   if(!wb) return;
   const ws = wb.getWorksheet("納品書");
   ws.getCell("A8").value = c["得意先名"];
+  nbFitAtena(ws, "A8", 18);
   ws.getCell("H4").value = nbCloseDate(c, month, range);
   const dpid = dpId("nouhin", activeType, c["得意先名"], site, range);
   if(await dpBefore(dpid, "納品書") !== "new") return;
@@ -8875,6 +8921,7 @@ async function nbMakeSeikyu(){
   if(!wb) return;
   const ws = wb.getWorksheet("請求書");
   ws.getCell("A6").value = c["得意先名"];
+  nbFitAtena(ws, "A6", 17);
   ws.getCell("H4").value = nbCloseDate(c, month, range);
   const dpidSk = dpId("seikyu", activeType, c["得意先名"], unit === "現場ごと" ? site : null, range);
   if(await dpBefore(dpidSk, "請求書") !== "new") return;
