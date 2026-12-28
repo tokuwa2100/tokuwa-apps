@@ -457,10 +457,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
 .dc-pname { font-size: 12pt; font-weight: 700; margin-top: 1mm; }
 .dc-meta input.dc-date { width: 34mm; text-align: right; font-size: 10pt; }
 .dc-toedit { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
-.dc-toedit input.dc-cname { width: 70mm; text-decoration: none; }
-.dc-toedit input.dc-pname { width: 70mm; }
+.dc-toedit .dc-cname { width: 70mm; text-decoration: none; }
+.dc-toedit .dc-pname { width: 70mm; }
+.dc-toedit textarea.dc-in { display: block; resize: none; overflow: hidden; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }   /* 会社名・住所・担当者：長いときは欄の中で折り返して全部見せる */
+.dc-toedit.dc-ta { align-items: flex-end; }
 .dc-toedit input.dc-keisho { width: 24mm; }
-.dc-toedit input.dc-zip { width: 22mm; } .dc-toedit input.dc-addr { width: 80mm; } .dc-toedit input.dc-tel { width: 28mm; } .dc-toedit input.dc-code-in { width: 30mm; font-size: 9pt; }
+.dc-toedit input.dc-zip { width: 22mm; } .dc-toedit .dc-addr { width: 80mm; } .dc-toedit input.dc-tel { width: 28mm; } .dc-toedit input.dc-code-in { width: 30mm; font-size: 9pt; }
 .dc-toedit.dc-code { font-size: 9pt; }
 .dc-from { margin-left: auto; width: auto; max-width: 90mm; font-size: 9pt; line-height: 1.5; text-align: left; }
 .dc-from b { font-size: 11pt; }
@@ -1080,8 +1082,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.65.0";
-const APP_BUILD     = "2026-12-26";
+const APP_VERSION   = "1.65.1";
+const APP_BUILD     = "2026-12-28";
 
 (function(){
   const b = document.getElementById("verBadge");
@@ -11595,6 +11597,8 @@ function dcSheetHtml(d, edit){
   if(!d.to) d.to = { zip: f("郵便番号"), addr: [f("住所1"), f("住所2")].filter(Boolean).join("　"), tel: f("TEL"), fax: f("FAX"), code: f("お客様コード") };
   const to = d.to;
   const toIn = (k, cls, ph) => edit ? `<input class="dc-in ${cls}" value="${esc(to[k] || "")}" placeholder="${ph}" data-t="${k}" oninput="dcHeadTo(this)" onchange="dcHeadTo(this);dcHeadToDone(this)">` : esc(to[k] || "");
+  // 会社名・住所・担当者は、長くても全部見えるように折り返す欄にする（改行は入らない。高さは dcTaFit で中身に合わせる）
+  const ta = (val, cls, attrs) => `<textarea class="dc-in ${cls}" rows="1" ${attrs}>${esc(val || "")}</textarea>`;
   const keisho = d.toKeisho || f("敬称") || "御中";
   const dt = d.date, ymd = String(d.dateText || "").trim() || `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`;
   const FMTV = dcFmt();
@@ -11616,11 +11620,11 @@ function dcSheetHtml(d, edit){
     </div>
     <div class="dc-party">
       <div class="dc-to">
-        ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit">${toIn("addr", "dc-addr", "住所")}</div>`
+        ${edit ? `<div class="dc-toedit">〒${toIn("zip", "dc-zip", "郵便番号")}</div><div class="dc-toedit dc-ta">${ta(to.addr, "dc-addr", `placeholder="住所" data-t="addr" oninput="dcHeadTo(this)" onchange="dcHeadTo(this);dcHeadToDone(this)"`)}</div>`
           : `${to.zip ? "〒" + esc(to.zip) + "<br>" : ""}${to.addr ? esc(to.addr) + "<br>" : ""}`}
         ${edit
-          ? `<div class="dc-toedit"><input class="dc-in dc-cname" value="${esc(d.toName || "")}" data-h="toName" oninput="dcHead(this)" onchange="dcHead(this);dcHeadToDone(this)" title="印刷では用紙の左半分に収めます（長いときは文字を11ポイントまで小さく、それでも入らなければ2行）。2行に分けたい位置に「｜」を入れると、そこで改行します">　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
-             <div class="dc-toedit"><input class="dc-in dc-pname" value="${esc(d.toPerson || "")}" placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)">　様</div>`
+          ? `<div class="dc-toedit dc-ta">${ta(d.toName, "dc-cname", `data-h="toName" oninput="dcHead(this)" onchange="dcHead(this);dcHeadToDone(this)" title="印刷では用紙の左半分に収めます（長いときは文字を11ポイントまで小さく、それでも入らなければ2行）。2行に分けたい位置に「｜」を入れると、そこで改行します"`)}　<input class="dc-in dc-keisho" list="dc-keisho-list" value="${esc(keisho)}" data-h="toKeisho" oninput="dcHead(this)" onchange="dcHead(this)" title="敬称。候補から選ぶか、自由に書けます"></div>
+             <div class="dc-toedit dc-ta">${ta(d.toPerson, "dc-pname", `placeholder="担当者（必要なときだけ）" data-h="toPerson" oninput="dcHead(this)" onchange="dcHead(this)"`)}　様</div>`
           : `<span class="dc-cname">${esc(d.toName || d.client)}</span>　${esc(keisho)}` + (String(d.toPerson || "").trim() ? `<div class="dc-pname">${esc(d.toPerson)}　様</div>` : "")}
         ${edit ? `<div class="dc-toedit dc-code">お客様コードNo. ${toIn("code", "dc-code-in", "")}</div>` : (to.code ? `<div class="dc-code">お客様コードNo. ${esc(to.code)}</div>` : "")}
       </div>
@@ -11758,8 +11762,19 @@ function dcEditMi(el){
     if(el.checked){ const h0 = document.querySelector('#dc-body tr.dc-h input[data-k="name"]'); if(h0 && !h0.value) h0.focus(); }
   }
 }
+/* 宛名の折り返す欄（会社名・住所・担当者）：貼り付けで入った改行を取り、高さを中身に合わせる */
+function dcTaFit(el){
+  if(!el || el.tagName !== "TEXTAREA") return;
+  if(/[\r\n]/.test(el.value)){ const p = el.value.slice(0, el.selectionStart).replace(/[\r\n]+/g, "").length; el.value = el.value.replace(/[\r\n]+/g, ""); el.setSelectionRange(p, p); }
+  el.style.height = "auto";
+  if(el.scrollHeight) el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + "px";
+}
+document.addEventListener("keydown", e => {   // Enter で改行を入れない（変換中のEnterはそのまま）
+  if(e.key === "Enter" && !e.isComposing && e.target && e.target.matches && e.target.matches("#dc-body .dc-ta textarea")) e.preventDefault();
+});
 function dcHeadTo(el){
   if(!dcDoc || !dcDoc.to) return;
+  dcTaFit(el);
   dcDoc.to[el.dataset.t] = el.value;
   dcDirty = true; dcSavedNote("");
 }
@@ -11877,6 +11892,7 @@ function dcStampEdit(el){
 }
 function dcHead(el){
   if(!dcDoc) return;
+  dcTaFit(el);
   dcDoc[el.dataset.h] = el.value;
   dcDirty = true; dcSavedNote("");
 }
@@ -12008,6 +12024,7 @@ function dcRefresh(){
   if(!box) return;
   const act = document.activeElement, sel = act && act.dataset ? [act.dataset.i, act.dataset.k, act.dataset.s].join("|") : null;
   box.innerHTML = dcSheetHtml(dcDoc, true);
+  box.querySelectorAll(".dc-ta textarea").forEach(dcTaFit);
   if(sel){
     const again = [...box.querySelectorAll("input")].find(x => [x.dataset.i, x.dataset.k, x.dataset.s].join("|") === sel);
     if(again){ again.focus(); try{ again.setSelectionRange(again.value.length, again.value.length); }catch(e){} }
