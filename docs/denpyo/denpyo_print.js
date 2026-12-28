@@ -261,7 +261,7 @@
       const many = () => {                                                              // 3行以上に分ける（9ポイント以上で入る、いちばん少ない行数）
         const at = pt => wrapName(name, (NAME_W - kw) / PT / pt);
         let k = 3; while (k < 6 && at(9).length > k) k++;
-        let pt = Math.min(basePt, 11); while (pt > 7 && at(pt).length > k) pt = Math.round((pt - 0.5) * 10) / 10;
+        let pt = Math.min(basePt, k >= 5 ? 9 : 11); while (pt > 7 && at(pt).length > k) pt = Math.round((pt - 0.5) * 10) / 10;
         return `<span class="dp-cname" style="display:inline-block;vertical-align:bottom;white-space:nowrap;font-size:${pt}pt;line-height:1.35;">${at(pt).map(esc).join("<br>")}</span>`; };
       const two = (a, b) => { const pt = Math.min(size(a), size(b));
         if (pt < 9) return many();
