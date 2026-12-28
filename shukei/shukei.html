@@ -531,6 +531,122 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   #cf-print.pr-denpyo .dc-midori .dc-tbl th { background: #cdebd5 !important; }
 }
 
+/* ===== 日報を見ながら帳票を作る画面・現場ごとの日報一覧（v1.66.0） ===== */
+#nvw-two, #nvw-doc { display: contents; }
+#nvw-rep { display: none; }
+#nvw-ctl { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#nvw-ctl[hidden], #nvw-warn[hidden], #nvw-rep [hidden] { display: none !important; }
+#nvw-warn { background: #fdecec; color: #b91c1c; font-weight: 700; font-size: 13.5px; padding: 6px 12px; border-radius: 7px; margin-bottom: 8px; }
+#nvw-warn div + div { margin-top: 4px; }
+/* 広い画面：帳票の横に日報 */
+#dc-overlay.nvw-split, #dc-overlay.nvw-repv { padding: 8px; overflow: hidden; }
+.nvw-split #dc-box, .nvw-repv #dc-box { max-width: none; height: 100%; display: flex; flex-direction: column; padding: 10px 12px; box-sizing: border-box; }
+.nvw-split #dc-bar, .nvw-repv #dc-bar { flex: none; }
+.nvw-split #dc-bar .btn { padding: 6px 11px; font-size: 13px; margin-bottom: 0; }
+.nvw-split #nvw-two, .nvw-repv #nvw-two { display: flex; flex: 1 1 0; gap: 10px; min-height: 0; }
+.nvw-split #nvw-doc { display: block; flex: 0 0 748px; min-width: 0; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 8px; box-sizing: border-box; }
+.nvw-split #nvw-rep, .nvw-repv #nvw-rep, #nvw-only #nvw-rep { display: flex; flex: 1 1 0; min-width: 0; }
+.nvw-left #nvw-rep { order: -1; }
+/* 狭い画面：帳票と日報を切り替える */
+.nvw-repv #nvw-doc { display: none; }
+.nvw-repv #dc-bar > .btn:not(.nvw-keep) { display: none !important; }
+#nvw-rep { flex-direction: column; min-height: 0; background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+#nvw-rep, #nvw-rep *, #nvw-list, #nvw-list *, #nvw-only { box-sizing: border-box; }
+.nvw-b { border: 1.5px solid #d5dae2; background: #fff; color: var(--text); border-radius: 9px; padding: 7px 13px; font-family: inherit; font-weight: 700; font-size: 14px; min-height: 38px; white-space: nowrap; cursor: pointer; }
+.nvw-b:hover { border-color: var(--primary); }
+.nvw-b:disabled { opacity: .4; cursor: default; }
+.nvw-b.p { background: var(--primary); border-color: var(--primary); color: #fff; }
+.nvw-b.g { background: #0b7a3e; border-color: #0b7a3e; color: #fff; }
+.nvw-b.s { min-height: 34px; padding: 4px 10px; font-size: 13px; }
+.nvw-seg { display: inline-flex; flex: none; border: 1.5px solid #d5dae2; border-radius: 9px; overflow: hidden; background: #fff; }
+.nvw-seg button { border: 0; background: none; color: var(--text); padding: 6px 13px; font-family: inherit; font-weight: 700; font-size: 14px; min-height: 34px; white-space: nowrap; cursor: pointer; }
+.nvw-seg button + button { border-left: 1.5px solid #d5dae2; }
+.nvw-seg button.on { background: #c95700; color: #fff; }
+.nvw-rh { flex: none; padding: 8px 12px; border-bottom: 1px solid #d5dae2; background: #f7f9fc; }
+.nvw-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid #d5dae2; }
+.nvw-tabs button { flex: none; border: 1.5px solid #d5dae2; background: #fff; color: var(--text); border-radius: 8px; padding: 5px 11px; font-family: inherit; font-size: 14px; font-weight: 700; min-height: 36px; cursor: pointer; }
+.nvw-tabs button.on { border-color: var(--primary); background: #e8f0fe; color: #123f9f; }
+.nvw-rn { display: flex; gap: 8px; align-items: center; }
+.nvw-rn .nvw-b { flex: 1; font-size: 15px; min-height: 44px; }
+.nvw-rn p { margin: 0; text-align: center; flex: 1.2; font-weight: 800; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.nvw-rn p small { display: block; font-size: 13px; font-weight: 600; color: #4b5563; }
+.nvw-days { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.nvw-days b { font-size: 15px; margin-right: 4px; white-space: nowrap; }
+.nvw-rh .nvw-days { margin-top: 8px; max-height: 98px; overflow-y: auto; }
+.nvw-d { border: 1px solid #b9c6dc; background: #f7faff; color: var(--text); border-radius: 6px; padding: 2px 7px; font-family: inherit; font-size: 13px; min-height: 28px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.nvw-d:hover { background: #e8f0fe; }
+.nvw-d.seen { background: #e5e7eb; border-color: #c5cad3; color: #374151; }
+.nvw-d.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 800; }
+.nvw-rt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.nvw-rt .sp { flex: 1; }
+#nvw-pp { flex: 1 1 0; min-height: 0; overflow: auto; background: #8b93a1; padding: 12px; overscroll-behavior: contain; }
+.nvw-paper { background: #fff; margin: 0 auto; box-shadow: 0 2px 10px rgba(0,0,0,.3); width: 620px; color: #1b1b1b; font-size: 14px; }
+.nvw-paper img { display: block; width: 100%; height: auto; }
+.nvw-paper.t { padding: 22px 26px; }
+.nvw-ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 3px solid #1f3a5f; padding-bottom: 7px; margin-bottom: 10px; color: #1f3a5f; }
+.nvw-ph h4 { margin: 0; font-size: 21px; letter-spacing: .06em; }
+.nvw-ph b { font-size: 15px; text-align: right; color: #1b1b1b; }
+.nvw-ld { padding: 60px 14px; text-align: center; color: #4b5563; font-size: 14px; }
+.nvw-bd { width: fit-content; max-width: 100%; margin: 0 auto 10px; background: #fff3cd; color: #6b4000; font-weight: 700; font-size: 13px; border-radius: 10px; padding: 4px 12px; }
+.nvw-bd button { margin-left: 8px; }
+#dc-body tr.nvw-row td { background: #dfeaff; }
+#dc-body tr.nvw-row td .dc-in { background: #f3f7ff; }
+/* 日報だけをめくる画面・一覧の画面 */
+#nvw-list { position: fixed; inset: 0; z-index: 250; background: #f2f4f7; overflow-y: auto; overscroll-behavior: contain; }
+#nvw-only { position: fixed; inset: 0; z-index: 260; background: #dfe4ec; display: flex; flex-direction: column; }
+.nvw-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; padding: 8px 14px; border-bottom: 1px solid #d5dae2; }
+.nvw-bar strong { font-size: 16px; flex: 1 1 200px; line-height: 1.3; }
+#nvw-only-in { flex: 1 1 0; min-height: 0; display: flex; width: 100%; max-width: 1000px; margin: 0 auto; padding: 10px; }
+body.nvw-edit #ed-overlay { z-index: 330; }
+.nvw-hd { position: sticky; top: 0; z-index: 2; background: var(--primary); color: #fff; border-bottom: 5px solid; border-image: linear-gradient(90deg, var(--orange) 50%, #1aa65b 50%) 1; }
+.nvw-hd > div { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 12px; align-items: center; }
+.nvw-hd h2 { font-size: 20px; margin: 0; flex: 1; line-height: 1.3; }
+.nvw-main { max-width: 1240px; margin: 0 auto; padding: 14px 16px 60px; }
+.nvw-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.nvw-tools select, .nvw-tools input[type=search] { border: 1.5px solid #d5dae2; border-radius: 9px; padding: 7px 12px; min-height: 40px; background: #fff; color: var(--text); font-family: inherit; font-size: 16px; }
+.nvw-tools input[type=search] { flex: 1 1 200px; max-width: 320px; }
+.nvw-tools label { font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
+.nvw-sum { font-size: 17px; font-weight: 800; margin: 4px 0 12px; line-height: 1.5; }
+.nvw-sum b { color: #b91c1c; white-space: nowrap; }
+.nvw-sum small { display: block; font-size: 13px; font-weight: 600; color: #4b5563; }
+.nvw-cl { background: #fff; border-radius: 12px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.07); overflow: hidden; }
+.nvw-cl > h3 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 17px; margin: 0; padding: 10px 14px; background: #e9eef6; }
+.nvw-cl > h3 small { font-weight: 600; font-size: 13px; color: #4b5563; flex: 1 1 140px; }
+.nvw-cl > h3 small.over { color: #b91c1c; }
+.nvw-st { display: grid; grid-template-columns: minmax(210px,1.5fr) minmax(190px,1.5fr) 118px 118px auto; gap: 8px 14px; align-items: center; padding: 11px 14px; border-top: 1px solid #d5dae2; }
+.nvw-st > * { min-width: 0; }
+.nvw-st.miss { background: #fff1f1; }
+.nvw-st h4 { margin: 0; font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.nvw-ty { display: inline-block; font-size: 13px; color: #4b5563; font-weight: 600; margin-right: 6px; }
+.nvw-old { display: inline-block; background: #b91c1c; color: #fff; font-size: 13px; font-weight: 700; border-radius: 5px; padding: 0 7px; margin-right: 6px; }
+.nvw-old.w { background: #fff4ea; color: #a84a00; box-shadow: inset 0 0 0 1px #f3c08f; }
+.nvw-pl { display: block; border-radius: 8px; padding: 4px 6px; text-align: center; font-size: 13px; font-weight: 700; line-height: 1.35; background: #eef0f3; color: #4b5563; }
+.nvw-pl i { display: block; font-style: normal; font-weight: 600; }
+.nvw-pl.ok { background: #e3f6ea; color: #0b7a3e; }
+.nvw-pl.no { background: #fff4ea; color: #a84a00; box-shadow: inset 0 0 0 1.5px #f3c08f; }
+.nvw-pl.late { background: #b91c1c; color: #fff; box-shadow: none; }
+.nvw-act { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.nvw-li { grid-column: 1/-1; font-size: 14px; }
+.nvw-li summary { cursor: pointer; color: var(--primary); font-weight: 700; font-size: 13px; width: max-content; max-width: 100%; padding: 2px 0; }
+.nvw-li table { width: 100%; border-collapse: collapse; margin-top: 4px; background: #fff; }
+.nvw-li td { border-top: 1px solid #d5dae2; padding: 5px 8px; vertical-align: middle; font-size: 14px; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.nvw-li td:first-child { white-space: nowrap; font-weight: 700; width: 92px; }
+.nvw-li td:last-child { width: 60px; text-align: right; }
+.nvw-none { background: #fff; border-radius: 12px; padding: 30px; text-align: center; }
+@media (max-width: 1239px) { .nvw-wide { display: none !important; } }
+@media (min-width: 1240px) { .nvw-narrow { display: none !important; } }
+@media (max-width: 960px) {
+  .nvw-st { grid-template-columns: 1fr 1fr; }
+  .nvw-st > :nth-child(1), .nvw-st > :nth-child(2), .nvw-act { grid-column: 1/-1; }
+  .nvw-act { justify-content: flex-start; }
+}
+@media (max-width: 600px) {
+  #nvw-only-in { padding: 6px; }
+  .nvw-rn .nvw-b { padding: 6px; font-size: 14px; }
+  .nvw-rn p { font-size: 15px; }
+  .nvw-main { padding: 12px 10px 50px; }
+}
+@media print { #nvw-list, #nvw-only, #updateBar { display: none !important; } }
 </style>
 
 <style>
@@ -707,6 +823,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   <!-- 未登録の取引先のお知らせ -->
   <div class="card hidden" id="nb-alert" style="border:2px solid #ef6c00;background:#fff3e0;">
     <div id="nb-alert-body"></div>
+  </div>
+
+  <!-- 現場ごとの日報一覧（日報をめくる・納品書と請求書の済み／まだを見る） -->
+  <div class="card hidden" id="nvw-card">
+    <div style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;">
+      <div class="card-title" style="margin:0;flex:1 1 220px;">📚 現場ごとの日報一覧</div>
+      <button class="btn btn-primary" style="width:auto;margin:0;padding:9px 18px;" data-nvw="list">一覧を開く</button>
+    </div>
+    <p class="tk-p" id="nvw-card-s" style="margin:8px 0 0;"></p>
   </div>
 
   <!-- 納品書・請求書（Excel雛形） -->
@@ -1051,6 +1176,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <div id="dc-ttl"></div>
       <span id="dc-warn"></span>
       <span id="dc-saved" style="font-size:12px;color:var(--green);font-weight:800;"></span>
+      <span id="nvw-ctl" hidden>
+        <span class="nvw-seg nvw-narrow"><button type="button" id="nvw-v-doc" data-nvw="v-doc">帳票</button><button type="button" id="nvw-v-rep" data-nvw="v-rep">日報</button></span>
+        <button type="button" class="btn btn-outline nvw-wide" id="nvw-fold" data-nvw="fold">日報をたたむ</button>
+        <button type="button" class="btn btn-outline nvw-wide" id="nvw-side" data-nvw="side">⇄ 左右を入れ替え</button>
+      </span>
       <button class="btn btn-outline" id="dc-note-btn" onclick="dcAddNote()" style="display:none;">＋断り書き</button>
       <button class="btn btn-outline" id="dc-ukeoi-btn" onclick="dcUkeoiToggle()" style="display:none;">請負（出来高）請求</button>
       <button class="btn btn-outline" id="dc-pick-btn" onclick="dcPickTo()">送付先を選ぶ</button>
@@ -1064,15 +1194,53 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
       <button class="btn btn-green" id="dc-no-btn" onclick="dcAssignNo()">№を発番</button>
       <button class="btn btn-green" id="dc-save-btn" onclick="dcSave()">💾 保存</button>
       <button class="btn btn-primary" onclick="dcDoc ? dcPrint() : dcPrintView()">🖨 印刷／PDFで保存</button>
-      <button class="btn btn-outline" onclick="dcClose()">閉じる</button>
+      <button class="btn btn-outline nvw-keep" onclick="dcClose()">閉じる</button>
     </div>
+    <div id="nvw-two"><div id="nvw-doc">
+    <div id="nvw-warn" hidden></div>
     <div id="dc-fmt" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-pick" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid var(--border);border-radius:8px;background:#f8fafc;"></div>
     <div id="dc-nh" style="display:none;margin:0 0 8px;padding:8px;border:1.5px solid #ffb74d;border-radius:8px;background:#fffaf0;max-height:46vh;overflow:auto;"></div>
     <div id="dc-prev" style="display:none;background:#e5e7eb;padding:10px;overflow:auto;"></div>
     <div class="hint" id="dc-hint">黄色のところは、ここで直せます（空いている行に付け足しもできます。行の右の「＋」でその下に1行差し込み、「×」でその行を消せます）。直すと金額もその場で計算し直します。一式などで単価を入れないときは、金額の欄に直接金額を入れられます（単価を入れると数量×単価の計算に戻ります）。請負工事の出来高請求は「請負（出来高）請求」を押すと、取極金額・出来高累計（または率）・既払金額から今回ご請求額を出し、合計はその金額になります（明細の金額は足しません）。諸経費などを請求しないときは、名称や金額を消して空欄にすれば空欄のまま出ます（金額は「自動に戻す」で計算に戻ります）。「№を発番」で№が付き、共有に保存されます（保存できるのは№のあるものだけ。作りかけや試し刷りは残りません）。№が付いたあとは「保存」で上書き、「📁 出した帳票」の「開く」で続きができます。「印刷イメージ」で印刷と同じ見た目を確かめられます。「印刷／PDFで保存」は№があれば保存して印刷、無ければ発番するか試し刷りかを聞きます。</div>
     <div id="dc-body"></div>
+    </div>
+    <!-- 帳票の横でめくる日報 -->
+    <div id="nvw-rep" aria-label="日報">
+      <div class="nvw-rh">
+        <div class="nvw-tabs" id="nvw-tabs"></div>
+        <div class="nvw-rn"><button type="button" class="nvw-b" id="nvw-prev" data-nvw="prev">◀ 前の日報</button><p id="nvw-pos"></p><button type="button" class="nvw-b" id="nvw-next" data-nvw="next">次の日報 ▶</button></div>
+        <div class="nvw-days" id="nvw-days"></div>
+        <div class="nvw-rt">
+          <span class="nvw-seg"><button type="button" id="nvw-m-img" data-nvw="img">原本の画像</button><button type="button" id="nvw-m-txt" data-nvw="txt">文字で見る</button></span>
+          <span class="sp"></span>
+          <button type="button" class="nvw-b s" data-nvw="zo" aria-label="小さく">－</button><button type="button" class="nvw-b s" data-nvw="zf">幅に合わせる</button><button type="button" class="nvw-b s" data-nvw="zi" aria-label="大きく">＋</button>
+          <button type="button" class="nvw-b s" data-nvw="fix">日報を修正</button>
+        </div>
+      </div>
+      <div id="nvw-pp" tabindex="0" aria-label="日報の中身"></div>
+    </div>
+    </div>
   </div>
+</div>
+<!-- 現場ごとの日報一覧 -->
+<div id="nvw-list" class="hidden">
+  <div class="nvw-hd"><div><h2>現場ごとの日報一覧</h2><button type="button" class="nvw-b" data-nvw="listclose">閉じる</button></div></div>
+  <div class="nvw-main">
+    <div class="nvw-tools">
+      <select id="nvw-mon" aria-label="締めの月"></select>
+      <span class="nvw-seg"><button type="button" id="nvw-f-mada" data-nvw="f-mada">まだがある現場</button><button type="button" id="nvw-f-all" data-nvw="f-all">すべての現場</button></span>
+      <input type="search" id="nvw-q" placeholder="現場名・取引先で探す" aria-label="現場名・取引先で探す">
+      <label><input type="checkbox" id="nvw-old">前の月の残りも出す</label>
+    </div>
+    <p class="nvw-sum" id="nvw-sum"></p>
+    <div id="nvw-rows"></div>
+  </div>
+</div>
+<!-- 日報だけをめくる画面 -->
+<div id="nvw-only" class="hidden">
+  <div class="nvw-bar"><strong id="nvw-only-t"></strong><button type="button" class="nvw-b p" id="nvw-only-nh" data-nvw="onlynh"></button><button type="button" class="nvw-b" data-nvw="onlyclose">閉じる</button></div>
+  <div id="nvw-only-in"></div>
 </div>
 <div id="cf-print"></div>
 
@@ -1082,7 +1250,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sa
   ★ 更新したら この3行 と version.json を書き換える
 ============================= */
 const APP_KEY       = "shukei";
-const APP_VERSION   = "1.65.2";
+const APP_VERSION   = "1.66.0";
 const APP_BUILD     = "2026-12-28";
 
 (function(){
@@ -12719,6 +12887,574 @@ function dcPrintView(){
   window.print();
   dcAfterPrint(p);
 }
+</script>
+
+<script>
+/* =========================================================
+   日報を見ながら帳票を作る画面・現場ごとの日報一覧（v1.66.0）
+   ・納品書・請求書・内訳書を開くと、その現場・その期間の日報が横に出て、1枚ずつめくれる
+     （狭い画面では「帳票／日報」のボタンで切り替え。日報が無い帳票は今までと同じ見え方）
+   ・「現場ごとの日報一覧」で、現場ごとに日報をまとめて見て、納品書・請求書の済み／まだを確かめる
+   帳票の中身・保存・印刷には手を入れない（帳票のデータ dcDoc には何も足さない）
+   ========================================================= */
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const WIDE = 1240, NOSITE = "（現場名なし）";
+  const ls = { get(k){ try{ return localStorage.getItem("nvw_" + k); }catch(e){ return null; } },
+               set(k, v){ try{ localStorage.setItem("nvw_" + k, v); }catch(e){} } };
+  const NV = { host: null, sets: [], si: 0, ri: 0, mode: "img", zoom: null, tok: 0, seen: new Set(),
+               folded: ls.get("fold") === "1", left: ls.get("left") === "1", view: "doc", nh: "", raised: null, note: "", loadTok: 0 };
+  const hidden = id => { const e = $(id); return !e || e.classList.contains("hidden"); };
+  const md = iso => { const p = String(iso || "").split("-"); return p.length === 3 ? `${Number(p[1])}/${Number(p[2])}` : String(iso || ""); };
+  const siteOf = r => getEffectiveSite(r.site) || "";
+  const typeName = t => (REPORT_TYPES[t] ? REPORT_TYPES[t].label : "日報");
+
+  /* 日報の会社名と現場から、取引先マスタの登録を決める（1回の計算の間だけ覚えておく） */
+  function masterFinder(){
+    const m = new Map();
+    return (raw, site) => { const k = raw + "\u0001" + site; if(!m.has(k)) m.set(k, raw ? (nbClientOf(raw, site) || null) : null); return m.get(k); };
+  }
+  function sortRecs(recs){
+    const by = {};
+    recs.forEach(r => { (by[r.date] = by[r.date] || []).push(r); });
+    return Object.keys(by).sort().flatMap(d => dvSortRecs(by[d]));
+  }
+
+  /* ---------- 帳票に対応する日報 ---------- */
+  const docType = t => (t === "cutnippo" ? "cutter" : (t || "core"));
+  function recsFor(all, find, client, site, type, start, end){
+    const pool = all.filter(r => r.date && r.date >= start && r.date <= end && (site == null || siteOf(r) === site) && detectType(r) === type);
+    const hit = pool.filter(r => {
+      const raw = getClientName(r), m = find(raw, siteOf(r));
+      if(!m) return raw === client;
+      return m["得意先名"] === client || nbOfficePrev([raw], siteOf(r), m["得意先名"]).some(p => p.name === client);
+    });
+    if(hit.length || site == null) return hit;
+    return new Set(pool.map(getClientName)).size === 1 ? pool : [];      // 会社名を直した後など。その現場の会社が1つだけのとき
+  }
+  function docSets(d){
+    if(!d || d.kind === "mitsumori") return [];
+    let all = []; try{ all = getEffectiveRecords(); }catch(e){ return []; }
+    const find = masterFinder(), out = [], at = {};
+    const add = (client, type, start, end, recs, nh) => {
+      if(!recs.length) return;
+      const site = siteOf(recs[0]), key = [site, type, start, end].join("\u0001");
+      if(at[key]){ if(nh) at[key].nh.push(nh); return; }
+      const s = { key, client, site, type, range: { start, end }, recs: sortRecs(recs), nh: nh ? [nh] : [], own: !nh };
+      s.raws = [...new Set(recs.map(getClientName))];
+      at[key] = s; out.push(s);
+    };
+    if(!d.free && d.range && d.range.start && d.range.end){
+      const t = docType(d.type), a = d.range.start, b = d.range.end;
+      if(d.site) add(d.client, t, a, b, recsFor(all, find, d.client, d.site, t, a, b));
+      else if(d.kind === "seikyu"){
+        const by = {};
+        recsFor(all, find, d.client, null, t, a, b).forEach(r => { const s = siteOf(r); (by[s] = by[s] || []).push(r); });
+        Object.keys(by).sort().forEach(s => add(d.client, t, a, b, by[s]));
+      }
+    }
+    dcNhIdsOf(d).forEach(id => {
+      const it = (dpItems || {})[id];
+      if(!it || !it.site || !it.start || !it.end) return;
+      const t = docType(it.type);
+      if(REPORT_TYPES[t]) add(it.client, t, it.start, it.end, recsFor(all, find, it.client, it.site, t, it.start, it.end), id);
+    });
+    return out;
+  }
+  function docStart(d){
+    const a = [];
+    if(d && d.kind !== "mitsumori"){
+      if(!d.free && d.range && d.range.start) a.push(d.range.start);
+      dcNhIdsOf(d).forEach(id => { const it = (dpItems || {})[id]; if(it && it.start) a.push(it.start); });
+    }
+    return a.sort()[0] || "";
+  }
+  /* 納品書がまだの現場（請求書を開いたときの注意） */
+  function nouhinMade(s){
+    const nm = nbNouhinName(s.client, s.raws, s.site, s.range, s.type);
+    if(nbHasDoc(nm, s.site, s.range, "nouhin", s.type)) return true;
+    const off = nbGetMoved(s.client, s.raws, s.site, s.range).nsoff;
+    return !!(off && off[nbDocType(s.type)]);
+  }
+
+  /* ---------- 日報の枠 ---------- */
+  const curSet = () => NV.sets[NV.si] || null;
+  const curRec = () => { const s = curSet(); return s ? s.recs[NV.ri] || null : null; };
+  function putSets(sets, host){
+    const s0 = curSet(), r0 = curRec(), same = NV.host === host;
+    NV.sets = sets; NV.host = host;
+    let si = 0, ri = 0;
+    if(same && s0){
+      const a = sets.findIndex(s => s.key === s0.key);
+      if(a >= 0){ si = a; const b = r0 ? sets[a].recs.findIndex(r => String(r.id) === String(r0.id)) : -1; ri = b >= 0 ? b : Math.min(NV.ri, sets[a].recs.length - 1); }
+    }
+    NV.si = si; NV.ri = Math.max(0, ri);
+  }
+  function place(id){ const p = $(id), r = $("nvw-rep"); if(r.parentNode !== p) p.appendChild(r); }
+  function layout(){
+    const ov = $("dc-overlay"), on = NV.host === "doc", wide = window.innerWidth >= WIDE;
+    ov.classList.toggle("nvw-split", on && wide && !NV.folded);
+    ov.classList.toggle("nvw-left", on && wide && !NV.folded && NV.left);
+    ov.classList.toggle("nvw-repv", on && !wide && NV.view === "rep");
+    $("nvw-ctl").hidden = !on;
+    $("nvw-fold").textContent = NV.folded ? "日報を横に出す" : "日報をたたむ";
+    $("nvw-side").hidden = NV.folded; $("nvw-side").style.display = NV.folded ? "none" : "";
+    $("nvw-v-doc").classList.toggle("on", NV.view !== "rep");
+    $("nvw-v-rep").classList.toggle("on", NV.view === "rep");
+  }
+  const paneShown = () => NV.host === "only" ? !hidden("nvw-only")
+    : NV.host === "doc" && !hidden("dc-overlay") && (window.innerWidth >= WIDE ? !NV.folded : NV.view === "rep");
+
+  function renderRep(){
+    const s = curSet(), r = curRec();
+    if(!s || !r) return;
+    const tabs = $("nvw-tabs");
+    tabs.hidden = NV.sets.length < 2;
+    const dupSite = {}; NV.sets.forEach(x => { dupSite[x.site] = (dupSite[x.site] || 0) + 1; });
+    tabs.innerHTML = NV.sets.map((x, i) => `<button type="button" class="${i === NV.si ? "on" : ""}" data-nvw="tab" data-i="${i}">${esc(x.site || NOSITE)}${dupSite[x.site] > 1 ? `（${esc(typeName(x.type))}${NV.sets.some((y, j) => j !== i && y.site === x.site && y.type === x.type) ? "・" + md(x.range.end) + "まで" : ""}）` : ""}　${x.recs.length}枚</button>`).join("");
+    const on = tabs.querySelector(".on"); if(on && NV.sets.length > 1) tabs.scrollLeft = Math.max(0, on.offsetLeft - tabs.offsetLeft - 60);
+    $("nvw-pos").innerHTML = `${md(r.date)}${esc(edWd(r.date))}<small>${NV.ri + 1}枚目／全${s.recs.length}枚</small>`;
+    const first = NV.ri === 0, last = NV.ri === s.recs.length - 1, p = $("nvw-prev"), n = $("nvw-next");
+    p.textContent = first && NV.si > 0 ? "◀ 前の現場" : "◀ 前の日報"; p.disabled = first && NV.si === 0;
+    n.textContent = last && NV.si < NV.sets.length - 1 ? "次の現場 ▶" : "次の日報 ▶"; n.disabled = last && NV.si === NV.sets.length - 1;
+    NV.seen.add(String(r.id));
+    $("nvw-days").innerHTML = dayBtns(s.recs, NV.ri, "day");
+    renderPaper();
+    markRows();
+  }
+  function dayBtns(recs, cur, act, extra){
+    const cnt = {}, tot = {}; recs.forEach(r => { tot[r.date] = (tot[r.date] || 0) + 1; });
+    return recs.map((r, i) => { cnt[r.date] = (cnt[r.date] || 0) + 1;
+      return `<button type="button" class="nvw-d${i === cur ? " on" : NV.seen.has(String(r.id)) ? " seen" : ""}" data-nvw="${act}" data-i="${i}"${extra || ""}>${md(r.date)}${tot[r.date] > 1 ? `（${cnt[r.date]}）` : ""}</button>`; }).join("");
+  }
+  function fitZoom(){ return Math.min(1.5, Math.max(.3, ($("nvw-pp").clientWidth - 24) / 620)); }
+  function applyZoom(){ const z = NV.zoom || fitZoom(); $("nvw-pp").querySelectorAll(".nvw-paper").forEach(e => { e.style.zoom = z; }); }
+  function badge(t){ return `<div class="nvw-bd">${t}</div>`; }
+  function renderPaper(){
+    const r = curRec(), s = curSet(), pp = $("nvw-pp"), tok = ++NV.tok;
+    if(!r) return;
+    const w = TK.reports.get(String(r.id)), has = !!(w && w.imageId), edited = !!r._editCount;
+    const text = () => `<div class="nvw-paper t">${textHtml(s.type, r)}</div>`;
+    $("nvw-m-img").classList.toggle("on", NV.mode === "img"); $("nvw-m-txt").classList.toggle("on", NV.mode === "txt");
+    const put = h => { pp.innerHTML = h; pp.scrollTop = 0; pp.scrollLeft = 0; applyZoom(); };
+    if(NV.mode === "txt" || !has){
+      put((has ? "" : badge("原本の画像がない日報（内容から作った表示）")) + (edited ? badge("直した後の内容です") : "") + text());
+      return;
+    }
+    const note = edited ? badge("この画像は直す前の原本です。直した後は「文字で見る」で見られます") : "";
+    if(rvImgMem.has(w.id)) put(note + `<div class="nvw-paper"><img src="${rvImgMem.get(w.id).png}" alt="日報の原本"></div>`);
+    else{
+      put(note + `<div class="nvw-paper"><div class="nvw-ld">原本の画像を取り出しています…</div></div>`);
+      rvImage(w.id).then(v => { if(tok === NV.tok) put(note + `<div class="nvw-paper"><img src="${v.png}" alt="日報の原本"></div>`); })
+        .catch(e => { if(tok === NV.tok) put(badge(`原本の画像を出せませんでした：${esc(e.message || e)}<button type="button" class="nvw-b s" data-nvw="retry">もう一度</button><br>下は、内容から作った表示です`) + text()); });
+    }
+    const nx = s.recs[NV.ri + 1], nw = nx && TK.reports.get(String(nx.id));      // 次の1枚を先に取り出しておく
+    if(nw && nw.imageId && !rvImgMem.has(nw.id)) setTimeout(() => { if(tok === NV.tok) rvImage(nw.id).catch(() => {}); }, 400);
+  }
+  /* 日報の中身を、文字で1枚にする */
+  function textHtml(type, r){
+    const head = `<div class="nvw-ph"><h4>${esc(typeName(type))}</h4><b>${esc(cfDateSlash(r.date))}${esc(edWd(r.date))}</b></div>`;
+    if(type === "core" || type === "joyou") return head + `<div class="rpv">${rpBody(type, r)}</div>`;
+    let h = head + `<div class="rpv"><table class="rp-info"><tr><th>お客様名</th><td>${esc(getClientName(r))} 様</td></tr><tr><th>現場名</th><td>${esc(r.site || "")}</td></tr></table></div>`;
+    const cuts = type === "cutter" ? aggregateCutRows(r) : [];
+    if(cuts.length){
+      h += `<div class="dv-sec"><div class="dv-sec-t">切断の明細</div><div class="dv-scroll"><table class="dv-tbl"><tr><th>種類</th><th>場所</th><th>深さ</th><th>数量</th></tr>`
+        + cuts.map(c => { const l = cutRowLabel(c.__key); return `<tr><td class="l">${esc(l.full)}</td><td>${esc(l.part)}</td><td>${esc(l.depth)}</td><td class="n">${num(c.qty)}${esc(l.unit)}${c.hand ? `<br>（うち手切り ${num(c.hand)}${esc(l.unit)}）` : ""}</td></tr>`; }).join("") + `</table></div></div>`;
+    }
+    const cp = Object.assign({}, r); delete cp.cuts;
+    let dt = dvDetailHtml(cp);
+    if(cuts.length) dt = dt.replace('<div class="dv-empty">記入内容がありません</div>', "");
+    return h + dt;
+  }
+  function num(v){ const n = Math.round((Number(v) || 0) * 1000) / 1000; return n.toLocaleString("ja-JP"); }
+  function move(step){
+    const s = curSet(); if(!s) return;
+    const i = NV.ri + step;
+    if(i >= 0 && i < s.recs.length) NV.ri = i;
+    else if(i < 0 && NV.si > 0){ NV.si--; NV.ri = NV.sets[NV.si].recs.length - 1; }
+    else if(i >= s.recs.length && NV.si < NV.sets.length - 1){ NV.si++; NV.ri = 0; }
+    else return;
+    renderRep();
+  }
+
+  /* ---------- 帳票とのつながり ---------- */
+  function detach(){
+    if(NV.host !== "doc") return;
+    NV.host = null; NV.sets = []; NV.si = 0; NV.ri = 0; NV.tok++; NV.note = ""; NV.nh = ""; NV.view = "doc"; NV.raised = null;
+    $("nvw-pp").innerHTML = ""; $("nvw-warn").hidden = true; $("nvw-warn").innerHTML = "";
+    layout();
+  }
+  function syncDoc(fresh){
+    const d = dcDoc;
+    if(!d || hidden("dc-overlay")){ detach(); return; }
+    if(fresh){ detach(); closeOnly(); }
+    NV.nh = dcNhIdsOf(d).join("|");
+    const sets = docSets(d);
+    if(sets.length){
+      const before = curRec(), bs = before && before._rev, bh = NV.host;
+      putSets(sets, "doc"); place("nvw-two"); layout();
+      const now = curRec();
+      if(fresh || bh !== "doc" || !before || !now || String(before.id) !== String(now.id) || bs !== now._rev) renderRep();
+      else { NV.tok++; const y = $("nvw-pp").scrollTop, x = $("nvw-pp").scrollLeft; renderRep(); $("nvw-pp").scrollTop = y; $("nvw-pp").scrollLeft = x; }
+    }else{ const n = NV.note; detach(); NV.note = n; NV.nh = dcNhIdsOf(d).join("|"); }
+    warn(d);
+    const from = docStart(d);
+    if(from && TK.mode === "cloud" && TK.loadedFrom && from < TK.loadedFrom){
+      const t = ++NV.loadTok; showToast("前の日報を取り出しています…");
+      tkEnsureFrom(from).then(() => { if(t === NV.loadTok && dcDoc === d) syncDoc(); }).catch(e => { console.error(e); showToast("⚠️ 前の日報を取り出せませんでした"); });
+    }
+  }
+  function warn(d){
+    const a = [];
+    if(NV.note) a.push(`<div>${esc(NV.note)}</div>`);
+    if(d.kind === "seikyu" && !d.ukeoi){
+      const no = NV.sets.filter(s => s.own && !s.nh.length && !nouhinMade(s));
+      if(no.length) a.push(`<div>納品書がまだの現場が入っています：${no.map(s => esc(s.site || NOSITE)).join("、")}</div>`);
+    }
+    const mix = NV.sets.filter(s => s.raws.length > 1);
+    if(mix.length) a.push(`<div>会社名の書き方が違う日報があります：${mix.map(s => `${esc(s.site)}（${s.raws.map(esc).join("／")}）`).join("、")}。帳票に全部の日報の分が入っているか確かめてください</div>`);
+    const e = $("nvw-warn"); e.innerHTML = a.join(""); e.hidden = !a.length;
+  }
+  /* 明細の行が、どの現場のものか */
+  function setOfRow(i){
+    const rows = (dcDoc && dcDoc.rows) || [], r = rows[i];
+    if(!r) return -1;
+    const byNh = x => NV.sets.findIndex(s => s.nh.includes(x.nhId));
+    if(r.nhId) return byNh(r);
+    const nm = String(r.name || "");
+    let best = -1;
+    NV.sets.forEach((s, k) => { if(s.site && (nm === s.site || nm.startsWith(s.site + "　")) && (best < 0 || s.site.length > NV.sets[best].site.length)) best = k; });
+    if(best >= 0) return best;
+    for(let j = i; j >= 0; j--){
+      const m = String(rows[j].name || "").match(/^【(.+)】$/);
+      if(m){ const k = NV.sets.findIndex(s => s.site === m[1]); if(k >= 0) return k; }
+    }
+    return -1;
+  }
+  function markRows(){
+    if(NV.host !== "doc") return;
+    const rows = (dcDoc && dcDoc.rows) || [], seen = new Set();
+    $("dc-body").querySelectorAll("tr [data-i]").forEach(e => {
+      const tr = e.closest("tr"); if(seen.has(tr)) return; seen.add(tr);
+      const i = Number(e.dataset.i), r = rows[i];
+      const on = NV.sets.length > 1 && !(NV.folded && window.innerWidth >= WIDE) && r && String(r.name || "") !== "" && setOfRow(i) === NV.si;
+      tr.classList.toggle("nvw-row", !!on);
+    });
+  }
+  document.addEventListener("focusin", e => {
+    const el = e.target;
+    if(NV.host !== "doc" || NV.sets.length < 2 || !el || !el.dataset || el.dataset.i == null || !el.closest("#dc-body")) return;
+    const r = dcDoc && dcDoc.rows[Number(el.dataset.i)];
+    if(!r || String(r.name || "") === "") return;
+    const k = setOfRow(Number(el.dataset.i));
+    if(k >= 0 && k !== NV.si){ NV.si = k; NV.ri = 0; renderRep(); }
+  });
+
+  /* 日報を修正する（帳票や一覧の上に開く） */
+  function fix(){
+    const r = curRec(); if(!r) return;
+    const w = TK.reports.get(String(r.id));
+    if(!w){ showToast("⚠️ 日報が見つかりません"); return; }
+    NV.raised = { id: w.id, rev: w.rev };
+    document.body.classList.add("nvw-edit");
+    dvEdit(w.id);
+  }
+
+  /* ---------- 日報だけをめくる画面 ---------- */
+  function openOnly(g, ri){
+    if(!g || !g.recs.length) return;
+    NV.host = null;
+    putSets([{ key: g.key, client: g.client, site: g.site, type: g.type, range: g.range, recs: g.recs, nh: [], own: true, raws: g.raws }], "only");
+    NV.ri = ri || 0; NV.only = g.key;
+    place("nvw-only-in"); $("nvw-only").classList.remove("hidden");
+    onlyHead(g); renderRep();
+    $("nvw-pp").focus({ preventScroll: true });
+  }
+  function onlyHead(g){
+    $("nvw-only-t").textContent = `${g.client}　${g.site || NOSITE}（${typeName(g.type)}・${md(g.range.start)}〜${md(g.range.end)}）`;
+    const b = nhBtn(g), e = $("nvw-only-nh"); e.style.display = b ? "" : "none"; e.textContent = b || "";
+  }
+  function closeOnly(){
+    if(hidden("nvw-only")) return;
+    $("nvw-only").classList.add("hidden"); NV.only = null;
+    if(NV.host === "only"){ NV.host = null; NV.sets = []; NV.tok++; $("nvw-pp").innerHTML = ""; }
+    if(!hidden("nvw-list")) renderList();
+  }
+
+  /* ---------- 現場ごとの一覧 ---------- */
+  const L = { month: "", mada: true, q: "", old: ls.get("old") !== "0", data: null, open: new Set(), busy: false };
+  const ymAdd = (ym, n) => { const p = ym.split("-").map(Number), d = new Date(p[0], p[1] - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const ymName = ym => `${Number(ym.slice(5))}月分`;
+  function build(){
+    let all = []; try{ all = getEffectiveRecords(); }catch(e){}
+    const find = masterFinder(), G = {}, today = ymd(new Date());
+    all.forEach(r => {
+      if(!/^\d{4}-\d\d-\d\d$/.test(String(r.date || ""))) return;
+      const type = detectType(r), raw = getClientName(r); if(!REPORT_TYPES[type]) return;
+      const site = siteOf(r), m = find(raw, site), cut = nbCutoffOf(m);
+      let month = r.date.slice(0, 7); if(cut && Number(r.date.slice(8)) > cut) month = ymAdd(month, 1);
+      const client = m ? m["得意先名"] : (raw || "（お客様名なし）"), key = [client, site, type, month].join("\u0001");
+      const g = G[key] || (G[key] = { key, client, master: m, site, type, month, cutoff: cut, recs: [], cnt: {} });
+      g.recs.push(r); g.cnt[raw] = (g.cnt[raw] || 0) + 1;
+    });
+    // 発行の記録が1件も無い月（この記録を付け始める前）は、残りとして出さない
+    const used = new Set(Object.keys(nbIssued || {}).map(k => String(k.split("\u0001")[3] || "").slice(0, 7)));
+    return { groups: Object.values(G), today, used };
+  }
+  function finish(g, today){
+    if(g.range) return g;
+    g.range = (r => ({ start: r.start, end: r.end }))(getPeriodRange(g.month, g.cutoff));
+    g.recs = sortRecs(g.recs);
+    g.raws = Object.keys(g.cnt).sort((a, b) => g.cnt[b] - g.cnt[a]); g.raw = g.raws[0];
+    g.unit = (String((g.master && g.master["請求書の単位"]) || "").trim() || "取引先ごと");
+    g.past = g.range.end < today;
+    const st = g.site || NOSITE, dt = nbDocType(g.type), nm = nbNouhinName(g.client, g.raws, st, g.range, g.type);
+    const own = nbGetMoved(g.client, g.raws, st, g.range), all = nbGetAll(g.client, g.raws, st, g.range);
+    const pick = k => own[k] || all[k];
+    const nhCur = nbHasDoc(nm, st, g.range, "nouhin", g.type) ? nbGet(nm, st, g.range).nouhin : null;
+    const nhId = dpId("nouhin", g.type, nm, st, g.range);
+    // 請求書：種類ごとに№がある記録は、この種類が入っているかも見る（ほかの種類の請求書に納品書を取り込んだ分も「入っている」とする）
+    const has = x => !!x && (!x.nos || !!x.nos[dt]);
+    let made = has(own.seikyu) ? own.seikyu : has(all.seikyu) ? all.seikyu : null;
+    if(!made){ const it = Object.values(dpItems || {}).find(x => x && x.kind === "seikyu" && (x.nouhinIds || []).includes(nhId)); if(it) made = { at: it.at }; }
+    const none = String((g.master && g.master["請求不要"]) || "") === "○";
+    g.sk = pick("sent") ? { k: "sent", at: pick("sent").at } : none ? { k: "none" } : pick("skip") ? { k: "skip" }
+         : own.hold ? { k: "hold" } : made ? { k: "made", at: made.at } : { k: "yet" };
+    g.nh = nhCur ? { k: "ok", at: nhCur.at } : (own.nsoff && own.nsoff[dt]) ? { k: "off" }
+         : (g.sk.k === "sent" || g.sk.k === "none" || g.sk.k === "skip" || g.sk.k === "made") ? { k: "na" } : { k: "yet" };
+    const saved = id => { const it = (dpItems || {})[id]; return !!it && !!(it.saved || it.printed); };
+    g.nhSaved = saved(nhId);
+    g.skSaved = saved(dpId("seikyu", g.type, g.client, g.unit === "現場ごと" ? st : null, g.range));
+    g.open = g.nh.k === "yet" || g.sk.k === "yet" || g.sk.k === "hold" || g.sk.k === "made";
+    return g;
+  }
+  function pickGroups(month, old){
+    const b = build(), out = [];
+    b.groups.forEach(g => {
+      if(g.month === month){ finish(g, b.today); g.old = false; out.push(g); return; }
+      if(!old || g.month >= month || g.month < ymAdd(month, -3) || !b.used.has(g.month)) return;
+      finish(g, b.today);
+      if(TK.loadedFrom && TK.mode === "cloud" && g.range.start < TK.loadedFrom) return;
+      if(g.nh.k === "yet" || g.sk.k === "yet" || g.sk.k === "hold"){ g.old = true; out.push(g); }
+    });
+    return out;
+  }
+  function counts(gs){
+    const n = f => gs.filter(f).length;
+    return { nh: n(g => g.nh.k === "yet"), sk: n(g => g.sk.k === "yet"), late: n(g => g.sk.k === "yet" && g.past), made: n(g => g.sk.k === "made"), hold: n(g => g.sk.k === "hold") };
+  }
+  const nhBtn = g => !g.master || !g.site ? "" : g.nhSaved ? "納品書を見る" : g.nh.k !== "yet" ? "" : g.type === "anchor" ? "納品書を出す画面へ" : "納品書を作る";
+  const skBtn = g => !g.master || !g.site ? "" : g.skSaved ? "見る" : (g.sk.k === "yet" || g.sk.k === "hold" || g.sk.k === "made") ? "作る" : "";
+
+  function pill(c, t, sub){ return `<span class="nvw-pl ${c}">${t}${sub ? `<i>${sub}</i>` : ""}</span>`; }
+  function nhPill(g){
+    if(g.nh.k === "ok") return pill("ok", "納品書 済み", nbFmt(g.nh.at));
+    if(g.nh.k === "off") return pill("", "納品書", "作らない");
+    if(g.nh.k === "na") return pill("", "納品書", "なし");
+    return pill("no", "納品書", "まだ");
+  }
+  function skPill(g){
+    const k = g.sk.k;
+    if(k === "sent") return pill("ok", "請求書 送付済み", nbFmt(g.sk.at));
+    if(k === "none") return pill("", "請求書", "請求不要");
+    if(k === "skip") return pill("", "請求書", "請求しない");
+    if(k === "hold") return pill("no", "請求書", "保留");
+    if(k === "made") return pill("no", `請求書 作成 ${nbFmt(g.sk.at)}`, "送付はまだ");
+    return pill(g.past ? "no late" : "no", g.past ? "請求書 まだ" : "請求書", g.past ? "締め日過ぎ" : "まだ");
+  }
+  function rowHtml(g, i){
+    const nb = nhBtn(g), sb = g.unit === "現場ごと" ? skBtn(g) : "";
+    return `<div class="nvw-st${g.sk.k === "yet" && g.past ? " miss" : ""}">
+      <div><h4>${esc(g.site || NOSITE)}</h4>${g.old ? `<span class="nvw-old">${ymName(g.month)}の残り</span>` : ""}<span class="nvw-ty">${esc(typeName(g.type))}</span>${g.master ? "" : `<span class="nvw-old w">取引先マスタに未登録</span>`}${g.raws.length > 1 ? `<span class="nvw-old w" title="${esc(g.raws.join("／"))}">会社名の書き方が${g.raws.length}通り</span>` : ""}</div>
+      <div class="nvw-days"><b>日報${g.recs.length}枚</b>${dayBtns(g.recs, -1, "rowday", ` data-g="${i}"`)}</div>
+      ${nhPill(g)}${skPill(g)}
+      <div class="nvw-act"><button type="button" class="nvw-b s" data-nvw="flip" data-g="${i}">日報をめくる</button>${nb ? `<button type="button" class="nvw-b s ${g.nh.k === "yet" ? "p" : ""}" data-nvw="nh" data-g="${i}">${nb}</button>` : ""}${sb ? `<button type="button" class="nvw-b s ${g.sk.k === "yet" ? "g" : ""}" data-nvw="sk" data-g="${i}">請求書を${sb}</button>` : ""}</div>
+      <details class="nvw-li" data-g="${i}"${L.open.has(g.key) ? " open" : ""}><summary>日報の中身を一覧で見る</summary>${L.open.has(g.key) ? liHtml(g, i) : ""}</details>
+    </div>`;
+  }
+  /* 日報1枚の中身を1行で */
+  function brief(type, r){
+    let a = [];
+    try{
+      const ln = type === "joyou" ? nbJoyouLines([r]) : type === "anchor" ? nbAnchorLines([r]) : type === "cutter" ? nbCutterLines([r]) : nbCoreLines([r]);
+      a = ln.filter(l => l.qty > 0).map(l => `${l.name}${l.spec ? " " + l.spec : ""} ${num(l.qty)}${l.unit || ""}`);
+    }catch(e){ console.error(e); }
+    const d = String(r.workDesc || "").replace(/\s+/g, " ").trim();
+    return [a.join("、"), d].filter(Boolean).join("／") || "（明細なし）";
+  }
+  function liHtml(g, i){
+    return `<table>${g.recs.map((r, k) => `<tr><td>${md(r.date)}${esc(edWd(r.date))}</td><td>${esc(brief(g.type, r))}</td><td><button type="button" class="nvw-b s" data-nvw="rowday" data-g="${i}" data-i="${k}">見る</button></td></tr>`).join("")}</table>`;
+  }
+  function fillMonths(){
+    const now = ymd(new Date()).slice(0, 7);
+    if(!L.month) L.month = now;
+    const o = []; for(let i = 1; i >= -12; i--) o.push(ymAdd(now, i));
+    $("nvw-mon").innerHTML = o.map(m => `<option value="${m}"${m === L.month ? " selected" : ""}>${Number(m.slice(0, 4))}年${Number(m.slice(5))}月締め分</option>`).join("");
+  }
+  function renderList(){
+    const box = $("nvw-list"); if(box.classList.contains("hidden")) return;
+    const top = box.scrollTop;
+    $("nvw-f-mada").classList.toggle("on", L.mada); $("nvw-f-all").classList.toggle("on", !L.mada); $("nvw-old").checked = L.old;
+    const gs = L.data = pickGroups(L.month, L.old), c = counts(gs), today = ymd(new Date());
+    $("nvw-sum").innerHTML = (c.nh || c.sk)
+      ? `納品書がまだ <b>${c.nh}現場</b>、請求書がまだ <b>${c.sk}現場</b>${c.late ? `（うち締め日を過ぎたもの <b>${c.late}現場</b>）` : ""}` : (gs.length ? "納品書・請求書がまだの現場はありません" : "");
+    if(c.made || c.hold) $("nvw-sum").innerHTML += `<small>${[c.made ? `請求書を作って、送付がまだ ${c.made}現場` : "", c.hold ? `保留 ${c.hold}現場` : ""].filter(Boolean).join("、")}</small>`;
+    const q = nbNorm(L.q), show = gs.filter(g => (!L.mada || g.open) && (!q || nbNorm(g.client + g.raws.join("") + g.site).includes(q)));
+    const by = new Map();
+    show.forEach(g => { if(!by.has(g.client)) by.set(g.client, []); by.get(g.client).push(g); });
+    const late = l => l.some(g => g.sk.k === "yet" && g.past) ? 0 : 1;
+    const cl = [...by.entries()].sort((a, b) => late(a[1]) - late(b[1]) || a[0].localeCompare(b[0], "ja"));
+    $("nvw-rows").innerHTML = cl.map(([name, l]) => {
+      l.sort((a, b) => a.month.localeCompare(b.month) || a.site.localeCompare(b.site, "ja") || a.type.localeCompare(b.type));
+      const m = l[0].master, cur = l.find(g => !g.old);
+      let sub = "", over = false;
+      if(m){
+        sub = `${[...new Set(l.map(g => g.cutoff ? g.cutoff + "日締め" : "末日締め"))].join("・")}・請求書は${esc([...new Set(l.map(g => g.unit))].join("／"))}`;
+        if(cur){ const left = Math.round((new Date(cur.range.end + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000);
+          over = left < 0 && l.some(g => !g.old && g.sk.k === "yet");
+          sub += `・${md(cur.range.end)}締め（${left > 0 ? "あと" + left + "日" : left === 0 ? "今日" : -left + "日過ぎ"}）`; }
+      }
+      // 取引先ごとの請求書は、月・種類ごとに1枚
+      const inv = new Map();
+      l.filter(g => g.unit !== "現場ごと" && skBtn(g)).forEach(g => { const k = [g.month, g.type, g.raw].join("\u0001"), o = inv.get(k); if(!o || (o.sk.k !== "yet" && g.sk.k === "yet")) inv.set(k, g); });
+      const iv = [...inv.values()], ty = new Set(iv.map(g => g.type)).size > 1, rw = new Set(iv.map(g => g.raw)).size > 1;
+      const btns = iv.map(g => `<button type="button" class="nvw-b s ${g.sk.k === "yet" ? "g" : ""}" data-nvw="sk" data-g="${gs.indexOf(g)}">${ymName(g.month)}の請求書を${skBtn(g)}${ty || rw ? `（${[ty ? typeName(g.type).replace("日報", "") : "", rw ? g.raw : ""].filter(Boolean).map(esc).join("・")}）` : ""}</button>`).join("");
+      return `<section class="nvw-cl"><h3>${esc(name)}<small class="${over ? "over" : ""}">${sub}</small>${btns}</h3>${l.map(g => rowHtml(g, gs.indexOf(g))).join("")}</section>`;
+    }).join("") || `<div class="nvw-none">${q ? "見つかりませんでした" : L.mada && gs.length ? "まだの現場はありません" : "この月の日報はありません"}</div>`;
+    box.scrollTop = top;
+  }
+  function openList(){
+    if(!allRecords.length){ showToast("日報がまだ読み込まれていません"); return; }
+    fillMonths(); $("nvw-list").classList.remove("hidden"); renderList(); loadMonth();
+  }
+  function loadMonth(){
+    const from = ymAdd(L.month, -1) + "-01";
+    if(TK.mode !== "cloud" || !TK.loadedFrom || from >= TK.loadedFrom) return;
+    showToast("前の日報を取り出しています…");
+    tkEnsureFrom(from).then(renderList).catch(e => { console.error(e); showToast("⚠️ 前の日報を取り出せませんでした"); });
+  }
+
+  /* 一覧から帳票を開く：下の画面の「お客様・現場・期間」を合わせてから、いつもの作り方で作る */
+  function choose(g){
+    if(activeType !== g.type) switchType(g.type);
+    const pick = (id, v) => { const s = $(id); if(!s || ![...s.options].some(o => o.value === v)) return false; s.value = v; return true; };
+    if(!pick("sel-client", g.raw)) return false;
+    if(!pick("sel-cutoff", String(g.cutoff))){ $("sel-cutoff").value = "-1"; $("pc-from").value = g.range.start; $("pc-to").value = g.range.end; }
+    updateSites();
+    if(!pick("sel-site", g.site)) return false;
+    updateMonths();
+    if(!pick("sel-month", g.month)) return false;
+    renderTable();
+    const rg = getPeriodRange($("sel-month").value, parseInt($("sel-cutoff").value));
+    return rg.start === g.range.start && rg.end === g.range.end;
+  }
+  async function openDoc(kind, g){
+    if(!g || L.busy) return;
+    if(kind === "nouhin" && g.type === "anchor" && !g.nhSaved){      // アンカーの納品書は、画面で仕上げる形には対応していない
+      if(!choose(g)){ showToast("⚠️ この現場の期間を開けませんでした。下の画面で選んで作ってください"); return; }
+      closeOnly(); $("nvw-list").classList.add("hidden");
+      const o = $("nb-out"), t = o && !o.classList.contains("hidden") ? o : $("step3-card");
+      if(t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+      showToast(`${g.client}／${g.site} を選びました。アンカーの納品書は「雛形で出す」の「納品書」で作れます`);
+      return;
+    }
+    L.busy = true;
+    const u = $("nb-seikyu-unit"), keep = u ? u.value : "";
+    try{
+      if(!choose(g)){ showToast("⚠️ この現場の期間を開けませんでした。下の画面で選んで作ってください"); return; }
+      if(u) u.value = "";                                   // 請求書の単位は、取引先マスタのとおりにする
+      await dcOpen(kind);
+    }catch(e){ console.error(e); showToast("⚠️ 帳票を開けませんでした"); }
+    finally{ if(u) u.value = keep; L.busy = false; }
+  }
+
+  /* 上の小さい案内 */
+  function renderCard(){
+    const c = $("nvw-card"); if(!c) return;
+    const on = nbClients.length > 0 && typeof allRecords !== "undefined" && allRecords.length > 0;
+    c.classList.toggle("hidden", !on); if(!on) return;
+    const m = ymd(new Date()).slice(0, 7), n = counts(pickGroups(m, true));
+    $("nvw-card-s").innerHTML = `日報を現場ごとにめくりながら、納品書・請求書の済み／まだを確かめられます。<br>` + (n.nh || n.sk
+      ? `${ymName(m)}と前の月の残り：<b>納品書がまだ ${n.nh}現場、請求書がまだ ${n.sk}現場</b>${n.late ? `（うち締め日を過ぎたもの ${n.late}現場）` : ""}` : `${ymName(m)}と前の月に、まだの現場はありません`);
+  }
+
+  /* ---------- 押したとき ---------- */
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("[data-nvw]"); if(!b) return;
+    const a = b.dataset.nvw, i = Number(b.dataset.i), g = b.dataset.g != null && L.data ? L.data[Number(b.dataset.g)] : null;
+    if(a === "prev") move(-1);
+    else if(a === "next") move(1);
+    else if(a === "day"){ NV.ri = i; renderRep(); }
+    else if(a === "tab"){ NV.si = i; NV.ri = 0; renderRep(); }
+    else if(a === "img" || a === "txt"){ NV.mode = a; renderPaper(); }
+    else if(a === "retry") renderPaper();
+    else if(a === "zi"){ NV.zoom = Math.min(3, (NV.zoom || fitZoom()) * 1.2); applyZoom(); }
+    else if(a === "zo"){ NV.zoom = Math.max(.3, (NV.zoom || fitZoom()) / 1.2); applyZoom(); }
+    else if(a === "zf"){ NV.zoom = null; applyZoom(); }
+    else if(a === "fix") fix();
+    else if(a === "fold"){ NV.folded = !NV.folded; ls.set("fold", NV.folded ? "1" : "0"); layout(); applyZoom(); markRows(); }
+    else if(a === "side"){ NV.left = !NV.left; ls.set("left", NV.left ? "1" : "0"); layout(); }
+    else if(a === "v-doc" || a === "v-rep"){ NV.view = a === "v-rep" ? "rep" : "doc"; layout(); applyZoom(); }
+    else if(a === "list") openList();
+    else if(a === "listclose") $("nvw-list").classList.add("hidden");
+    else if(a === "f-mada" || a === "f-all"){ L.mada = a === "f-mada"; renderList(); }
+    else if(a === "flip") openOnly(g, 0);
+    else if(a === "rowday") openOnly(g, i);
+    else if(a === "nh") openDoc("nouhin", g);
+    else if(a === "sk") openDoc("seikyu", g);
+    else if(a === "onlyclose") closeOnly();
+    else if(a === "onlynh") openDoc("nouhin", (L.data || []).find(x => x.key === NV.only));
+  });
+  $("nvw-mon").addEventListener("change", e => { L.month = e.target.value; renderList(); loadMonth(); });
+  $("nvw-q").addEventListener("input", e => { L.q = e.target.value; renderList(); });
+  $("nvw-old").addEventListener("change", e => { L.old = e.target.checked; ls.set("old", L.old ? "1" : "0"); renderList(); });
+  $("nvw-list").addEventListener("toggle", e => {
+    const d = e.target; if(!d.classList || !d.classList.contains("nvw-li") || !L.data) return;
+    const g = L.data[Number(d.dataset.g)]; if(!g) return;
+    if(d.open){ L.open.add(g.key); if(!d.querySelector("table")) d.insertAdjacentHTML("beforeend", liHtml(g, Number(d.dataset.g))); } else L.open.delete(g.key);
+  }, true);
+  document.addEventListener("keydown", e => {
+    if(e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if(!hidden("ed-overlay") || !hidden("dc-new-wrap")) return;
+    if(e.key === "ArrowLeft" || e.key === "ArrowRight"){
+      const t = e.target; if(t && t.closest && t.closest("input,textarea,select,[contenteditable]")) return;
+      if(paneShown() && (NV.host === "only" ? hidden("dc-overlay") : true)){ e.preventDefault(); move(e.key === "ArrowLeft" ? -1 : 1); }
+    }else if(e.key === "Escape" && hidden("dc-overlay")){
+      if(!hidden("nvw-only")) closeOnly(); else if(!hidden("nvw-list")) $("nvw-list").classList.add("hidden");
+    }
+  });
+  window.addEventListener("resize", () => { if(NV.host === "doc") layout(); if(NV.host) applyZoom(); });
+
+  /* ---------- 今までの動きに続けて動かす ---------- */
+  const safe = f => { try{ f(); }catch(e){ console.error(e); } };
+  let timer = null;
+  function later(){
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      safe(renderCard);
+      safe(renderList);
+      if(NV.host === "only") safe(() => { if(hidden("nvw-list")) return; const g = (L.data || []).find(x => x.key === NV.only); if(!g){ onlySync(); return; } putSets([Object.assign({ nh: [], own: true }, { key: g.key, client: g.client, site: g.site, type: g.type, range: g.range, recs: g.recs, raws: g.raws })], "only"); onlyHead(g); renderRep(); });
+      if(NV.host === "doc" || (dcDoc && !hidden("dc-overlay"))) safe(() => syncDoc());
+    }, 250);
+  }
+  function onlySync(){ closeOnly(); showToast("この現場の日報の内容が変わりました"); }
+  { const f = dcShowDoc; dcShowDoc = function(){ const r = f.apply(this, arguments); safe(() => syncDoc(true)); return r; }; }
+  { const f = dcRefresh; dcRefresh = function(){ const r = f.apply(this, arguments);
+      if(NV.host === "doc" || NV.nh || (dcDoc && dcNhIdsOf(dcDoc).length)) safe(() => { if(dcDoc && !hidden("dc-overlay") && dcNhIdsOf(dcDoc).join("|") !== NV.nh) syncDoc(); else markRows(); });
+      return r; }; }
+  { const f = dcHide; dcHide = function(){ const r = f.apply(this, arguments); safe(detach); later(); return r; }; }
+  { const f = dcShow; dcShow = async function(){ const r = await f.apply(this, arguments); if(r && !dcDoc) safe(() => { detach(); closeOnly(); }); return r; }; }
+  { const f = nbRenderCheck; nbRenderCheck = function(){ const r = f.apply(this, arguments); later(); return r; }; }
+  { const f = nbRenderSoon; nbRenderSoon = function(){ const r = f.apply(this, arguments); later(); return r; }; }
+  { const f = edClose; edClose = function(){ const r = f.apply(this, arguments); if(!edId) document.body.classList.remove("nvw-edit"); return r; }; }
+  { const f = edOnDataChanged; edOnDataChanged = function(){ const r = f.apply(this, arguments);
+      safe(() => { const x = NV.raised, w = x && TK.reports.get(x.id);
+        if(x && (!w || w.rev !== x.rev)){ NV.raised = null; if(NV.host === "doc") NV.note = "日報を直しました。この帳票の明細は自動では変わりません。必要なら帳票も直すか、閉じて作り直してください"; } });
+      later(); return r; }; }
+  later();
+})();
 </script>
 
 </body>
